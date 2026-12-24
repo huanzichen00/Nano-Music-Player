@@ -38,50 +38,17 @@ impl Command {
     }
 }
 
-/// Adapter boundary for `crate::ai::DeepSeek::json`; test implementations remain offline.
-pub trait JsonProvider {
-    fn json(&self, system: &str, input: &Value) -> Result<Value, String>;
-}
+pub use crate::ai::{Cancellation, JsonProvider, RequestPermit};
 
-impl JsonProvider for crate::ai::DeepSeek {
-    fn json(&self, system: &str, input: &Value) -> Result<Value, String> {
-        crate::ai::DeepSeek::json(self, system, input)
-    }
-}
+pub struct RequestGate(crate::ai::RequestSlots);
 
-#[derive(Clone, Default)]
-pub struct Cancellation(std::sync::Arc<std::sync::atomic::AtomicBool>);
-
-impl Cancellation {
-    pub fn cancel(&self) {
-        self.0.store(true, std::sync::atomic::Ordering::Release);
-    }
-    pub fn is_cancelled(&self) -> bool {
-        self.0.load(std::sync::atomic::Ordering::Acquire)
-    }
-}
-
-/// Nonblocking admission gate; callers queue/retry Busy rather than creating unbounded workers.
-pub struct RequestGate(std::sync::atomic::AtomicUsize);
 impl RequestGate {
     pub const fn new(max_in_flight: usize) -> Self {
-        Self(std::sync::atomic::AtomicUsize::new(max_in_flight))
+        Self(crate::ai::RequestSlots::new(max_in_flight))
     }
+
     pub fn try_acquire(&self) -> Result<RequestPermit<'_>, Error> {
-        self.0
-            .fetch_update(
-                std::sync::atomic::Ordering::AcqRel,
-                std::sync::atomic::Ordering::Acquire,
-                |available| available.checked_sub(1),
-            )
-            .map(|_| RequestPermit(self))
-            .map_err(|_| Error::Busy)
-    }
-}
-pub struct RequestPermit<'a>(&'a RequestGate);
-impl Drop for RequestPermit<'_> {
-    fn drop(&mut self) {
-        self.0.0.fetch_add(1, std::sync::atomic::Ordering::Release);
+        self.0.try_acquire().ok_or(Error::Busy)
     }
 }
 
@@ -200,7 +167,7 @@ impl Request {
         }
     }
 
-    pub fn prompt_payload(&self) -> Result<serde_json::Value, Error> {
+    pub fn prompt_payload(&self) -> Result<Value, Error> {
         self.validate()?;
         Ok(serde_json::json!({
             "target_language": self.target.code(),

@@ -16,6 +16,10 @@ const SEARCH_ENDPOINT: &str = "https://api.deepseek.com/anthropic/v1/messages";
 const RESPONSE_LIMIT: u64 = 1_048_576;
 #[path = "ai/rate_limit.rs"]
 pub(crate) mod rate_limit;
+#[path = "ai/request.rs"]
+mod request;
+pub(crate) use request::RequestSlots;
+pub use request::{Cancellation, JsonProvider, RequestPermit};
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
