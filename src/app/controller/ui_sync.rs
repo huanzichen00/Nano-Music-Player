@@ -919,16 +919,16 @@ impl Controller {
         if *screen != Screen::Videos {
             return;
         }
-        if changed {
-            // Row zero is Import; the remaining rows retain their video IDs.
-            for (id, video) in self.state.videos.iter().enumerate() {
-                if let Some(mut row) = self.library_rows.row_data(id + 1) {
-                    row.artwork = self
-                        .video_thumbnails
-                        .cached(&video.path)
-                        .unwrap_or_default();
-                    self.library_rows.set_row_data(id + 1, row);
-                }
+        // Row zero is Import. Other rows follow the current generation's video IDs.
+        for id in changed {
+            if let Some(video) = self.state.videos.get(id)
+                && let Some(mut row) = self.library_rows.row_data(id + 1)
+            {
+                row.artwork = self
+                    .video_thumbnails
+                    .cached(&video.path)
+                    .unwrap_or_default();
+                self.library_rows.set_row_data(id + 1, row);
             }
         }
         // Request only visible rows plus one on either side, without rebuilding
@@ -936,14 +936,15 @@ impl Controller {
         let height = ui.get_list_row_height().max(1.0);
         let start = ((-ui.get_list_scroll_y()).max(0.0) / height).floor() as usize;
         let end = start + (ui.get_list_viewport_height() / height).ceil() as usize + 1;
-        for video in self
+        for (id, video) in self
             .state
             .videos
             .iter()
+            .enumerate()
             .take(end)
             .skip(start.saturating_sub(2))
         {
-            if !self.video_thumbnails.request(video) {
+            if !self.video_thumbnails.request(id, video) {
                 break;
             }
         }

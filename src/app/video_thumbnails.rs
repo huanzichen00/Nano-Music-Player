@@ -20,6 +20,7 @@ const OUTPUT_LIMIT: u64 = 65_536;
 const EXTRACT_TIMEOUT: Duration = Duration::from_secs(5);
 
 struct PendingThumbnail {
+    id: usize,
     generation: u64,
     path: PathBuf,
     receiver: Receiver<Option<image::RgbaImage>>,
@@ -31,7 +32,7 @@ struct PendingThumbnail {
 pub(super) struct VideoThumbnails {
     generation: u64,
     pending: Option<PendingThumbnail>,
-    cache: VecDeque<(PathBuf, slint::Image)>,
+    cache: VecDeque<(usize, PathBuf, slint::Image)>,
     failed: HashSet<PathBuf>,
     // Random keys are created once, so a path keeps its sampled position even
     // after image eviction or library invalidation. Rendering never rerolls it.
@@ -52,10 +53,10 @@ impl VideoThumbnails {
     pub fn cached(&self, path: &Path) -> Option<slint::Image> {
         self.cache
             .iter()
-            .find(|(key, _)| key == path)
-            .map(|(_, image)| image.clone())
+            .find(|(_, key, _)| key == path)
+            .map(|(_, _, image)| image.clone())
     }
-    pub fn request(&mut self, video: &Video) -> bool {
+    pub fn request(&mut self, id: usize, video: &Video) -> bool {
         if self.pending.is_some() {
             return false;
         }
@@ -73,6 +74,7 @@ impl VideoThumbnails {
             let _ = sender.send(extract(&worker_path, position, aspect, &worker_cancelled));
         });
         self.pending = Some(PendingThumbnail {
+            id,
             generation: self.generation,
             path,
             receiver,
@@ -85,36 +87,43 @@ impl VideoThumbnails {
         let fraction = (self.selection.hash_one(&video.path) >> 11) as f64 / (1_u64 << 53) as f64;
         frame_position(video.duration, fraction)
     }
-    pub fn poll(&mut self) -> bool {
+    /// A library generation owns stable video IDs. Report only changed slots.
+    pub fn poll(&mut self) -> Vec<usize> {
         let Some(pending) = self.pending.as_ref() else {
-            return false;
+            return Vec::new();
         };
         let pixels = match pending.receiver.try_recv() {
             Ok(pixels) => pixels,
-            Err(mpsc::TryRecvError::Empty) => return false,
+            Err(mpsc::TryRecvError::Empty) => return Vec::new(),
             Err(mpsc::TryRecvError::Disconnected) => None,
         };
         let PendingThumbnail {
-            generation, path, ..
+            generation,
+            id,
+            path,
+            ..
         } = self.pending.take().unwrap();
         if generation != self.generation {
-            return false;
+            return Vec::new();
         }
-        if let Some(pixels) = pixels {
-            let buffer = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
-                pixels.as_raw(),
-                pixels.width(),
-                pixels.height(),
-            );
-            self.cache
-                .push_back((path, slint::Image::from_rgba8(buffer)));
-            if self.cache.len() > CACHE_ENTRIES {
-                self.cache.pop_front();
-            }
-        } else {
+        let Some(pixels) = pixels else {
             self.failed.insert(path);
+            return Vec::new();
+        };
+        let buffer = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
+            pixels.as_raw(),
+            pixels.width(),
+            pixels.height(),
+        );
+        self.cache
+            .push_back((id, path, slint::Image::from_rgba8(buffer)));
+        let mut changed = vec![id];
+        if self.cache.len() > CACHE_ENTRIES
+            && let Some((evicted, _, _)) = self.cache.pop_front()
+        {
+            changed.push(evicted);
         }
-        true
+        changed
     }
 }
 
@@ -275,10 +284,12 @@ mod tests {
 
     fn pending(
         thumbnails: &mut VideoThumbnails,
+        id: usize,
         path: &Path,
     ) -> mpsc::Sender<Option<image::RgbaImage>> {
         let (sender, receiver) = mpsc::channel();
         thumbnails.pending = Some(PendingThumbnail {
+            id,
             generation: thumbnails.generation,
             path: path.to_owned(),
             receiver,
@@ -308,10 +319,15 @@ mod tests {
         let position = thumbnails.position(&first);
         for index in 0..=CACHE_ENTRIES {
             let path = PathBuf::from(format!("{index}.mp4"));
-            pending(&mut thumbnails, &path)
+            pending(&mut thumbnails, index, &path)
                 .send(Some(image::RgbaImage::new(96, 54)))
                 .unwrap();
-            assert!(thumbnails.poll());
+            let changed = thumbnails.poll();
+            if index == CACHE_ENTRIES {
+                assert_eq!(changed, [index, 0]);
+            } else {
+                assert_eq!(changed, [index]);
+            }
         }
         assert_eq!(thumbnails.cache.len(), CACHE_ENTRIES);
         assert!(thumbnails.cached(Path::new("0.mp4")).is_none());
@@ -348,26 +364,26 @@ mod tests {
     fn cleared_generation_discards_old_pixels_and_failures_do_not_repeat() {
         let path = PathBuf::from("fixture.mp4");
         let mut thumbnails = VideoThumbnails::default();
-        let sender = pending(&mut thumbnails, &path);
+        let sender = pending(&mut thumbnails, 0, &path);
         let cancelled = thumbnails.pending.as_ref().unwrap().cancelled.clone();
         thumbnails.clear();
         assert!(cancelled.load(Ordering::Relaxed));
         assert!(
-            !thumbnails.request(&video("another.mp4")),
+            !thumbnails.request(0, &video("another.mp4")),
             "wait for the old worker to exit"
         );
         sender.send(Some(image::RgbaImage::new(96, 54))).unwrap();
-        assert!(!thumbnails.poll());
+        assert!(thumbnails.poll().is_empty());
         assert!(thumbnails.cached(&path).is_none());
-        let sender = pending(&mut thumbnails, &path);
+        let sender = pending(&mut thumbnails, 0, &path);
         sender.send(None).unwrap();
-        assert!(thumbnails.poll());
+        assert!(thumbnails.poll().is_empty());
         assert!(thumbnails.failed.contains(&path));
-        assert!(thumbnails.request(&video("fixture.mp4")));
+        assert!(thumbnails.request(0, &video("fixture.mp4")));
         assert!(thumbnails.pending.is_none());
-        let sender = pending(&mut thumbnails, Path::new("working.mp4"));
+        let sender = pending(&mut thumbnails, 1, Path::new("working.mp4"));
         sender.send(Some(image::RgbaImage::new(96, 54))).unwrap();
-        assert!(thumbnails.poll());
+        assert_eq!(thumbnails.poll(), [1]);
         assert_eq!(
             thumbnails
                 .cached(Path::new("working.mp4"))
@@ -376,14 +392,14 @@ mod tests {
                 .width,
             96
         );
-        assert!(thumbnails.request(&video("working.mp4")));
+        assert!(thumbnails.request(1, &video("working.mp4")));
         assert!(thumbnails.pending.is_none());
     }
 
     #[test]
     fn dropping_cache_cancels_inflight_extraction() {
         let mut thumbnails = VideoThumbnails::default();
-        let _sender = pending(&mut thumbnails, Path::new("fixture.mp4"));
+        let _sender = pending(&mut thumbnails, 1, Path::new("fixture.mp4"));
         let cancelled = thumbnails.pending.as_ref().unwrap().cancelled.clone();
         drop(thumbnails);
         assert!(cancelled.load(Ordering::Relaxed));
