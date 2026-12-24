@@ -58,45 +58,70 @@ impl Controller {
         translate(self.state.language, key).into()
     }
 
+    pub(super) fn close_track_details(&mut self, ui: &AppWindow) {
+        self.details_track = None;
+        ui.set_track_details_open(false);
+    }
+
+    /// Desktop imports preserve slots. Only resolve by path again after a reorder.
+    fn details_track_id(&mut self, ui: &AppWindow) -> Option<usize> {
+        let (id, path) = self.details_track.as_mut()?;
+        if self
+            .state
+            .tracks
+            .get(*id)
+            .is_none_or(|track| track.path != *path)
+        {
+            let Some(updated) = self
+                .state
+                .tracks
+                .iter()
+                .position(|track| track.path == *path)
+            else {
+                self.close_track_details(ui);
+                return None;
+            };
+            *id = updated;
+            ui.set_details_artwork(self.thumbnails.cached(updated).unwrap_or_default());
+        }
+        Some(*id)
+    }
+
     pub(super) fn toggle_track_details(&mut self, ui: &AppWindow) {
         if ui.get_track_details_open() {
-            ui.set_track_details_open(false);
-            self.details_path = None;
+            self.close_track_details(ui);
             return;
         }
-        let selected = self
-            .state
-            .rows()
-            .get(self.state.navigation.selected())
-            .cloned();
         let id = match &self.state.navigation.current().screen {
             Screen::Lyrics(id) | Screen::LyricsSearch(id) => Some(*id),
             Screen::NowPlaying => self.state.current,
-            _ => selected
-                .as_ref()
-                .and_then(|row| match &row.target {
-                    Target::Play(id) => Some(*id),
-                    Target::Screen(Screen::Songs(Filter::Statistics { paths, .. }))
-                        if paths.len() == 1 =>
-                    {
-                        self.state
-                            .tracks
-                            .iter()
-                            .position(|t| paths.contains(&t.path))
-                    }
-                    _ => None,
-                })
-                .or(self
-                    .state
-                    .current
-                    .filter(|_| !self.state.video_active && self.state.podcasts.active.is_none())),
+            _ => {
+                self.state
+                    .rows()
+                    .get(self.state.navigation.selected())
+                    .and_then(|row| match &row.target {
+                        Target::Play(id) => Some(*id),
+                        Target::Screen(Screen::Songs(Filter::Statistics { paths, .. }))
+                            if paths.len() == 1 =>
+                        {
+                            self.state
+                                .tracks
+                                .iter()
+                                .position(|t| paths.contains(&t.path))
+                        }
+                        _ => None,
+                    })
+                    .or(self.state.current.filter(|_| {
+                        !self.state.video_active && self.state.podcasts.active.is_none()
+                    }))
+            }
         };
         let Some((id, track)) = id.and_then(|id| self.state.tracks.get(id).map(|t| (id, t))) else {
             self.state.notice = "Choose a song first".into();
             self.sync(ui);
             return;
         };
-        self.details_path = Some(track.path.clone());
+        self.details_track = Some((id, track.path.clone()));
         ui.set_details_title(track.title.as_str().into());
         ui.set_details_artist(track.artist.as_str().into());
         ui.set_details_album(track.album.as_str().into());
@@ -234,8 +259,7 @@ impl Controller {
             self.refresh_statistics(false);
         }
         if screen_changed && ui.get_track_details_open() {
-            ui.set_track_details_open(false);
-            self.details_path = None;
+            self.close_track_details(ui);
         }
         if screen.is_statistics() && screen.statistics_kind() == 5 {
             let minute = chrono::Utc::now().timestamp() / 60;
@@ -800,6 +824,7 @@ impl Controller {
     }
 
     pub(super) fn refresh_thumbnails(&mut self, ui: &AppWindow, screen: &Screen) {
+        let details = self.details_track_id(ui);
         let changes = self.thumbnails.poll();
         if !changes.is_empty() {
             for (index, id) in self.thumbnails.changed_rows(&changes) {
@@ -838,9 +863,7 @@ impl Controller {
                     .unwrap_or_default();
                 ui.set_statistics_summary(summary);
             }
-            if let Some(path) = &self.details_path
-                && let Some(id) = self.state.tracks.iter().position(|t| &t.path == path)
-            {
+            if let Some(id) = details.filter(|id| changes.contains(id)) {
                 ui.set_details_artwork(self.thumbnails.cached(id).unwrap_or_default());
             }
         }
@@ -880,8 +903,7 @@ impl Controller {
                 .max((240.0 * ui.get_display_scale() * ui.window().scale_factor()).ceil() as u32);
         }
         if ui.get_track_details_open()
-            && let Some(path) = &self.details_path
-            && let Some(id) = self.state.tracks.iter().position(|t| &t.path == path)
+            && let Some(id) = details
         {
             ids.push(id);
             resolution = resolution

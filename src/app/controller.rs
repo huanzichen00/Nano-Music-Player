@@ -135,7 +135,7 @@ pub struct Controller {
     thumbnails: Thumbnails,
     library_rows: Rc<VecModel<LibraryRow>>,
     statistics_items: Rc<VecModel<StatisticsItem>>,
-    details_path: Option<PathBuf>,
+    details_track: Option<(usize, PathBuf)>,
     last_statistics_minute: i64,
     row_artwork: Vec<Option<usize>>,
     statistics_artists: Vec<Option<String>>,
@@ -265,7 +265,7 @@ impl Controller {
             thumbnails: Thumbnails::default(),
             library_rows: Rc::new(VecModel::default()),
             statistics_items: Rc::new(VecModel::default()),
-            details_path: None,
+            details_track: None,
             last_statistics_minute: 0,
             row_artwork: Vec::new(),
             statistics_artists: Vec::new(),
@@ -285,16 +285,14 @@ impl Controller {
             return;
         }
         if action == Action::Back && (ui.get_track_details_open() || ui.get_native_status_open()) {
-            ui.set_track_details_open(false);
+            self.close_track_details(ui);
             ui.set_native_status_open(false);
-            self.details_path = None;
             ui.invoke_focus_screen();
             return;
         }
         if action == Action::Home {
-            ui.set_track_details_open(false);
+            self.close_track_details(ui);
             ui.set_native_status_open(false);
-            self.details_path = None;
         }
         if matches!(action, Action::DeviceInformation | Action::TrackDetails)
             && (self.dialog_open
@@ -422,8 +420,7 @@ impl Controller {
                     self.artist_images.retry_failed();
                 }
                 Effect::DeviceInformation => {
-                    ui.set_track_details_open(false);
-                    self.details_path = None;
+                    self.close_track_details(ui);
                     ui.set_native_status_open(!ui.get_native_status_open());
                     ui.invoke_focus_screen();
                 }

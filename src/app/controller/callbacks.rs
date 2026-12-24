@@ -320,8 +320,7 @@ pub fn connect(ui: &AppWindow, controller: &Rc<RefCell<Controller>>) {
     let state = controller.clone();
     ui.on_details_close(move || {
         if let Some(ui) = weak.upgrade() {
-            ui.set_track_details_open(false);
-            state.borrow_mut().details_path = None;
+            state.borrow_mut().close_track_details(&ui);
             ui.invoke_focus_screen();
         }
     });

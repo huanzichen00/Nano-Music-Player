@@ -220,3 +220,25 @@ fn artist_lists_reuse_the_published_projection_until_rows_change() {
     assert!(c.statistics_artists.is_empty());
     assert!(c.statistics_detail_artwork.is_none());
 }
+
+#[test]
+fn details_follow_the_selected_path_through_reordering_and_close_when_removed() {
+    i_slint_backend_testing::init_no_event_loop();
+    let directory = tempfile::tempdir().unwrap();
+    let mut c = fixture(directory.path());
+    let ui = AppWindow::new().unwrap();
+    c.initialize(&ui);
+    c.state.navigation.select(4);
+    c.toggle_track_details(&ui);
+    let path = c.state.tracks[3].path.clone();
+    assert_eq!(c.details_track, Some((3, path.clone())));
+    c.state.current = Some(2);
+    c.state.tracks.swap(3, 12);
+    c.sync(&ui);
+    assert_eq!(c.details_track, Some((12, path)));
+    assert_eq!(ui.get_details_title(), "Song 03");
+    c.state.tracks.remove(12);
+    c.sync(&ui);
+    assert!(!ui.get_track_details_open());
+    assert!(c.details_track.is_none());
+}
