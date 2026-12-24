@@ -46,17 +46,8 @@ impl Controller {
                 path,
                 volume,
                 paused,
-            } => {
-                self.begin_playback_session(id);
-                AudioCommand::LoadWithGain {
-                    id,
-                    path,
-                    volume,
-                    paused,
-                    gain: self.gain_config(),
-                }
             }
-            AudioCommand::LoadWithGain {
+            | AudioCommand::LoadWithGain {
                 id,
                 path,
                 volume,
@@ -91,9 +82,7 @@ impl Controller {
         };
         if matches!(
             command,
-            AudioCommand::LoadWithGain { .. }
-                | AudioCommand::Load { .. }
-                | AudioCommand::LoadAt { .. }
+            AudioCommand::LoadWithGain { .. } | AudioCommand::LoadAt { .. }
         ) {
             self.handoff += 1;
             self.pending_seek = None;
