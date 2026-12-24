@@ -218,7 +218,7 @@ impl State {
                     row("Genius", Target::GeniusPreview),
                     Row {
                         title: "My Top Rated".into(),
-                        subtitle: format!("{} songs", self.top_rated_ids().len()),
+                        subtitle: format!("{} songs", self.top_rated().count()),
                         artwork_id: None,
                         target: Target::Screen(Screen::Songs(Filter::TopRated)),
                     },
@@ -337,7 +337,7 @@ impl State {
             self.navigation.current().screen,
             Screen::Songs(Filter::TopRated)
         ) {
-            return self.top_rated_ids();
+            return self.ranked_songs();
         }
         let mut ids: Vec<_> = self.matching_tracks().map(|(id, _)| id).collect();
         if matches!(
@@ -505,17 +505,13 @@ impl State {
         }
     }
 
-    fn top_rated_ids(&self) -> Vec<usize> {
-        let mut ids: Vec<_> = self
-            .tracks
-            .iter()
-            .enumerate()
-            .filter(|(_, track)| {
-                self.track_available(track)
-                    && self.ratings.get(&track.path).copied().unwrap_or(0) >= 4
-            })
-            .map(|(id, _)| id)
-            .collect();
+    fn top_rated(&self) -> impl Iterator<Item = usize> + '_ {
+        crate::library::statistics::top_rated_ids(&self.tracks, &self.ratings)
+            .filter(|&id| self.track_available(&self.tracks[id]))
+    }
+
+    fn ranked_songs(&self) -> Vec<usize> {
+        let mut ids: Vec<_> = self.top_rated().collect();
         ids.sort_by_cached_key(|id| {
             (
                 std::cmp::Reverse(self.ratings[&self.tracks[*id].path]),
@@ -566,14 +562,7 @@ impl State {
                 .count(),
             Screen::Songs(_) | Screen::Search => {
                 let count = match &self.navigation.current().screen {
-                    Screen::Songs(Filter::TopRated) => self
-                        .tracks
-                        .iter()
-                        .filter(|track| {
-                            self.track_available(track)
-                                && self.ratings.get(&track.path).copied().unwrap_or(0) >= 4
-                        })
-                        .count(),
+                    Screen::Songs(Filter::TopRated) => self.top_rated().count(),
                     _ => self.playlist_paths().map_or_else(
                         || self.matching_tracks().count(),
                         |paths| self.available_path_count(paths),

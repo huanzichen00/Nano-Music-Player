@@ -20,6 +20,16 @@ pub use desktop::*;
 /// grow the database without limit.
 pub const DEFAULT_HISTORY_LIMIT: usize = 1_000;
 
+/// Library-order IDs for My Top Rated. Menu counts need no ranking or allocation.
+pub(crate) fn top_rated_ids<'a>(
+    tracks: &'a [super::Track],
+    ratings: &'a HashMap<PathBuf, u8>,
+) -> impl Iterator<Item = usize> + 'a {
+    tracks.iter().enumerate().filter_map(|(id, track)| {
+        (ratings.get(&track.path).copied().unwrap_or(0) >= 4).then_some(id)
+    })
+}
+
 /// A qualified play emitted at most once by a [`ListeningSession`]. The caller
 /// supplies the wall-clock `played_at` when persisting this with `record_play`.
 #[derive(Debug, Clone, PartialEq, Eq)]

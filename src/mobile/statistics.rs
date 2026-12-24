@@ -9,7 +9,7 @@ use crate::{
     audio::PlaybackStatus,
     library::{
         Track,
-        statistics::{ListeningSession, QualifiedPlay, SmartPlaylist},
+        statistics::{ListeningSession, QualifiedPlay, SmartPlaylist, top_rated_ids},
     },
     shared::i18n,
     ui::MobileWindow,
@@ -21,40 +21,37 @@ use std::{
 };
 
 fn top_rated(tracks: &[Track], ratings: &HashMap<PathBuf, u8>) -> Vec<usize> {
-    let mut ids = tracks
-        .iter()
-        .enumerate()
-        .filter(|(_, track)| ratings.get(&track.path).copied().unwrap_or(0) >= 4)
-        .map(|(id, _)| id)
-        .collect::<Vec<_>>();
-    ids.sort_by(|&left, &right| {
-        let left = &tracks[left];
-        let right = &tracks[right];
-        ratings[&right.path]
-            .cmp(&ratings[&left.path])
-            .then_with(|| {
-                super::title(left)
-                    .to_lowercase()
-                    .cmp(&super::title(right).to_lowercase())
-            })
-            .then_with(|| super::title(left).cmp(super::title(right)))
-            .then_with(|| left.path.cmp(&right.path))
+    let mut ids: Vec<_> = top_rated_ids(tracks, ratings).collect();
+    ids.sort_by_cached_key(|&id| {
+        let track = &tracks[id];
+        let title = super::title(track);
+        (
+            std::cmp::Reverse(ratings[&track.path]),
+            title.to_lowercase(),
+            title,
+            &track.path,
+        )
     });
     ids
 }
 
-fn smart_order(tracks: &[Track], paths: &[PathBuf]) -> Vec<usize> {
-    let available: HashMap<_, _> = tracks
+fn track_index(tracks: &[Track]) -> HashMap<&PathBuf, usize> {
+    tracks
         .iter()
         .enumerate()
         .map(|(id, track)| (&track.path, id))
-        .collect();
+        .collect()
+}
+
+fn smart_order<'a>(
+    available: &'a HashMap<&PathBuf, usize>,
+    paths: &'a [PathBuf],
+) -> impl Iterator<Item = usize> + 'a {
     let mut included = HashSet::new();
     paths
         .iter()
         .filter_map(|path| available.get(path).copied())
-        .filter(|id| included.insert(*id))
-        .collect()
+        .filter(move |id| included.insert(*id))
 }
 
 fn new_listening_session(track: &Track, timestamp: Duration, paused: bool) -> ListeningSession {
@@ -219,12 +216,13 @@ impl Controller {
         let order = match self.navigation.current() {
             Page::Songs(Filter::TopRated) => top_rated(&self.tracks, &self.ratings),
             Page::Songs(Filter::SmartPlaylist(kind)) => smart_order(
-                &self.tracks,
+                &track_index(&self.tracks),
                 self.smart_playlists
                     .get(kind)
                     .map(Vec::as_slice)
                     .unwrap_or_default(),
-            ),
+            )
+            .collect(),
             _ => return None,
         };
         let mut rows = Vec::with_capacity(order.len() + 1);
@@ -245,17 +243,18 @@ impl Controller {
         let mut lists = vec![(
             "My Top Rated",
             Filter::TopRated,
-            top_rated(&self.tracks, &self.ratings).len(),
+            top_rated_ids(&self.tracks, &self.ratings).count(),
         )];
+        let available = track_index(&self.tracks);
         lists.extend(SmartPlaylist::ALL.into_iter().map(|kind| {
             let count = smart_order(
-                &self.tracks,
+                &available,
                 self.smart_playlists
                     .get(&kind)
                     .map(Vec::as_slice)
                     .unwrap_or_default(),
             )
-            .len();
+            .count();
             (kind.label(), Filter::SmartPlaylist(kind), count)
         }));
         for (label, filter, count) in lists {
@@ -326,8 +325,10 @@ mod tests {
             track("/b.wav", "B", 60.0),
         ];
         let paths = ["/b.wav", "/gone.wav", "/a.wav", "/b.wav"].map(PathBuf::from);
-        assert_eq!(smart_order(&tracks, &paths), vec![2, 1]);
-        assert!(smart_order(&tracks, &[]).is_empty());
+        let available = track_index(&tracks);
+        assert_eq!(smart_order(&available, &paths).collect::<Vec<_>>(), [2, 1]);
+        assert_eq!(smart_order(&available, &paths).count(), 2);
+        assert_eq!(smart_order(&available, &[]).count(), 0);
     }
 
     #[test]
