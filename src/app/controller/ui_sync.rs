@@ -107,15 +107,26 @@ impl Controller {
         ui.invoke_focus_screen();
     }
 
-    pub(super) fn sync_statistics_view(&mut self, ui: &AppWindow) {
+    pub(super) fn sync_statistics_view(&mut self, ui: &AppWindow) -> Vec<crate::app::state::Row> {
         use crate::app::statistics_projection::{bar_ratio, chart_ceiling, grouped_number};
         let entries = self.state.statistics_entries();
+        self.statistics_artists = entries
+            .iter()
+            .map(|e| match &e.row.target {
+                Target::Screen(Screen::StatisticsDetail { group, .. })
+                    if group.artist.is_none() =>
+                {
+                    Some(group.name.clone())
+                }
+                _ => None,
+            })
+            .collect();
         let items = entries
-            .into_iter()
+            .iter()
             .map(|e| StatisticsItem {
-                title: e.row.title.into(),
-                subtitle: e.row.subtitle.into(),
-                value: e.value.into(),
+                title: e.row.title.as_str().into(),
+                subtitle: e.row.subtitle.as_str().into(),
+                value: e.value.as_str().into(),
                 rank: e.rank,
                 ratio: e.ratio,
                 icon: e.icon,
@@ -154,6 +165,7 @@ impl Controller {
         ui.set_statistics_days(ModelRc::new(VecModel::from(days)));
         let (total, artists, albums, tracks) = self.state.statistics_counts();
         let detail = self.state.statistics_detail_info();
+        self.statistics_detail_artwork = detail.artwork_id;
         let photo = self.current_artist_photo();
         ui.set_statistics_summary(StatisticsSummary {
             total: if snapshot.is_some() {
@@ -190,6 +202,7 @@ impl Controller {
                 grouped_number(maximum / 2).into()
             },
         });
+        entries.into_iter().map(|entry| entry.row).collect()
     }
 
     pub(super) fn sync(&mut self, ui: &AppWindow) {
@@ -483,7 +496,13 @@ impl Controller {
                     | Screen::Search
                     | Screen::Videos
             );
-            let source_rows = self.state.rows();
+            let source_rows = if screen.is_statistics() {
+                self.sync_statistics_view(ui)
+            } else {
+                self.statistics_artists.clear();
+                self.statistics_detail_artwork = None;
+                self.state.rows()
+            };
             self.row_artwork = source_rows.iter().map(|row| row.artwork_id).collect();
             let rows =
                 source_rows
@@ -625,9 +644,6 @@ impl Controller {
                     .collect::<Vec<_>>();
             self.library_rows = Rc::new(VecModel::from(rows));
             ui.set_rows(self.library_rows.clone().into());
-            if screen.is_statistics() {
-                self.sync_statistics_view(ui);
-            }
             self.last_query.clone_from(&self.state.query);
             self.rows_dirty = false;
             if screen_changed {
@@ -784,18 +800,6 @@ impl Controller {
 
     pub(super) fn refresh_thumbnails(&mut self, ui: &AppWindow, screen: &Screen) {
         if self.thumbnails.poll() {
-            let artist_images: Vec<_> = if screen.is_statistics() {
-                self.state
-                    .statistics_entries()
-                    .iter()
-                    .map(|e| {
-                        self.artist_photo_for_target(&e.row.target)
-                            .map(|p| p.image.clone())
-                    })
-                    .collect()
-            } else {
-                Vec::new()
-            };
             for (index, id) in self.row_artwork.iter().enumerate() {
                 if let Some(id) = id
                     && let Some(mut row) = self.library_rows.row_data(index)
@@ -807,12 +811,16 @@ impl Controller {
                         self.library_rows.set_row_data(index, row);
                     }
                 }
-                if let Some(id) = id
+                if screen.is_statistics()
+                    && let Some(id) = id
                     && let Some(mut row) = self.statistics_items.row_data(index)
                 {
-                    let image = artist_images
+                    let image = self
+                        .statistics_artists
                         .get(index)
-                        .and_then(|image| image.clone())
+                        .and_then(Option::as_deref)
+                        .and_then(|artist| self.artist_photos.get(artist))
+                        .map(|photo| photo.image.clone())
                         .or_else(|| self.thumbnails.cached(*id))
                         .unwrap_or_default();
                     if row.artwork != image {
@@ -827,9 +835,7 @@ impl Controller {
                     .current_artist_photo()
                     .map(|p| p.image.clone())
                     .or_else(|| {
-                        self.state
-                            .statistics_detail_info()
-                            .artwork_id
+                        self.statistics_detail_artwork
                             .and_then(|id| self.thumbnails.cached(id))
                     })
                     .unwrap_or_default();
@@ -870,7 +876,7 @@ impl Controller {
         let mut ids = ids;
         let mut resolution = resolution;
         if screen.is_statistics()
-            && let Some(id) = self.state.statistics_detail_info().artwork_id
+            && let Some(id) = self.statistics_detail_artwork
         {
             ids.push(id);
             resolution = resolution

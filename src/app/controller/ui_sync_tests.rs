@@ -158,3 +158,65 @@ fn silent_fifo_cache_updates_refresh_current_lyrics_without_replacing_a_newer_no
     assert_eq!(ui.get_translated_lines().row_data(0).unwrap(), "new");
     assert_eq!(controller.state.notice, "A newer operation");
 }
+
+#[test]
+fn artist_lists_reuse_the_published_projection_until_rows_change() {
+    use crate::library::statistics::{StatisticsArtist, StatisticsSnapshot};
+    i_slint_backend_testing::init_no_event_loop();
+    let directory = tempfile::tempdir().unwrap();
+    let mut c = fixture(directory.path());
+    let ui = AppWindow::new().unwrap();
+    let mut artists = Vec::new();
+    let template = c.state.tracks[0].clone();
+    c.state.tracks.clear();
+    for i in 0..500 {
+        let name = format!("Artist {i}");
+        let mut paths = Vec::new();
+        for j in (0..20).rev() {
+            let path = directory.path().join(format!("{i}-{j:02}.flac"));
+            paths.push(path.clone());
+            c.state.tracks.push(Track {
+                path,
+                artist: name.clone(),
+                artwork: vec![1],
+                ..template.clone()
+            });
+        }
+        artists.push(StatisticsArtist {
+            name,
+            paths,
+            plays: 1,
+        });
+    }
+    c.state.statistics.snapshot = Some(StatisticsSnapshot {
+        total_plays: 500,
+        top_artists: artists,
+        top_albums: vec![],
+        top_tracks: vec![],
+        recently_played: vec![],
+        daily_plays: vec![],
+        history_limited: false,
+    });
+    c.state
+        .navigation
+        .open(Screen::Statistics(StatisticsPage::Artists));
+    c.initialize(&ui);
+    assert_eq!(c.statistics_items.row_count(), 500);
+    assert_eq!(c.statistics_artists[499].as_deref(), Some("Artist 499"));
+    assert_eq!(c.row_artwork[499], Some(9999));
+    let model = c.statistics_items.clone();
+    for _ in 0..5 {
+        c.sync(&ui);
+        assert!(Rc::ptr_eq(&model, &c.statistics_items));
+    }
+    c.state
+        .unavailable_tracks
+        .insert(c.state.tracks[9999].path.clone());
+    c.rows_dirty = true;
+    c.sync(&ui);
+    assert_eq!(c.row_artwork[499], Some(9998));
+    c.state.navigation.open(Screen::Music);
+    c.sync(&ui);
+    assert!(c.statistics_artists.is_empty());
+    assert!(c.statistics_detail_artwork.is_none());
+}

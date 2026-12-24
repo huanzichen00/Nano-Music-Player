@@ -73,6 +73,13 @@ fn detail_target(group: StatisticsGroup, page: StatisticsDetailPage) -> Target {
     Target::Screen(Screen::StatisticsDetail { group, page })
 }
 
+fn indexed_artwork(ids: &HashMap<&Path, usize>, paths: &BTreeSet<PathBuf>) -> Option<usize> {
+    // Sorted membership preserves the previous minimum-path cover choice.
+    paths
+        .iter()
+        .find_map(|path| ids.get(path.as_path()).copied())
+}
+
 impl State {
     pub(crate) fn clamp_statistics_selection(&mut self) {
         if self.navigation.current().screen.is_statistics() {
@@ -126,32 +133,30 @@ impl State {
         })
     }
 
-    pub fn statistics_artwork(&self, paths: &BTreeSet<PathBuf>) -> Option<usize> {
-        self.tracks
-            .iter()
-            .enumerate()
-            .filter(|(_, t)| {
-                paths.contains(&t.path) && self.track_available(t) && !t.artwork.is_empty()
-            })
-            .min_by(|(_, a), (_, b)| a.path.cmp(&b.path))
-            .map(|(id, _)| id)
+    // Scope the index to a projection: public tracks may be edited between calls.
+    // First matching slot wins, including when only a later duplicate has artwork.
+    fn statistics_index(&self, require_artwork: bool) -> HashMap<&Path, usize> {
+        let mut ids = HashMap::new();
+        for (id, track) in self.tracks.iter().enumerate() {
+            if (!require_artwork || !track.artwork.is_empty()) && self.track_available(track) {
+                ids.entry(track.path.as_path()).or_insert(id);
+            }
+        }
+        ids
     }
 
-    fn statistics_track_id(&self, path: &Path) -> Option<usize> {
-        self.tracks
-            .iter()
-            .enumerate()
-            .find(|(_, t)| t.path == path && self.track_available(t))
-            .map(|(id, _)| id)
+    pub fn statistics_artwork(&self, paths: &BTreeSet<PathBuf>) -> Option<usize> {
+        indexed_artwork(&self.statistics_index(true), paths)
     }
 
     fn statistics_group_count(&self, group: &StatisticsGroup) -> u64 {
         self.statistics.snapshot.as_ref().map_or(0, |s| {
+            let available = self.statistics_index(false);
             s.top_tracks
                 .iter()
                 .filter(|t| {
                     group.paths.contains(&t.track.path)
-                        && self.statistics_track_id(&t.track.path).is_some()
+                        && available.contains_key(t.track.path.as_path())
                 })
                 .fold(0_u64, |count, t| count.saturating_add(t.plays))
         })
@@ -226,13 +231,14 @@ impl State {
     }
 
     fn statistics_album_entries(&self, albums: &[StatisticsAlbum]) -> Vec<StatisticsEntry> {
+        let covers = self.statistics_index(true);
         let max = albums.first().map_or(0, |a| a.plays);
         albums
             .iter()
             .enumerate()
             .map(|(index, a)| {
                 let g = group(a.name.clone(), Some(a.artist.clone()), a.paths.clone());
-                let art = self.statistics_artwork(&g.paths);
+                let art = indexed_artwork(&covers, &g.paths);
                 let mut e = entry(
                     a.name.clone(),
                     format!("{} · {}", plays(self.language, a.plays), a.artist),
@@ -251,12 +257,13 @@ impl State {
         let Some(s) = &self.statistics.snapshot else {
             return Vec::new();
         };
+        let ids = self.statistics_index(false);
         s.top_tracks
             .iter()
             .filter(|t| group.is_none_or(|g| g.paths.contains(&t.track.path)))
             .enumerate()
             .map(|(index, t)| {
-                let id = self.statistics_track_id(&t.track.path);
+                let id = ids.get(t.track.path.as_path()).copied();
                 let mut e = entry(
                     t.track.title.clone(),
                     t.track.artist.clone(),
@@ -270,17 +277,19 @@ impl State {
             .collect()
     }
 
-    fn statistics_artist_entries(&self) -> Vec<StatisticsEntry> {
+    fn statistics_artist_entries(&self, limit: usize) -> Vec<StatisticsEntry> {
         let Some(s) = &self.statistics.snapshot else {
             return Vec::new();
         };
+        let covers = self.statistics_index(true);
         let max = s.top_artists.first().map_or(0, |a| a.plays);
         s.top_artists
             .iter()
+            .take(limit)
             .enumerate()
             .map(|(index, a)| {
                 let g = group(a.name.clone(), None, a.paths.clone());
-                let art = self.statistics_artwork(&g.paths);
+                let art = indexed_artwork(&covers, &g.paths);
                 let mut e = entry(
                     a.name.clone(),
                     plays(self.language, a.plays),
@@ -432,12 +441,10 @@ impl State {
                     )
                 })
                 .collect(),
-            Screen::Statistics(StatisticsPage::Overview) => self
-                .statistics_artist_entries()
-                .into_iter()
-                .take(3)
-                .collect(),
-            Screen::Statistics(StatisticsPage::Artists) => self.statistics_artist_entries(),
+            Screen::Statistics(StatisticsPage::Overview) => self.statistics_artist_entries(3),
+            Screen::Statistics(StatisticsPage::Artists) => {
+                self.statistics_artist_entries(usize::MAX)
+            }
             Screen::Statistics(StatisticsPage::Albums) => self
                 .statistics
                 .snapshot
@@ -449,10 +456,11 @@ impl State {
                 .snapshot
                 .as_ref()
                 .map_or_else(Vec::new, |s| {
+                    let ids = self.statistics_index(false);
                     s.recently_played
                         .iter()
                         .map(|r| {
-                            let id = self.statistics_track_id(&r.track.path);
+                            let id = ids.get(r.track.path.as_path()).copied();
                             let target = if r.available && id.is_some() {
                                 Target::Screen(Screen::Songs(Filter::Statistics {
                                     name: r.track.title.clone(),

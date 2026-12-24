@@ -53,7 +53,7 @@ impl ArtistPhotoCache {
         }
     }
 
-    fn get(&self, artist: &str) -> Option<&ArtistPhoto> {
+    pub(super) fn get(&self, artist: &str) -> Option<&ArtistPhoto> {
         self.images.get(&normalized_artist_key(artist))
     }
 }
@@ -171,19 +171,14 @@ impl Controller {
             / height)
             .ceil() as usize
             + 2;
-        for e in self
-            .state
-            .statistics_entries()
-            .iter()
-            .skip(start.saturating_sub(1))
-            .take(count)
-        {
-            if let Target::Screen(Screen::StatisticsDetail { group, .. }) = &e.row.target
-                && group.artist.is_none()
-            {
-                names.insert(group.name.clone());
-            }
-        }
+        names.extend(
+            self.statistics_artists
+                .iter()
+                .skip(start.saturating_sub(1))
+                .take(count)
+                .flatten()
+                .cloned(),
+        );
         let mut requests = Vec::new();
         for name in names {
             let key = normalized_artist_key(&name);
