@@ -257,14 +257,11 @@ impl Controller {
                 reference_open: false,
                 native_dialog: false,
             },
-        ) {
-            if action == Action::Home
-                || action.category() == Category::Playback
-                || Action::PRACTICE.contains(&action)
-                || action == Action::PresentationMode
-            {
-                self.execute(ui, action);
-            }
+        ) && (matches!(action, Action::Home | Action::PresentationMode)
+            || action.category() == Category::Playback
+            || Action::PRACTICE.contains(&action))
+        {
+            self.execute(ui, action);
         }
         true
     }
@@ -459,13 +456,11 @@ impl Controller {
         if matches!(
             self.state.status,
             PlaybackStatus::Stopped | PlaybackStatus::Error
-        ) {
-            if let Some(id) = self.state.current {
-                let effects = self.state.start(id);
-                for effect in effects {
-                    if let Effect::Audio(command) = effect {
-                        self.send_music(command);
-                    }
+        ) && let Some(id) = self.state.current
+        {
+            for effect in self.state.start(id) {
+                if let Effect::Audio(command) = effect {
+                    self.send_music(command);
                 }
             }
         }
