@@ -504,6 +504,7 @@ impl Controller {
                 self.state.rows()
             };
             self.row_artwork = source_rows.iter().map(|row| row.artwork_id).collect();
+            self.thumbnails.bind_rows(self.row_artwork.iter().copied());
             let rows =
                 source_rows
                     .into_iter()
@@ -799,20 +800,17 @@ impl Controller {
     }
 
     pub(super) fn refresh_thumbnails(&mut self, ui: &AppWindow, screen: &Screen) {
-        if self.thumbnails.poll() {
-            for (index, id) in self.row_artwork.iter().enumerate() {
-                if let Some(id) = id
-                    && let Some(mut row) = self.library_rows.row_data(index)
+        let changes = self.thumbnails.poll();
+        if !changes.is_empty() {
+            for (index, id) in self.thumbnails.changed_rows(&changes) {
+                let image = self.thumbnails.cached(id).unwrap_or_default();
+                if let Some(mut row) = self.library_rows.row_data(index)
+                    && row.artwork != image
                 {
-                    // Release evicted large images even when a synthetic track has no preview.
-                    let image = self.thumbnails.cached(*id).unwrap_or_default();
-                    if row.artwork != image {
-                        row.artwork = image;
-                        self.library_rows.set_row_data(index, row);
-                    }
+                    row.artwork = image.clone();
+                    self.library_rows.set_row_data(index, row);
                 }
                 if screen.is_statistics()
-                    && let Some(id) = id
                     && let Some(mut row) = self.statistics_items.row_data(index)
                 {
                     let image = self
@@ -821,8 +819,7 @@ impl Controller {
                         .and_then(Option::as_deref)
                         .and_then(|artist| self.artist_photos.get(artist))
                         .map(|photo| photo.image.clone())
-                        .or_else(|| self.thumbnails.cached(*id))
-                        .unwrap_or_default();
+                        .unwrap_or(image);
                     if row.artwork != image {
                         row.artwork = image;
                         self.statistics_items.set_row_data(index, row);

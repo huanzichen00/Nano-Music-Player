@@ -184,6 +184,7 @@ pub(crate) struct Thumbnails {
     cache: VecDeque<(Key, slint::Image)>,
     previews: HashMap<usize, slint::Image>,
     visible: Vec<Key>,
+    rows: HashMap<usize, Vec<usize>>,
     generation: u64,
 }
 
@@ -227,6 +228,7 @@ impl Default for Thumbnails {
             cache: VecDeque::new(),
             previews: HashMap::new(),
             visible: Vec::new(),
+            rows: HashMap::new(),
             generation: 0,
         }
     }
@@ -236,6 +238,7 @@ impl Thumbnails {
     pub fn clear(&mut self) {
         self.generation = self.generation.wrapping_add(1);
         self.visible.clear();
+        self.rows.clear();
         self.cache.clear();
         self.previews.clear();
         self.jobs.0.lock().unwrap().queued.clear();
@@ -270,6 +273,29 @@ impl Thumbnails {
             .chain(self.previews.iter().map(|(track, image)| (*track, image)))
     }
 
+    /// Replace the reverse index together with the displayed list, never on scroll.
+    pub fn bind_rows(&mut self, tracks: impl IntoIterator<Item = Option<usize>>) {
+        self.rows.clear();
+        for (row, track) in tracks.into_iter().enumerate() {
+            if let Some(id) = track {
+                self.rows.entry(id).or_default().push(row);
+            }
+        }
+    }
+
+    pub fn changed_rows<'a>(
+        &'a self,
+        changes: &'a HashSet<usize>,
+    ) -> impl Iterator<Item = (usize, usize)> + 'a {
+        changes.iter().flat_map(|&id| {
+            self.rows
+                .get(&id)
+                .into_iter()
+                .flatten()
+                .map(move |&row| (row, id))
+        })
+    }
+
     pub fn set_visible(&mut self, tracks: &[Track], ids: &[usize], resolution: u32) {
         let keys: Vec<_> = ids
             .iter()
@@ -301,6 +327,7 @@ impl Thumbnails {
             if self.cache.iter().any(|(cached, _)| cached == key)
                 || (key.resolution <= PREVIEW_RESOLUTION && self.previews.contains_key(&key.track))
                 || jobs.active.contains(key)
+                || jobs.queued.iter().any(|job| job.key == *key)
             {
                 continue;
             }
@@ -318,8 +345,9 @@ impl Thumbnails {
         wake.notify_all();
     }
 
-    pub fn poll(&mut self) -> bool {
-        let mut changed = false;
+    /// Include evictions so rows release large images and can fall back to previews.
+    pub fn poll(&mut self) -> HashSet<usize> {
+        let mut changed = HashSet::new();
         while let Ok(decoded) = self.decoded.try_recv() {
             if decoded.key.generation != self.generation {
                 continue;
@@ -330,9 +358,11 @@ impl Thumbnails {
             }
             self.cache.push_back((decoded.key, image));
             while self.cache.len() > CACHE_ENTRIES || self.cache_bytes() > CACHE_BYTES {
-                self.cache.pop_front();
+                if let Some((key, _)) = self.cache.pop_front() {
+                    changed.insert(key.track);
+                }
             }
-            changed = true;
+            changed.insert(decoded.key.track);
         }
         changed
     }
@@ -396,10 +426,62 @@ mod tests {
                 cache: VecDeque::new(),
                 previews: HashMap::new(),
                 visible: Vec::new(),
+                rows: HashMap::new(),
                 generation: 0,
             },
             sender,
         )
+    }
+
+    #[test]
+    fn decoded_and_evicted_covers_update_only_matching_rows_in_the_current_list() {
+        let (mut thumbnails, sender) = controlled();
+        let mut rows = vec![None; 20_000];
+        rows[3] = Some(0);
+        rows[19_998] = Some(0);
+        rows[19_999] = Some(1);
+        thumbnails.bind_rows(rows);
+        let decode = |track| {
+            sender
+                .send(Decoded {
+                    key: Key {
+                        generation: 0,
+                        track,
+                        resolution: 96,
+                    },
+                    pixels: Some(image::RgbaImage::new(1, 1)),
+                })
+                .unwrap()
+        };
+        decode(0);
+        let changes = thumbnails.poll();
+        assert_eq!(
+            thumbnails.changed_rows(&changes).collect::<Vec<_>>(),
+            [(3, 0), (19_998, 0)]
+        );
+        for id in 1..=CACHE_ENTRIES {
+            decode(id);
+        }
+        let changes = thumbnails.poll();
+        assert!(changes.contains(&0));
+        assert!(thumbnails.cached(0).is_none());
+        let mut affected = thumbnails.changed_rows(&changes).collect::<Vec<_>>();
+        affected.sort_unstable();
+        assert_eq!(affected, [(3, 0), (19_998, 0), (19_999, 1)]);
+        thumbnails.bind_rows([Some(1), None]);
+        assert_eq!(
+            thumbnails.changed_rows(&changes).collect::<Vec<_>>(),
+            [(0, 1)]
+        );
+        assert!(thumbnails.poll().is_empty());
+    }
+
+    #[test]
+    fn duplicated_visible_covers_share_a_single_decode_request() {
+        let (mut thumbnails, _) = controlled();
+        let tracks = [track(0, vec![1]), track(1, vec![2])];
+        thumbnails.set_visible(&tracks, &[0, 1, 0], 96);
+        assert_eq!(thumbnails.jobs.0.lock().unwrap().queued.len(), 2);
     }
 
     #[test]
@@ -449,7 +531,7 @@ mod tests {
                 pixels: Some(image::RgbaImage::new(96, 96)),
             })
             .unwrap();
-        assert!(!thumbnails.poll());
+        assert!(thumbnails.poll().is_empty());
         assert!(thumbnails.cached(0).is_none());
         thumbnails.set_visible(&tracks, &[0], 96);
         let current = thumbnails
@@ -468,7 +550,7 @@ mod tests {
                 pixels: None,
             })
             .unwrap();
-        assert!(thumbnails.poll());
+        assert!(!thumbnails.poll().is_empty());
         thumbnails.set_visible(&tracks, &[], 96);
         thumbnails.set_visible(&tracks, &[0], 96);
         assert!(thumbnails.jobs.0.lock().unwrap().queued.is_empty());

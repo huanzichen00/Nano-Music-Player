@@ -310,6 +310,8 @@ impl Controller {
                 action: Selection::Command("song-options"),
             });
         }
+        self.thumbnails
+            .bind_rows(entries.iter().map(|entry| entry.artwork_id));
         self.entries = entries;
         let settings = SettingValues::from(&self.settings);
         let rows = self
@@ -1016,15 +1018,14 @@ impl Controller {
             Vec::new()
         };
         self.thumbnails.set_visible(&self.tracks, &ids, 192);
-        if self.thumbnails.poll() {
-            for (row, entry) in self.entries.iter().enumerate() {
-                if let Some(image) = entry.artwork_id.and_then(|id| self.thumbnails.cached(id))
-                    && let Some(mut data) = self.row_model.row_data(row)
-                    && data.artwork != image
-                {
-                    data.artwork = image;
-                    self.row_model.set_row_data(row, data);
-                }
+        let changes = self.thumbnails.poll();
+        for (row, id) in self.thumbnails.changed_rows(&changes) {
+            let image = self.thumbnails.cached(id).unwrap_or_default();
+            if let Some(mut data) = self.row_model.row_data(row)
+                && data.artwork != image
+            {
+                data.artwork = image;
+                self.row_model.set_row_data(row, data);
             }
         }
     }
