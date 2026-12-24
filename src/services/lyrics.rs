@@ -1,9 +1,9 @@
 //! Source-bound lyric annotations and their asynchronous request lifetimes.
 //!
 //! The controller projects events into application state and owns lyric-edit
-//! persistence. Workers here never hold a UI component or application state.
+//! dialogs. Workers here never hold a UI component or application state.
 use crate::{
-    library::{Track, online_lyrics, romaji},
+    library::{Track, online_lyrics, romaji, scanner},
     translation::{self, Cancellation, TargetLanguage},
 };
 use std::{
@@ -22,12 +22,21 @@ type TranslationResult = (
 );
 type LookupResult = (online_lyrics::Request, Result<online_lyrics::Found, String>);
 
+pub(crate) type WriteResult = Result<Option<scanner::LyricsUpdate>, String>;
+
+pub(crate) enum WriteOrigin {
+    Manual,
+    Online(PathBuf),
+}
+
+pub(crate) struct WriteCompletion {
+    pub origin: WriteOrigin,
+    pub result: WriteResult,
+    pub translate_after: Option<PathBuf>,
+}
+
 pub(crate) enum LookupEvent {
-    /// Accepted source lyrics still need durable storage before UI publication.
-    Found {
-        request: online_lyrics::Request,
-        found: online_lyrics::Found,
-    },
+    Saving,
     Failed {
         path: Option<PathBuf>,
         notice: String,
@@ -147,6 +156,7 @@ pub(crate) struct LyricsService {
     // A preference inherited by another song must not consume that song's first T.
     translation_shortcut_track: Option<PathBuf>,
     translation_cancel: Option<Cancellation>,
+    write: Option<(WriteOrigin, Receiver<WriteResult>)>,
     online_lyrics_request: Option<Receiver<LookupResult>>,
     online_lyrics_cancel: Option<Cancellation>,
     translation_after_lookup: Option<PathBuf>,
@@ -175,6 +185,7 @@ impl LyricsService {
             translation_visible: visible,
             translation_shortcut_track: None,
             translation_cancel: None,
+            write: None,
             online_lyrics_request: None,
             online_lyrics_cancel: None,
             translation_after_lookup: None,
@@ -543,13 +554,12 @@ impl LyricsService {
         self.queue_translation_write(request, CacheChange::Remove(key), true)
     }
 
-    /// External lyric-edit/import admission remains the controller's decision.
     pub(crate) fn start_lookup(
         &mut self,
         track: Option<&Track>,
         translate_after: bool,
     ) -> Result<PathBuf, String> {
-        if self.lookup_busy() || self.translation_busy() {
+        if self.lookup_busy() || self.translation_busy() || self.writing() {
             return Err("A lyric request is already running".into());
         }
         let track = track.ok_or("Choose a song first")?;
@@ -609,10 +619,9 @@ impl LyricsService {
         request: &online_lyrics::Request,
         tracks: &[Track],
         unavailable: &BTreeSet<PathBuf>,
-        editing: bool,
         current: Option<&Track>,
     ) -> bool {
-        !editing
+        !self.writing()
             && !unavailable.contains(&request.path)
             && !self
                 .online_lyrics_cancel
@@ -627,56 +636,76 @@ impl LyricsService {
         &mut self,
         tracks: &[Track],
         unavailable: &BTreeSet<PathBuf>,
-        editing: bool,
         current: Option<&Track>,
     ) -> Option<LookupEvent> {
         let result = match self.online_lyrics_request.as_ref()?.try_recv() {
-            Ok(value) => value,
+            Ok(value) => Some(value),
             Err(TryRecvError::Empty) => return None,
-            Err(TryRecvError::Disconnected) => {
-                self.online_lyrics_request = None;
-                self.online_lyrics_cancel = None;
-                self.translation_after_lookup = None;
-                return Some(LookupEvent::Failed {
-                    path: self.online_lyrics_path.take(),
-                    notice: "Online lyric search failed".into(),
-                });
-            }
+            Err(TryRecvError::Disconnected) => None,
         };
         self.online_lyrics_request = None;
-        // The cancellation token still belongs to this response when checked.
-        let accepted = self.accepts_lookup(&result.0, tracks, unavailable, editing, current);
+        let accepted = result
+            .as_ref()
+            .is_some_and(|(request, _)| self.accepts_lookup(request, tracks, unavailable, current));
         self.online_lyrics_cancel = None;
-        match result {
-            (request, Ok(found)) if accepted => Some(LookupEvent::Found { request, found }),
-            (_, result) => {
-                self.translation_after_lookup = None;
-                // A concurrent manual edit still owns the lyric-edit completion.
-                // Preserve its existing status handoff until that edit finishes.
-                let path = if editing {
-                    self.online_lyrics_path.clone()
-                } else {
-                    self.online_lyrics_path.take()
-                };
-                Some(LookupEvent::Failed {
-                    path,
-                    notice: match result {
-                        Ok(_) => "Song or lyrics changed; online result discarded".into(),
-                        Err(error) => error,
-                    },
-                })
+        // A manual edit supersedes both the result and its notice. Still drain
+        // the cancelled worker before admitting another network request.
+        self.online_lyrics_path.as_ref()?;
+        let notice = match result {
+            Some((request, Ok(found))) if accepted => {
+                let receiver = scanner::store_online_lyrics(
+                    self.directory.join("library.sqlite3"),
+                    request.path.clone(),
+                    found,
+                    (!request.previous_lyrics.is_empty()).then_some(request.previous_lyrics),
+                );
+                self.write = Some((WriteOrigin::Online(request.path), receiver));
+                return Some(LookupEvent::Saving);
             }
-        }
+            Some((_, Ok(_))) => "Song or lyrics changed; online result discarded".into(),
+            Some((_, Err(error))) => error,
+            None => "Online lyric search failed".into(),
+        };
+        self.translation_after_lookup = None;
+        Some(LookupEvent::Failed {
+            path: self.online_lyrics_path.take(),
+            notice,
+        })
     }
 
-    /// Called only when the controller's lyric storage/edit receiver completes.
-    pub(crate) fn take_storage_context(&mut self) -> (Option<PathBuf>, Option<PathBuf>) {
-        let online_path = if self.lookup_busy() {
-            None
-        } else {
-            self.online_lyrics_path.take()
+    pub(crate) fn writing(&self) -> bool {
+        self.write.is_some()
+    }
+
+    pub(crate) fn begin_manual_write(
+        &mut self,
+        receiver: Receiver<WriteResult>,
+    ) -> Option<PathBuf> {
+        debug_assert!(!self.writing());
+        self.cancel_lookup();
+        self.write = Some((WriteOrigin::Manual, receiver));
+        self.online_lyrics_path.take()
+    }
+
+    pub(crate) fn poll_write(&mut self) -> Option<WriteCompletion> {
+        let result = match self.write.as_ref()?.1.try_recv() {
+            Ok(result) => result,
+            Err(TryRecvError::Empty) => return None,
+            Err(TryRecvError::Disconnected) => Err("Lyrics worker stopped unexpectedly".into()),
         };
-        (online_path, self.translation_after_lookup.take())
+        let (origin, _) = self.write.take()?;
+        let translate_after = match &origin {
+            WriteOrigin::Manual => None,
+            WriteOrigin::Online(_) => {
+                self.online_lyrics_path = None;
+                self.translation_after_lookup.take()
+            }
+        };
+        Some(WriteCompletion {
+            origin,
+            result,
+            translate_after,
+        })
     }
 
     pub(crate) fn start_romaji(&mut self, track: Option<&Track>) -> Result<PathBuf, String> {
@@ -729,11 +758,18 @@ impl LyricsService {
                 romaji::StoreEvent::Written(Ok(())) => {}
             }
         }
-        while let Some(event) = self
-            .romaji_request
-            .as_ref()
-            .and_then(|request| request.events.try_recv().ok())
-        {
+        while let Some(request) = &self.romaji_request {
+            let event = match request.events.try_recv() {
+                Ok(event) => event,
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    self.romaji_request = None;
+                    events.push(RomajiEvent::Finished {
+                        notice: "Romaji generation failed: worker stopped unexpectedly".into(),
+                    });
+                    break;
+                }
+            };
             match event {
                 romaji::Event::Progress { done, total } => {
                     events.push(RomajiEvent::Progress { done, total });
@@ -1298,19 +1334,15 @@ mod tests {
             Err("A lyric request is already running".into())
         );
         let event = service
-            .poll_lookup(
-                std::slice::from_ref(&track),
-                &BTreeSet::new(),
-                false,
-                Some(&track),
-            )
+            .poll_lookup(std::slice::from_ref(&track), &BTreeSet::new(), Some(&track))
             .unwrap();
         assert!(
             matches!(event, LookupEvent::Failed { path: Some(path), notice }
             if path == track.path && notice == "Song or lyrics changed; online result discarded")
         );
         assert!(!service.lookup_busy());
-        assert_eq!(service.take_storage_context(), (None, None));
+        assert!(service.lookup_path().is_none());
+        assert!(service.translation_after_lookup.is_none());
     }
 
     #[test]
@@ -1333,12 +1365,9 @@ mod tests {
         service.start_lookup(Some(&track), false).unwrap();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
         let event = loop {
-            if let Some(event) = service.poll_lookup(
-                std::slice::from_ref(&track),
-                &BTreeSet::new(),
-                false,
-                Some(&track),
-            ) {
+            if let Some(event) =
+                service.poll_lookup(std::slice::from_ref(&track), &BTreeSet::new(), Some(&track))
+            {
                 break event;
             }
             assert!(std::time::Instant::now() < deadline);
@@ -1358,16 +1387,14 @@ mod tests {
         let mut service = LyricsService::new(directory.path().into(), false);
         let tracks = std::slice::from_ref(&track);
         let unavailable = BTreeSet::new();
-        assert!(service.accepts_lookup(&request, tracks, &unavailable, false, None));
+        assert!(service.accepts_lookup(&request, tracks, &unavailable, None));
         service.set_lookup_continuation_for_test(Some(track.path.clone()));
-        assert!(!service.accepts_lookup(&request, tracks, &unavailable, false, None));
-        assert!(service.accepts_lookup(&request, tracks, &unavailable, false, Some(&track)));
-        assert!(!service.accepts_lookup(&request, tracks, &unavailable, true, Some(&track)));
+        assert!(!service.accepts_lookup(&request, tracks, &unavailable, None));
+        assert!(service.accepts_lookup(&request, tracks, &unavailable, Some(&track)));
         assert!(!service.accepts_lookup(
             &request,
             tracks,
             &BTreeSet::from([track.path.clone()]),
-            false,
             Some(&track)
         ));
     }
@@ -1384,18 +1411,24 @@ mod tests {
             Cancellation::default(),
         );
         assert!(matches!(
-            service.poll_lookup(
-                std::slice::from_ref(&track),
-                &BTreeSet::new(),
-                false,
-                Some(&track)
-            ),
-            Some(LookupEvent::Found { .. })
+            service.poll_lookup(std::slice::from_ref(&track), &BTreeSet::new(), Some(&track)),
+            Some(LookupEvent::Saving)
         ));
         assert!(!service.lookup_busy());
         assert_eq!(service.lookup_path(), Some(track.path.as_path()));
         service.cancel_lookup();
-        assert_eq!(service.take_storage_context(), (Some(track.path), None));
+        assert!(service.writing());
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        let completion = loop {
+            if let Some(event) = service.poll_write() {
+                break event;
+            }
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::yield_now();
+        };
+        assert!(matches!(completion.origin, WriteOrigin::Online(path) if path == track.path));
+        assert!(completion.translate_after.is_none());
+        assert!(service.lookup_path().is_none());
     }
 
     #[test]
@@ -1409,16 +1442,17 @@ mod tests {
         service.online_lyrics_path = Some(track.path.clone());
         service.translation_after_lookup = Some(track.path.clone());
         assert!(matches!(
-            service.poll_lookup(std::slice::from_ref(&track), &BTreeSet::new(), false, Some(&track)),
+            service.poll_lookup(std::slice::from_ref(&track), &BTreeSet::new(), Some(&track)),
             Some(LookupEvent::Failed { path: Some(path), notice })
                 if path == track.path && notice == "Online lyric search failed"
         ));
-        assert_eq!(service.take_storage_context(), (None, None));
+        assert!(service.lookup_path().is_none());
+        assert!(service.translation_after_lookup.is_none());
         assert!(!service.lookup_busy());
     }
 
     #[test]
-    fn rejected_lookup_during_manual_edit_preserves_existing_storage_status_handoff() {
+    fn manual_write_supersedes_queued_lookup_and_preserves_network_admission() {
         let directory = tempfile::tempdir().unwrap();
         let track = track(directory.path(), Lyrics::default());
         let mut service = LyricsService::new(directory.path().into(), false);
@@ -1427,13 +1461,49 @@ mod tests {
             Ok(found()),
             Cancellation::default(),
         );
+        let (sender, receiver) = mpsc::channel();
+        assert_eq!(
+            service.begin_manual_write(receiver),
+            Some(track.path.clone())
+        );
+        assert!(service.lookup_busy());
+        assert!(
+            service
+                .poll_lookup(std::slice::from_ref(&track), &BTreeSet::new(), Some(&track))
+                .is_none()
+        );
+        assert!(!service.lookup_busy());
+        assert!(service.start_lookup(Some(&track), false).is_err());
+        sender.send(Ok(None)).unwrap();
         assert!(matches!(
-            service.poll_lookup(std::slice::from_ref(&track), &BTreeSet::new(), true, Some(&track)),
-            Some(LookupEvent::Failed { path: Some(path), notice })
-                if path == track.path && notice == "Song or lyrics changed; online result discarded"
+            service.poll_write(),
+            Some(WriteCompletion {
+                origin: WriteOrigin::Manual,
+                result: Ok(None),
+                ..
+            })
         ));
-        assert_eq!(service.lookup_path(), Some(track.path.as_path()));
-        assert_eq!(service.take_storage_context(), (Some(track.path), None));
+        assert!(!service.writing());
+    }
+
+    #[test]
+    fn online_write_disconnect_releases_admission_once() {
+        let directory = tempfile::tempdir().unwrap();
+        let mut service = LyricsService::new(directory.path().into(), false);
+        let path = directory.path().join("song.wav");
+        let (sender, receiver) = mpsc::channel();
+        service.online_lyrics_path = Some(path.clone());
+        service.translation_after_lookup = Some(path.clone());
+        service.write = Some((WriteOrigin::Online(path.clone()), receiver));
+        assert!(service.poll_write().is_none());
+        drop(sender);
+        let completion = service.poll_write().unwrap();
+        assert!(completion.result.is_err());
+        assert!(matches!(completion.origin, WriteOrigin::Online(p) if p == path));
+        assert!(!service.writing());
+        assert!(service.lookup_path().is_none());
+        assert!(service.translation_after_lookup.is_none());
+        assert!(service.poll_write().is_none());
     }
 
     #[test]

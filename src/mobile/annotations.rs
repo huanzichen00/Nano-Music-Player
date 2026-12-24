@@ -19,13 +19,12 @@ use slint::{ComponentHandle, ModelRc, VecModel};
 use std::{
     collections::{BTreeSet, HashMap},
     path::PathBuf,
-    sync::mpsc::{self, Receiver},
+    sync::mpsc,
 };
 
 pub(super) struct Annotations {
     service: LyricsService,
     romaji: HashMap<PathBuf, romaji::Romaji>,
-    saving: Option<Receiver<Result<Option<LyricsUpdate>, String>>>,
     target: Option<PathBuf>,
     editor_target: Option<PathBuf>,
 }
@@ -35,7 +34,6 @@ impl Annotations {
         Self {
             service: LyricsService::new(directory, visible),
             romaji: HashMap::new(),
-            saving: None,
             target: None,
             editor_target: None,
         }
@@ -276,7 +274,7 @@ impl Controller {
             self.notice = "Choose a song first".into();
             return true;
         };
-        if self.annotations.saving.is_some() {
+        if self.annotations.service.writing() {
             self.notice = "Saving…".into();
             return true;
         }
@@ -336,7 +334,7 @@ impl Controller {
     }
 
     pub(super) fn lyric_editor_command(&mut self, ui: &MobileWindow, command: &str) {
-        if !ui.get_lyric_editor_open() || self.annotations.saving.is_some() {
+        if !ui.get_lyric_editor_open() || self.annotations.service.writing() {
             return;
         }
         if command == "cancel" {
@@ -364,12 +362,11 @@ impl Controller {
     }
 
     fn start_lyric_write(&mut self, path: PathBuf, text: Option<String>, automatic: bool) {
-        self.annotations.service.cancel_lookup();
         self.annotations.service.cancel_translation();
         let database = self.storage.database_path().to_owned();
         let support = self.storage.support_dir().to_owned();
         let (sender, receiver) = mpsc::channel();
-        self.annotations.saving = Some(receiver);
+        self.annotations.service.begin_manual_write(receiver);
         std::thread::spawn(move || {
             let result = (|| {
                 let db = Database::open(&database)?;
@@ -408,38 +405,22 @@ impl Controller {
                 .target
                 .as_ref()
                 .and_then(|path| self.tracks.iter().find(|track| &track.path == path));
-            self.annotations.service.poll_lookup(
-                &self.tracks,
-                &BTreeSet::new(),
-                self.annotations.saving.is_some(),
-                selected,
-            )
+            self.annotations
+                .service
+                .poll_lookup(&self.tracks, &BTreeSet::new(), selected)
         } else {
             None
         };
         if let Some(event) = lookup {
             match event {
-                LookupEvent::Found { request, found } => {
-                    self.annotations.saving = Some(scanner::store_online_lyrics(
-                        self.storage.database_path().into(),
-                        request.path,
-                        found,
-                        (!request.previous_lyrics.is_empty()).then_some(request.previous_lyrics),
-                    ))
-                }
+                LookupEvent::Saving => {}
                 LookupEvent::Failed { notice, .. } => self.notice = notice,
             }
             changed = true;
         }
-        if let Some(result) = self
-            .annotations
-            .saving
-            .as_ref()
-            .and_then(|job| job.try_recv().ok())
-        {
-            self.annotations.saving = None;
+        if let Some(completion) = self.annotations.service.poll_write() {
             ui.set_lyric_editor_saving(false);
-            match result {
+            match completion.result {
                 Ok(Some(update)) => {
                     if let Some(track) = self
                         .tracks
@@ -451,7 +432,7 @@ impl Controller {
                     ui.set_lyric_editor_open(false);
                     self.annotations.editor_target = None;
                     self.notice = "Lyrics updated".into();
-                    let (_, translate) = self.annotations.service.take_storage_context();
+                    let translate = completion.translate_after;
                     if translate.as_ref() == self.current().map(|track| &track.path)
                         && translate.is_some()
                     {
@@ -467,7 +448,6 @@ impl Controller {
                 }
                 Ok(None) => self.notice = "Import cancelled".into(),
                 Err(error) => {
-                    self.annotations.service.take_storage_context();
                     ui.set_lyric_editor_message(
                         i18n::translate(self.settings.language, &error).into(),
                     );
@@ -515,7 +495,7 @@ impl Controller {
         ui.set_annotation_busy(
             self.annotations.service.translation_busy()
                 || self.annotations.service.lookup_busy()
-                || self.annotations.saving.is_some(),
+                || self.annotations.service.writing(),
         );
         if changed {
             self.present_track(ui);

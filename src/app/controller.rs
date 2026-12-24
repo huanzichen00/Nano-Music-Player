@@ -15,7 +15,7 @@ mod wallpaper;
 mod window;
 
 use library::{LibraryTasks, LoadEvent as LibraryLoadEvent};
-use lyrics::{LookupEvent, LyricsService, RomajiEvent};
+use lyrics::{LookupEvent, LyricsService, RomajiEvent, WriteOrigin};
 
 use super::{
     action::{Action, Category},
@@ -45,7 +45,6 @@ use std::{
     collections::{HashMap, HashSet},
     path::PathBuf,
     rc::Rc,
-    sync::mpsc::Receiver,
 };
 
 use genius::GeniusService;
@@ -99,7 +98,6 @@ pub struct Controller {
     playlists: PlaylistsService,
     playlist_candidates: Vec<PlaylistCandidate>,
     playlist_candidates_dirty: bool,
-    lyrics_edit: Option<Receiver<Result<Option<scanner::LyricsUpdate>, String>>>,
     lyrics: LyricsService,
     genius: GeniusService,
     lyrics_dirty: bool,
@@ -228,7 +226,6 @@ impl Controller {
             playlists: PlaylistsService::new(receiver),
             playlist_candidates: Vec::new(),
             playlist_candidates_dirty: true,
-            lyrics_edit: None,
             lyrics,
             genius: GeniusService::default(),
             lyrics_dirty: true,
@@ -649,7 +646,7 @@ impl Controller {
             self.sync(ui);
             return;
         }
-        if action == Action::ImportFolder && self.lyrics_edit.is_some() {
+        if action == Action::ImportFolder && self.lyrics.writing() {
             self.state.notice = "A lyric request is already running".into();
             self.sync(ui);
             return;
@@ -848,18 +845,17 @@ impl Controller {
                     ui.invoke_focus_screen();
                 }
                 Effect::EditLyrics { id, command } => {
-                    if self.dialog_open || self.lyrics_edit.is_some() {
+                    if self.dialog_open || self.lyrics.writing() {
                         continue;
                     }
-                    self.cancel_online_lyrics();
                     if let Some(track) = self.state.tracks.get(id) {
-                        self.dialog_open = true;
-                        self.lyrics_edit = Some(scanner::edit_lyrics(
+                        let receiver = scanner::edit_lyrics(
                             self.directory.join("library.sqlite3"),
                             track.path.clone(),
                             command,
                             translate(self.state.language, "Import Lyrics"),
-                        ));
+                        );
+                        self.begin_lyric_edit(receiver);
                     }
                 }
                 Effect::RestoreShortcuts => {
@@ -1201,56 +1197,7 @@ impl Controller {
         self.maintain_aspect_ratio(ui);
         self.poll_library_loading();
         self.poll_library_imports(ui);
-        if let Some(result) = self
-            .lyrics_edit
-            .as_ref()
-            .and_then(|receiver| receiver.try_recv().ok())
-        {
-            self.lyrics_edit = None;
-            let (online_path, translate_after) = self.lyrics.take_storage_context();
-            if online_path.is_none() {
-                self.dialog_open = false;
-            }
-            let mut translated_path = None;
-            match result {
-                Ok(Some(update)) => {
-                    if let Some((id, track)) = self
-                        .state
-                        .tracks
-                        .iter_mut()
-                        .enumerate()
-                        .find(|(_, track)| track.path == update.path)
-                    {
-                        track.lyrics = update.lyrics;
-                        self.lyrics_dirty = true;
-                        if self.state.current == Some(id) {
-                            self.state.lyrics_visible = !track.lyrics.is_empty();
-                            self.state.overlay_visible = self.state.lyrics_visible;
-                            self.last_track = None;
-                            if translate_after.as_ref() == Some(&update.path) {
-                                translated_path = Some(update.path.clone());
-                            }
-                        }
-                    }
-                    self.state.notice = "Lyrics updated".into();
-                }
-                Ok(None) => self.state.notice = "Import cancelled".into(),
-                Err(error) => self.state.notice = format!("Lyrics import failed: {error}"),
-            }
-            if let Some(path) = online_path {
-                if translated_path.is_some() || self.state.notice == "Lyrics updated" {
-                    self.state.notice = "Found on LRCLIB".into();
-                }
-                self.state
-                    .lyrics_lookup_status
-                    .insert(path, self.state.notice.clone());
-            }
-            self.rows_dirty = true;
-            ui.invoke_focus_screen();
-            if translated_path.is_some() {
-                self.start_translation(ui);
-            }
-        }
+        self.poll_lyric_write(ui);
         self.poll_romaji(ui);
         self.poll_podcasts(ui);
         self.poll_statistics();
@@ -1709,6 +1656,69 @@ impl Controller {
         LyricsService::source(track)
     }
 
+    fn begin_lyric_edit(&mut self, receiver: std::sync::mpsc::Receiver<lyrics::WriteResult>) {
+        self.dialog_open = true;
+        if let Some(path) = self.lyrics.begin_manual_write(receiver) {
+            self.state
+                .lyrics_lookup_status
+                .insert(path, "Online lyric search cancelled".into());
+            self.rows_dirty = true;
+        }
+    }
+
+    fn poll_lyric_write(&mut self, ui: &AppWindow) {
+        let Some(completion) = self.lyrics.poll_write() else {
+            return;
+        };
+        let online_path = match completion.origin {
+            WriteOrigin::Manual => {
+                self.dialog_open = false;
+                None
+            }
+            WriteOrigin::Online(path) => Some(path),
+        };
+        let mut translate = false;
+        self.state.notice = match completion.result {
+            Ok(Some(update)) => {
+                if let Some((id, track)) = self
+                    .state
+                    .tracks
+                    .iter_mut()
+                    .enumerate()
+                    .find(|(_, track)| track.path == update.path)
+                {
+                    track.lyrics = update.lyrics;
+                    self.lyrics_dirty = true;
+                    if self.state.current == Some(id) {
+                        self.state.lyrics_visible = !track.lyrics.is_empty();
+                        self.state.overlay_visible = self.state.lyrics_visible;
+                        self.last_track = None;
+                        translate = completion.translate_after.as_ref() == Some(&update.path);
+                    }
+                }
+                if online_path.is_some() {
+                    "Found on LRCLIB"
+                } else {
+                    "Lyrics updated"
+                }
+                .into()
+            }
+            Ok(None) => "Import cancelled".into(),
+            Err(error) => format!("Lyrics import failed: {error}"),
+        };
+        if let Some(path) = online_path {
+            self.state
+                .lyrics_lookup_status
+                .insert(path, self.state.notice.clone());
+        } else {
+            ui.invoke_focus_screen();
+        }
+        self.rows_dirty = true;
+        if translate {
+            self.start_translation(ui);
+        }
+    }
+
     fn cancel_online_lyrics(&mut self) {
         if let Some(path) = self.lyrics.cancel_lookup() {
             self.state
@@ -1720,7 +1730,7 @@ impl Controller {
 
     fn start_online_lyrics(&mut self, ui: &AppWindow, id: usize, translate_after: bool) {
         if self.lyrics.lookup_busy()
-            || self.lyrics_edit.is_some()
+            || self.lyrics.writing()
             || self.lyrics.translation_busy()
             || self.library_tasks.is_importing()
         {
@@ -1758,7 +1768,6 @@ impl Controller {
             request,
             &self.state.tracks,
             &self.state.unavailable_tracks,
-            self.lyrics_edit.is_some(),
             self.state.current.and_then(|id| self.state.tracks.get(id)),
         )
     }
@@ -1767,19 +1776,12 @@ impl Controller {
         let Some(event) = self.lyrics.poll_lookup(
             &self.state.tracks,
             &self.state.unavailable_tracks,
-            self.lyrics_edit.is_some(),
             self.state.current.and_then(|id| self.state.tracks.get(id)),
         ) else {
             return;
         };
         match event {
-            LookupEvent::Found { request, found } => {
-                self.lyrics_edit = Some(scanner::store_online_lyrics(
-                    self.directory.join("library.sqlite3"),
-                    request.path,
-                    found,
-                    (!request.previous_lyrics.is_empty()).then_some(request.previous_lyrics),
-                ));
+            LookupEvent::Saving => {
                 self.state.notice = "Saving online lyrics…".into();
                 if let Some(path) = self.lyrics.lookup_path() {
                     self.state
@@ -2965,6 +2967,67 @@ mod ai_controller_tests {
     }
 
     #[test]
+    fn manual_lyrics_own_the_dialog_and_notice_in_both_completion_orders() {
+        i_slint_backend_testing::init_no_event_loop();
+        let ui = AppWindow::new().unwrap();
+        for lookup_first in [false, true] {
+            for outcome in ["saved", "cancelled", "error", "disconnect"] {
+                let dir = tempfile::tempdir().unwrap();
+                let mut c = Controller::new(dir.path().into());
+                let track = make_track(dir.path().join("song.wav"), "Song", Lyrics::default());
+                let request = crate::library::online_lyrics::Request::new(&track);
+                c.state.tracks = vec![track.clone()];
+                c.state.current = Some(0);
+                c.lyrics.install_lookup_completion(
+                    request,
+                    Err("old search".into()),
+                    Default::default(),
+                );
+                let (tx, rx) = std::sync::mpsc::channel();
+                c.begin_lyric_edit(rx);
+                c.poll_lyric_write(&ui);
+                assert!(c.dialog_open && c.lyrics.writing());
+                if lookup_first {
+                    c.poll_online_lyrics(&ui);
+                }
+                let expected = match outcome {
+                    "saved" => {
+                        tx.send(Ok(Some(scanner::LyricsUpdate {
+                            path: track.path.clone(),
+                            lyrics: Lyrics::plain_text("manual"),
+                        })))
+                        .unwrap();
+                        "Lyrics updated"
+                    }
+                    "cancelled" => {
+                        tx.send(Ok(None)).unwrap();
+                        "Import cancelled"
+                    }
+                    "error" => {
+                        tx.send(Err("test".into())).unwrap();
+                        "Lyrics import failed: test"
+                    }
+                    _ => "Lyrics import failed: Lyrics worker stopped unexpectedly",
+                };
+                drop(tx);
+                c.poll_lyric_write(&ui);
+                if !lookup_first {
+                    c.poll_online_lyrics(&ui);
+                }
+                assert!(!c.dialog_open && !c.lyrics.writing() && !c.lyrics.lookup_busy());
+                assert_eq!(c.state.notice, expected);
+                assert_eq!(
+                    c.state.lyrics_lookup_status[&track.path],
+                    "Online lyric search cancelled"
+                );
+                if outcome == "saved" {
+                    assert_eq!(c.state.tracks[0].lyrics, Lyrics::plain_text("manual"));
+                }
+            }
+        }
+    }
+
+    #[test]
     fn online_lyrics_reject_skips_metadata_changes_edits_and_cancellation_before_storage() {
         use crate::library::{
             database::{Database, LyricsAssociation},
@@ -3010,7 +3073,7 @@ mod ai_controller_tests {
         );
         let ui = AppWindow::new().unwrap();
         controller.poll_online_lyrics(&ui);
-        assert!(controller.lyrics_edit.is_none());
+        assert!(!controller.lyrics.writing());
         assert!(controller.state.tracks[0].lyrics.is_empty());
         let db = Database::open(&directory.path().join("library.sqlite3")).unwrap();
         assert!(matches!(
@@ -3052,11 +3115,11 @@ mod ai_controller_tests {
             let ui = AppWindow::new().unwrap();
             controller.poll_online_lyrics(&ui);
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
-            while controller.lyrics_edit.is_some() && std::time::Instant::now() < deadline {
+            while controller.lyrics.writing() && std::time::Instant::now() < deadline {
                 controller.poll(&ui);
                 std::thread::sleep(std::time::Duration::from_millis(5));
             }
-            assert!(controller.lyrics_edit.is_none());
+            assert!(!controller.lyrics.writing());
             let expected = if manual_edit { previous } else { synced };
             assert_eq!(controller.state.tracks[0].lyrics, expected);
             let mut reloaded = track;
@@ -3099,11 +3162,11 @@ mod ai_controller_tests {
             "publish only after durable storage"
         );
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
-        while controller.lyrics_edit.is_some() && std::time::Instant::now() < deadline {
+        while controller.lyrics.writing() && std::time::Instant::now() < deadline {
             controller.poll(&ui);
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
-        assert!(controller.lyrics_edit.is_none());
+        assert!(!controller.lyrics.writing());
         assert_eq!(controller.state.tracks[0].lyrics, lyrics);
         assert_eq!(ui.get_lyric_lines().row_count(), 2);
         assert!(
