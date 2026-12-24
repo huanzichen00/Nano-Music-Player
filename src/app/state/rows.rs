@@ -398,29 +398,11 @@ impl State {
     /// The same filter drives row construction and cheap selection counts. No
     /// persistent index can safely outlive direct edits to the public State.
     fn matching_tracks(&self) -> impl Iterator<Item = (usize, &Track)> {
-        let screen = &self.navigation.current().screen;
-        let query = if *screen == Screen::Search {
-            self.query.trim().to_lowercase()
-        } else {
-            String::new()
-        };
-        self.tracks.iter().enumerate().filter(move |(_, track)| {
-            self.track_available(track)
-                && match screen {
-                    Screen::Search => {
-                        query.is_empty()
-                            || [&track.title, &track.artist, &track.album, &track.genre]
-                                .iter()
-                                .any(|text| text.to_lowercase().contains(&query))
-                    }
-                    Screen::Songs(Filter::Album { name, artist }) => {
-                        track.album == *name && artist.as_ref().is_none_or(|a| &track.artist == a)
-                    }
-                    Screen::Songs(Filter::Genre(genre)) => &track.genre == genre,
-                    Screen::Songs(Filter::Statistics { paths, .. }) => paths.contains(&track.path),
-                    _ => true,
-                }
-        })
+        let matches = self.navigation.current().screen.track_filter(&self.query);
+        self.tracks
+            .iter()
+            .enumerate()
+            .filter(move |(_, track)| self.track_available(track) && matches(track))
     }
 
     fn available_path_count(&self, paths: &[PathBuf]) -> usize {

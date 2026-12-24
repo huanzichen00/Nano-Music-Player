@@ -144,6 +144,26 @@ pub enum Screen {
 }
 
 impl Screen {
+    /// Normalize search input once per list. Each frontend retains its own ordering.
+    pub(crate) fn track_filter(&self, query: &str) -> impl Fn(&crate::library::Track) -> bool + '_ {
+        let query = if matches!(self, Self::Search) {
+            query.trim().to_lowercase()
+        } else {
+            String::new()
+        };
+        move |track| match self {
+            Self::Search => track.matches_normalized(&query),
+            Self::Artist(name) => track.artist == *name,
+            Self::Songs(Filter::Album { name, artist }) => {
+                track.album == *name && artist.as_ref().is_none_or(|artist| track.artist == *artist)
+            }
+            Self::Songs(Filter::Genre(genre)) => track.genre == *genre,
+            #[cfg(not(any(target_os = "ios", feature = "mobile")))]
+            Self::Songs(Filter::Statistics { paths, .. }) => paths.contains(&track.path),
+            _ => true,
+        }
+    }
+
     pub fn title(&self) -> &str {
         match self {
             #[cfg(not(any(target_os = "ios", feature = "mobile")))]

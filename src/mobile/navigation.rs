@@ -351,18 +351,11 @@ fn playlist_songs(tracks: &[Track], playlists: &[Playlist], id: i64) -> Vec<Entr
 }
 
 fn song_rows(tracks: &[Track], page: &Page, query: &str) -> Vec<Entry> {
+    let matches = page.track_filter(query);
     let order: Vec<_> = tracks
         .iter()
         .enumerate()
-        .filter(|(_, track)| match page {
-            Page::Search => track.matches(query),
-            Page::Artist(name) => track.artist == *name,
-            Page::Songs(Filter::Album { name, artist }) => {
-                track.album == *name && artist.as_ref().is_none_or(|artist| track.artist == *artist)
-            }
-            Page::Songs(Filter::Genre(genre)) => track.genre == *genre,
-            _ => true,
-        })
+        .filter(|(_, track)| matches(track))
         .map(|(index, _)| index)
         .collect();
     let mut rows = Vec::with_capacity(order.len() + 1);

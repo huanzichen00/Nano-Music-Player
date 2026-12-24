@@ -30,9 +30,13 @@ pub struct Track {
 
 impl Track {
     pub fn matches(&self, query: &str) -> bool {
-        let query = query.trim().to_lowercase();
-        [&self.title, &self.artist, &self.album, &self.genre]
-            .iter()
-            .any(|text| text.to_lowercase().contains(&query))
+        self.matches_normalized(&query.trim().to_lowercase())
+    }
+
+    pub(crate) fn matches_normalized(&self, query: &str) -> bool {
+        query.is_empty()
+            || [&self.title, &self.artist, &self.album, &self.genre]
+                .iter()
+                .any(|text| text.to_lowercase().contains(query))
     }
 }
