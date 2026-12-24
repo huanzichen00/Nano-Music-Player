@@ -234,8 +234,8 @@ impl Controller {
         event: slint::language::KeyEvent,
         editing: bool,
     ) -> bool {
-        let key = Key::from_slint(event.text.as_str());
-        if key == Some(Key::Escape) {
+        let press = KeyPress::from_slint(&event);
+        if press.as_ref().is_some_and(|press| press.key == Key::Escape) {
             if ui.get_practice_editing() {
                 ui.invoke_close_practice_editor();
             } else {
@@ -246,18 +246,8 @@ impl Controller {
         if editing || ui.get_practice_editor_focused() {
             return false;
         }
-        let Some(key) = key else {
+        let Some(press) = press else {
             return true;
-        };
-        let press = KeyPress {
-            key,
-            repeat: event.repeat,
-            modifiers: Modifiers {
-                primary: event.modifiers.control,
-                secondary: event.modifiers.meta,
-                alt: event.modifiers.alt,
-                shift: event.modifiers.shift,
-            },
         };
         if let Dispatch::Action(action) = self.dispatcher.dispatch(
             &press,

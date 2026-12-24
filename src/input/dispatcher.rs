@@ -28,6 +28,21 @@ pub struct KeyPress {
     pub repeat: bool,
 }
 
+impl KeyPress {
+    pub(crate) fn from_slint(event: &slint::language::KeyEvent) -> Option<Self> {
+        Some(Self {
+            key: Key::from_slint(event.text.as_str())?,
+            repeat: event.repeat,
+            modifiers: Modifiers {
+                primary: event.modifiers.control,
+                secondary: event.modifiers.meta,
+                alt: event.modifiers.alt,
+                shift: event.modifiers.shift,
+            },
+        })
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Dispatch {
     Ignored,

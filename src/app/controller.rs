@@ -280,23 +280,14 @@ impl Controller {
         if self.dialog_open || self.shortcut_capture.is_some() {
             return false;
         }
-        if ui.get_subtitle_menu_open() {
-            if editing {
-                return true;
-            }
-            let Some(key) = Key::from_slint(event.text.as_str()) else {
-                return true;
-            };
-            let press = KeyPress {
-                key,
-                repeat: event.repeat,
-                modifiers: Modifiers {
-                    primary: event.modifiers.control,
-                    secondary: event.modifiers.meta,
-                    alt: event.modifiers.alt,
-                    shift: event.modifiers.shift,
-                },
-            };
+        let subtitles = ui.get_subtitle_menu_open();
+        if subtitles && editing {
+            return true;
+        }
+        let Some(press) = KeyPress::from_slint(&event) else {
+            return subtitles;
+        };
+        if subtitles {
             let resolved = self.dispatcher.dispatch(
                 &press,
                 Context {
@@ -306,7 +297,6 @@ impl Controller {
                     native_dialog: false,
                 },
             );
-            let mut choices = self.subtitle_choices();
             match resolved {
                 Dispatch::Action(Action::Home) => {
                     ui.set_subtitle_menu_open(false);
@@ -316,23 +306,14 @@ impl Controller {
                     ui.set_subtitle_menu_open(false);
                     ui.invoke_focus_screen();
                 }
-                Dispatch::Action(Action::SelectNext)
-                | Dispatch::Action(Action::NavigateRight)
-                | Dispatch::Action(Action::Right) => {
-                    self.subtitle_cursor = (self.subtitle_cursor + 1) % choices.len().max(1);
-                    for (index, choice) in choices.iter_mut().enumerate() {
-                        choice.selected = index == self.subtitle_cursor;
-                    }
-                    ui.set_subtitle_menu_selected(self.subtitle_cursor as i32);
-                    ui.set_subtitle_choices(ModelRc::new(VecModel::from(choices)));
-                }
-                Dispatch::Action(Action::SelectPrevious)
-                | Dispatch::Action(Action::NavigateLeft)
-                | Dispatch::Action(Action::Left) => {
-                    self.subtitle_cursor = self
-                        .subtitle_cursor
-                        .checked_sub(1)
-                        .unwrap_or(choices.len().saturating_sub(1));
+                Dispatch::Action(action @ (Action::SelectNext | Action::SelectPrevious)) => {
+                    let mut choices = self.subtitle_choices();
+                    let count = choices.len().max(1);
+                    self.subtitle_cursor = if action == Action::SelectNext {
+                        (self.subtitle_cursor + 1) % count
+                    } else {
+                        self.subtitle_cursor.checked_sub(1).unwrap_or(count - 1)
+                    };
                     for (index, choice) in choices.iter_mut().enumerate() {
                         choice.selected = index == self.subtitle_cursor;
                     }
@@ -340,7 +321,7 @@ impl Controller {
                     ui.set_subtitle_choices(ModelRc::new(VecModel::from(choices)));
                 }
                 Dispatch::Action(Action::Activate) => {
-                    if let Some(choice) = choices.get(self.subtitle_cursor) {
+                    if let Some(choice) = self.subtitle_choices().get(self.subtitle_cursor) {
                         self.choose_video_subtitle(choice.id);
                     }
                     ui.set_subtitle_menu_open(false);
@@ -350,19 +331,6 @@ impl Controller {
             }
             return true;
         }
-        let Some(key) = Key::from_slint(event.text.as_str()) else {
-            return false;
-        };
-        let press = KeyPress {
-            key,
-            repeat: event.repeat,
-            modifiers: Modifiers {
-                primary: event.modifiers.control,
-                secondary: event.modifiers.meta,
-                alt: event.modifiers.alt,
-                shift: event.modifiers.shift,
-            },
-        };
         let resolved = self.dispatcher.dispatch(
             &press,
             Context {
@@ -451,9 +419,10 @@ impl Controller {
         if ui.get_practice_open() {
             return self.dispatch_practice(ui, event, text_input);
         }
-        let key = Key::from_slint(event.text.as_str());
+        let press = KeyPress::from_slint(&event);
+        let key = press.as_ref().map(|press| &press.key);
         if ui.get_deepseek_settings_open() && !self.state.reference_open {
-            if key == Some(Key::Escape) {
+            if key == Some(&Key::Escape) {
                 self.deepseek_command(ui, "cancel");
                 return true;
             }
@@ -465,42 +434,27 @@ impl Controller {
             if event.repeat {
                 return true;
             }
-            if key == Some(Key::Escape) {
+            if key == Some(&Key::Escape) {
                 self.shortcut_command(ui, "cancel");
-            } else if let (Some(replace), Some(key)) = (self.shortcut_capture, key.clone()) {
+            } else if let (Some(replace), Some(press)) = (self.shortcut_capture, press.as_ref()) {
                 let binding = Binding {
                     action,
-                    key,
+                    key: press.key.clone(),
                     optional_shift: false,
-                    modifiers: Modifiers {
-                        primary: event.modifiers.control,
-                        secondary: event.modifiers.meta,
-                        alt: event.modifiers.alt,
-                        shift: event.modifiers.shift,
-                    },
+                    modifiers: press.modifiers,
                 };
                 let result = self.dispatcher.keymap.edit(action, Some(binding), replace);
                 if self.commit_keymap(ui, result) {
                     self.shortcut_capture = None;
                 }
-            } else if self.shortcut_capture.is_none() && key == Some(Key::Enter) {
+            } else if self.shortcut_capture.is_none() && key == Some(&Key::Enter) {
                 self.shortcut_command(ui, "replace");
             }
             self.sync_editor(ui);
             return true;
         }
-        let Some(key) = key else {
+        let Some(press) = press else {
             return false;
-        };
-        let press = KeyPress {
-            key,
-            repeat: event.repeat,
-            modifiers: Modifiers {
-                primary: event.modifiers.control,
-                secondary: event.modifiers.meta,
-                alt: event.modifiers.alt,
-                shift: event.modifiers.shift,
-            },
         };
         let context = Context {
             surface: if self.state.presentation_mode {
@@ -781,12 +735,9 @@ impl Controller {
                     self.sync(ui);
                     self.save_settings(ui);
                 }
-                Effect::FontChanged | Effect::WindowPreferencesChanged => {
-                    self.rows_dirty = true;
-                    self.sync(ui);
-                    self.save_settings(ui);
-                }
-                Effect::RomajiVisibilityChanged => {
+                Effect::FontChanged
+                | Effect::WindowPreferencesChanged
+                | Effect::RomajiVisibilityChanged => {
                     self.rows_dirty = true;
                     self.sync(ui);
                     self.save_settings(ui);
@@ -2439,13 +2390,14 @@ pub fn connect(ui: &AppWindow, controller: &Rc<RefCell<Controller>>) {
                     }
                     controller.sync(&ui);
                 }
-                _ if crate::translation::Command::parse(&name).is_some() => controller
-                    .translation_command(&ui, crate::translation::Command::parse(&name).unwrap()),
-                _ if Action::parse(&name).is_some() => {
-                    ui.set_keyboard_navigation(false);
-                    controller.execute(&ui, Action::parse(&name).unwrap());
+                _ => {
+                    if let Some(command) = crate::translation::Command::parse(&name) {
+                        controller.translation_command(&ui, command);
+                    } else if let Some(action) = Action::parse(&name) {
+                        ui.set_keyboard_navigation(false);
+                        controller.execute(&ui, action);
+                    }
                 }
-                _ => {}
             }
         }
     });
