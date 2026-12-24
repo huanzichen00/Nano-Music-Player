@@ -25,6 +25,7 @@ use super::{
     navigation::{Filter, Group, Screen, StatisticsPage},
     state::{Effect, State, Target},
 };
+use crate::shared::playlist_draft;
 use crate::{
     audio::{
         PlaybackStatus,
@@ -1341,17 +1342,7 @@ impl Controller {
                 .iter()
                 .filter(|song| self.state.track_available(song)),
         );
-        self.playlist_candidates = self
-            .playlists
-            .candidates()
-            .iter()
-            .map(|song| PlaylistCandidate {
-                id: song.path.to_string_lossy().as_ref().into(),
-                title: song.title.as_str().into(),
-                artist: song.artist.as_str().into(),
-                selected: false,
-            })
-            .collect();
+        self.playlist_candidates = playlist_draft::candidates(&self.playlists);
         self.playlist_candidates_dirty = false;
     }
 
@@ -1395,43 +1386,13 @@ impl Controller {
     }
 
     fn sync_playlist_draft(&self, ui: &AppWindow) {
-        let selected: HashSet<_> = self.playlists.paths().iter().collect();
-        let candidates: Vec<_> = self
-            .playlist_candidates
-            .iter()
-            .cloned()
-            .map(|mut song| {
-                song.selected = selected.contains(&PathBuf::from(song.id.as_str()));
-                song
-            })
-            .collect();
-        let by_path: std::collections::HashMap<_, _> = candidates
-            .iter()
-            .map(|song| (PathBuf::from(song.id.as_str()), song))
-            .collect();
-        let draft = self
-            .playlists
-            .paths()
-            .iter()
-            .map(|path| {
-                by_path
-                    .get(path)
-                    .map(|song| (*song).clone())
-                    .unwrap_or_else(|| PlaylistCandidate {
-                        id: path.to_string_lossy().as_ref().into(),
-                        title: path
-                            .file_name()
-                            .unwrap_or_default()
-                            .to_string_lossy()
-                            .as_ref()
-                            .into(),
-                        artist: self.text("Unavailable song"),
-                        selected: true,
-                    })
-            })
-            .collect::<Vec<_>>();
-        ui.set_playlist_candidates(ModelRc::new(VecModel::from(candidates)));
-        ui.set_playlist_draft(ModelRc::new(VecModel::from(draft)));
+        let (candidates, draft) = playlist_draft::models(
+            self.playlist_candidates.clone(),
+            self.playlists.paths(),
+            self.text("Unavailable song"),
+        );
+        ui.set_playlist_candidates(candidates);
+        ui.set_playlist_draft(draft);
     }
 
     pub fn playlist_command(&mut self, ui: &AppWindow, command: &str, id: &str) {

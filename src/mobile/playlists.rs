@@ -6,12 +6,10 @@ use super::{
 };
 use crate::{
     library::playlists::{self, Playlist},
-    shared::i18n,
-    ui::PlaylistCandidate,
+    shared::{i18n, playlist_draft},
 };
-use slint::{ModelRc, VecModel};
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashSet,
     path::{Path, PathBuf},
     sync::mpsc::{self, Receiver},
 };
@@ -78,45 +76,13 @@ impl Controller {
     }
 
     fn sync_playlist_draft(&self, ui: &MobileWindow) {
-        let selected: HashSet<_> = self.playlists.paths().iter().collect();
-        let candidates: Vec<_> = self
-            .playlists
-            .candidates()
-            .iter()
-            .map(|song| PlaylistCandidate {
-                id: song.path.to_string_lossy().as_ref().into(),
-                title: song.title.as_str().into(),
-                artist: song.artist.as_str().into(),
-                selected: selected.contains(&song.path),
-            })
-            .collect();
-        let by_path: HashMap<_, _> = candidates
-            .iter()
-            .map(|song| (PathBuf::from(song.id.as_str()), song))
-            .collect();
-        let draft: Vec<_> = self
-            .playlists
-            .paths()
-            .iter()
-            .map(|path| {
-                by_path
-                    .get(path)
-                    .map(|song| (*song).clone())
-                    .unwrap_or_else(|| PlaylistCandidate {
-                        id: path.to_string_lossy().as_ref().into(),
-                        title: path
-                            .file_name()
-                            .unwrap_or_default()
-                            .to_string_lossy()
-                            .as_ref()
-                            .into(),
-                        artist: i18n::translate(self.settings.language, "Unavailable song").into(),
-                        selected: true,
-                    })
-            })
-            .collect();
-        ui.set_playlist_candidates(ModelRc::new(VecModel::from(candidates)));
-        ui.set_playlist_draft(ModelRc::new(VecModel::from(draft)));
+        let (candidates, draft) = playlist_draft::models(
+            playlist_draft::candidates(&self.playlists),
+            self.playlists.paths(),
+            i18n::translate(self.settings.language, "Unavailable song").into(),
+        );
+        ui.set_playlist_candidates(candidates);
+        ui.set_playlist_draft(draft);
     }
 
     pub(super) fn playlist_command(&mut self, ui: &MobileWindow, command: &str, id: &str) {

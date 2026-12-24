@@ -11,6 +11,7 @@ pub(crate) mod diagnostics;
 pub mod i18n;
 #[path = "../app/navigation.rs"]
 pub mod navigation;
+pub(crate) mod playlist_draft;
 pub mod settings;
 #[cfg_attr(any(target_os = "ios", feature = "mobile"), allow(dead_code))]
 pub(crate) mod thumbnails;
