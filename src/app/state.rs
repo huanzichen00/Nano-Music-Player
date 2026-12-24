@@ -223,6 +223,48 @@ impl Default for State {
     }
 }
 
+/// Keep existing audio and video IDs stable. First existing slot wins, last update wins.
+fn merge_by_path<T>(
+    items: &mut Vec<T>,
+    mut updates: Vec<T>,
+    path: impl Fn(&T) -> &std::path::Path,
+) {
+    if updates.len() <= 1 {
+        if let Some(update) = updates.pop() {
+            if let Some(item) = items.iter_mut().find(|item| path(item) == path(&update)) {
+                *item = update;
+            } else {
+                items.push(update);
+            }
+        }
+        return;
+    }
+
+    // Resolve all destinations before mutation so the index can borrow every path.
+    let mut index = HashMap::with_capacity(items.len() + updates.len());
+    for (id, item) in items.iter().enumerate() {
+        index.entry(path(item)).or_insert(id);
+    }
+    let mut next = items.len();
+    let mut slots = Vec::with_capacity(updates.len());
+    for update in &updates {
+        let slot = index.entry(path(update)).or_insert_with(|| {
+            let id = next;
+            next += 1;
+            id
+        });
+        slots.push(*slot);
+    }
+    items.reserve(next - items.len());
+    for (slot, update) in slots.into_iter().zip(updates) {
+        if slot == items.len() {
+            items.push(update);
+        } else {
+            items[slot] = update;
+        }
+    }
+}
+
 impl State {
     pub fn surface(&self) -> Surface {
         match &self.navigation.current().screen {
@@ -261,34 +303,10 @@ impl State {
     /// Update availability and stable slots together, restoring selection only once.
     pub(super) fn merge_library_changes(&mut self, tracks: Vec<Track>, missing: Vec<PathBuf>) {
         let selected_path = self.selected_track_path();
-        // Existing indexes remain stable for in-flight audio events and the queue.
-        // Rebuild from public storage each time so direct edits cannot leave an
-        // out-of-date path index. As with the former linear find, the first
-        // existing slot wins if a caller supplied duplicate paths.
-        // A one-song metadata update needs just one scan, so avoid allocating
-        // an index of the whole library for that common narrow operation.
-        let mut indices = (tracks.len() > 1).then(|| {
-            let mut indices = HashMap::with_capacity(self.tracks.len() + tracks.len());
-            for (id, track) in self.tracks.iter().enumerate() {
-                indices.entry(track.path.clone()).or_insert(id);
-            }
-            indices
-        });
-        for track in tracks {
+        for track in &tracks {
             self.unavailable_tracks.remove(&track.path);
-            let existing = indices.as_ref().map_or_else(
-                || self.tracks.iter().position(|item| item.path == track.path),
-                |indices| indices.get(&track.path).copied(),
-            );
-            if let Some(id) = existing {
-                self.tracks[id] = track;
-            } else {
-                if let Some(indices) = &mut indices {
-                    indices.insert(track.path.clone(), self.tracks.len());
-                }
-                self.tracks.push(track);
-            }
         }
+        merge_by_path(&mut self.tracks, tracks, |track| &track.path);
         self.unavailable_tracks.extend(missing);
         self.restore_selection(selected_path);
     }
@@ -525,14 +543,7 @@ impl State {
     }
 
     pub fn merge_videos(&mut self, videos: Vec<crate::video::library::Video>) {
-        // Keep indices stable for playback and UI events during asynchronous imports.
-        for video in videos {
-            if let Some(old) = self.videos.iter_mut().find(|v| v.path == video.path) {
-                *old = video;
-            } else {
-                self.videos.push(video);
-            }
-        }
+        merge_by_path(&mut self.videos, videos, |video| &video.path);
     }
 
     /// Remove one confirmed missing path, retaining progress and remapping the
