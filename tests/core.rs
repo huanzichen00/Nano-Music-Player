@@ -1042,6 +1042,32 @@ fn context_shortcuts_apply_to_seek_and_volume_while_preserving_navigation() {
 }
 
 #[test]
+fn home_activation_keeps_both_pages_and_clamps_stale_selections() {
+    use nano_music_player::app::navigation::{PodcastPage, StatisticsPage};
+    for (page, selected, expected) in [
+        (0, 0, Screen::Music),
+        (0, 1, Screen::Videos),
+        (0, 2, Screen::Placeholder("Fitness".into())),
+        (0, 3, Screen::Podcasts(PodcastPage::Home)),
+        (0, 4, Screen::Placeholder("Photos".into())),
+        (0, 5, Screen::Placeholder("Radio".into())),
+        (0, usize::MAX, Screen::Placeholder("Radio".into())),
+        (1, 0, Screen::Placeholder("Clock".into())),
+        (1, 1, Screen::Settings),
+        (1, 2, Screen::Statistics(StatisticsPage::Home)),
+        (1, usize::MAX, Screen::Statistics(StatisticsPage::Home)),
+    ] {
+        let mut state = State {
+            home_page: page,
+            ..State::default()
+        };
+        state.navigation.select(selected);
+        state.apply(Action::Activate);
+        assert_eq!(state.navigation.current().screen, expected);
+    }
+}
+
+#[test]
 fn home_grid_directional_navigation_and_home_reset_keep_valid_selection() {
     let mut state = State::default();
     state.apply(Action::Right);
