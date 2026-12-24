@@ -6,11 +6,12 @@ use super::{
 };
 use crate::{
     library::playlists::{self, Playlist},
+    services::playlists::poll_task,
     shared::{i18n, playlist_draft},
 };
 use std::{
     collections::HashSet,
-    path::{Path, PathBuf},
+    path::Path,
     sync::mpsc::{self, Receiver},
 };
 
@@ -24,6 +25,17 @@ pub(super) struct PlaylistJobs {
 impl PlaylistJobs {
     pub(super) fn busy(&self) -> bool {
         self.deleting.is_some() || self.saving_genius.is_some()
+    }
+
+    fn poll_delete(&mut self) -> Option<Result<i64, String>> {
+        poll_task(&mut self.deleting, "Playlist deletion stopped unexpectedly")
+    }
+
+    pub(super) fn poll_genius_save(&mut self) -> Option<Result<Playlist, String>> {
+        poll_task(
+            &mut self.saving_genius,
+            "Playlist saving stopped unexpectedly",
+        )
     }
 }
 
@@ -264,13 +276,7 @@ impl Controller {
                 }
             }
         }
-        if let Some(result) = self
-            .playlist_jobs
-            .deleting
-            .as_ref()
-            .and_then(|receiver| receiver.try_recv().ok())
-        {
-            self.playlist_jobs.deleting = None;
+        if let Some(result) = self.playlist_jobs.poll_delete() {
             match result {
                 Ok(id) => {
                     self.playlist_jobs.deleted.insert(id);
@@ -359,6 +365,24 @@ mod tests {
         library::Track,
         mobile::playlist_service::{PlaylistsService, SavedPlaylist},
     };
+
+    #[test]
+    fn disconnected_playlist_jobs_release_busy_state_and_report_once() {
+        let (sender, receiver) = mpsc::channel();
+        let mut jobs = PlaylistJobs {
+            deleting: Some(receiver),
+            saving_genius: Some(mpsc::channel().1),
+            ..Default::default()
+        };
+        assert!(jobs.poll_delete().is_none());
+        assert!(jobs.poll_genius_save().unwrap().is_err());
+        assert!(jobs.poll_genius_save().is_none());
+        assert!(jobs.busy());
+        drop(sender);
+        assert!(jobs.poll_delete().unwrap().is_err());
+        assert!(jobs.poll_delete().is_none());
+        assert!(!jobs.busy());
+    }
 
     fn saved(service: &mut PlaylistsService) -> Result<SavedPlaylist, String> {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(4);

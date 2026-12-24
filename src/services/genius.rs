@@ -309,12 +309,8 @@ impl GeniusService {
     }
 
     pub(crate) fn poll_save(&mut self) -> Option<SavedPreview> {
-        let result = match self.saving.as_ref()?.try_recv() {
-            Ok(result) => result,
-            Err(TryRecvError::Empty) => return None,
-            Err(TryRecvError::Disconnected) => Err("Could not save Genius playlist; retry".into()),
-        };
-        self.saving = None;
+        let result =
+            super::playlists::poll_task(&mut self.saving, "Could not save Genius playlist; retry")?;
         self.finish_save();
         Some(SavedPreview {
             result,

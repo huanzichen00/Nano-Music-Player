@@ -21,6 +21,20 @@ pub(crate) struct SavedPlaylist {
     pub editing: bool,
 }
 
+/// A completed or disconnected playlist job releases its slot exactly once.
+pub(crate) fn poll_task<T>(
+    task: &mut Option<Receiver<Result<T, String>>>,
+    disconnected: &str,
+) -> Option<Result<T, String>> {
+    let result = match task.as_ref()?.try_recv() {
+        Ok(result) => result,
+        Err(TryRecvError::Empty) => return None,
+        Err(TryRecvError::Disconnected) => Err(disconnected.to_owned()),
+    };
+    *task = None;
+    Some(result)
+}
+
 /// Owns a recoverable editing draft and its background persistence work.
 pub(crate) struct PlaylistsService {
     loading: Option<Receiver<Result<Vec<Playlist>, String>>>,
@@ -211,22 +225,11 @@ impl PlaylistsService {
     }
 
     pub(crate) fn poll_load(&mut self) -> Option<Result<Vec<Playlist>, String>> {
-        let result = match self.loading.as_ref()?.try_recv() {
-            Ok(result) => result,
-            Err(TryRecvError::Empty) => return None,
-            Err(TryRecvError::Disconnected) => Err("Playlist loading stopped unexpectedly".into()),
-        };
-        self.loading = None;
-        Some(result)
+        poll_task(&mut self.loading, "Playlist loading stopped unexpectedly")
     }
 
     pub(crate) fn poll_save(&mut self) -> Option<Result<SavedPlaylist, String>> {
-        let result = match self.saving.as_ref()?.try_recv() {
-            Ok(result) => result,
-            Err(TryRecvError::Empty) => return None,
-            Err(TryRecvError::Disconnected) => Err("Playlist saving stopped unexpectedly".into()),
-        };
-        self.saving = None;
+        let result = poll_task(&mut self.saving, "Playlist saving stopped unexpectedly")?;
         self.shutdown();
         Some(result.map(|playlist| {
             let editing = self.is_editing();

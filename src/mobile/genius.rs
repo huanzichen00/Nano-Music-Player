@@ -172,13 +172,7 @@ impl Controller {
             };
             ui.set_genius_message(i18n::translate(self.settings.language, message).into());
         }
-        if let Some(result) = self
-            .playlist_jobs
-            .saving_genius
-            .as_ref()
-            .and_then(|receiver| receiver.try_recv().ok())
-        {
-            self.playlist_jobs.saving_genius = None;
+        if let Some(result) = self.playlist_jobs.poll_genius_save() {
             match result {
                 Ok(playlist) => {
                     self.saved_playlists.push(playlist);
