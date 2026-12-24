@@ -22,33 +22,51 @@ impl Queue {
         self.order.get(self.position).copied()
     }
 
-    pub fn advance(&mut self, repeat: Repeat, manual: bool) -> Option<usize> {
-        if self.order.is_empty() {
-            return None;
+    /// Resolve a queue slot without moving the cursor, including repeated track IDs.
+    pub(crate) fn next_slot(
+        &self,
+        repeat: Repeat,
+        manual: bool,
+        available: impl Fn(usize) -> bool,
+    ) -> Option<(usize, usize)> {
+        let current = self.current()?;
+        if !manual && repeat == Repeat::One {
+            return available(current).then_some((self.position, current));
         }
-        if repeat == Repeat::One && !manual {
-            return self.current();
-        }
-        if self.position + 1 < self.order.len() {
-            self.position += 1;
-        } else if manual || repeat == Repeat::All {
-            self.position = 0;
+        let start = self.position + 1;
+        let wrap = if manual || repeat == Repeat::All {
+            start
         } else {
-            return None;
-        }
-        self.current()
+            0
+        };
+        (start..self.order.len())
+            .chain(0..wrap)
+            .map(|slot| (slot, self.order[slot]))
+            .find(|&(_, id)| available(id))
+    }
+
+    pub fn advance(&mut self, repeat: Repeat, manual: bool) -> Option<usize> {
+        let (position, id) = self.next_slot(repeat, manual, |_| true)?;
+        self.position = position;
+        Some(id)
+    }
+
+    pub(crate) fn previous_slot(
+        &self,
+        available: impl Fn(usize) -> bool,
+    ) -> Option<(usize, usize)> {
+        self.current()?;
+        (0..self.position)
+            .rev()
+            .chain((self.position..self.order.len()).rev())
+            .map(|slot| (slot, self.order[slot]))
+            .find(|&(_, id)| available(id))
     }
 
     pub fn previous(&mut self) -> Option<usize> {
-        if self.order.is_empty() {
-            return None;
-        }
-        self.position = if self.position == 0 {
-            self.order.len() - 1
-        } else {
-            self.position - 1
-        };
-        self.current()
+        let (position, id) = self.previous_slot(|_| true)?;
+        self.position = position;
+        Some(id)
     }
 
     pub fn shuffle(&mut self) {

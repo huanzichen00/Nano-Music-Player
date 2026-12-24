@@ -920,6 +920,25 @@ fn queued_missing_track_is_skipped_and_restoration_keeps_its_slot() {
 }
 
 #[test]
+fn previous_skips_unavailable_slots_and_wraps_to_the_right_duplicate() {
+    let mut state = music_state();
+    state.queue.set(vec![0, 1, 2, 0, 1], 2, false);
+    state.start(2);
+    state.mark_track_available(&state.tracks[1].path.clone(), false);
+    state.apply(Action::PreviousTrack);
+    assert_eq!(state.current, Some(0));
+    assert_eq!(state.queue.position, 0);
+    state.apply(Action::PreviousTrack);
+    assert_eq!(state.queue.position, 3);
+    assert_eq!(state.gapless_successor(), None);
+    assert!(state.advance(false).is_empty());
+    assert_eq!(state.queue.position, 3);
+    state.advance(true);
+    assert_eq!(state.queue.position, 0);
+    assert_eq!(state.queue.current(), state.current);
+}
+
+#[test]
 fn library_hierarchy_opens_complete_albums_and_searches_metadata() {
     let mut state = music_state();
     state.navigation.open(Screen::Groups(Group::Artists));

@@ -466,33 +466,18 @@ impl State {
         self.volume_effect()
     }
 
-    /// Peek the next eligible queue slot without changing playback intent.
-    /// Uses the queue cursor so repeated entries retain their distinct positions.
+    fn queued_track_available(&self, id: usize) -> bool {
+        self.tracks
+            .get(id)
+            .is_some_and(|track| self.track_available(track))
+    }
+
     pub fn gapless_successor(&self) -> Option<(usize, usize)> {
-        let current = self.current?;
-        if self.queue.current() != Some(current) {
+        if self.current.is_none() || self.queue.current() != self.current {
             return None;
         }
-        if self.repeat == crate::audio::Repeat::One {
-            return self
-                .tracks
-                .get(current)
-                .filter(|t| self.track_available(t))
-                .map(|_| (self.queue.position, current));
-        }
-        let len = self.queue.order.len();
-        for step in 1..=len {
-            let raw = self.queue.position + step;
-            if raw >= len && self.repeat != crate::audio::Repeat::All {
-                break;
-            }
-            let position = raw % len;
-            let id = self.queue.order[position];
-            if self.tracks.get(id).is_some_and(|t| self.track_available(t)) {
-                return Some((position, id));
-            }
-        }
-        None
+        self.queue
+            .next_slot(self.repeat, false, |id| self.queued_track_available(id))
     }
 
     pub fn start(&mut self, id: usize) -> Vec<Effect> {
@@ -665,23 +650,12 @@ impl State {
     }
 
     pub fn advance(&mut self, manual: bool) -> Vec<Effect> {
-        for _ in 0..self.queue.order.len() {
-            let Some(id) = self.queue.advance(self.repeat, manual) else {
-                break;
-            };
-            if self
-                .tracks
-                .get(id)
-                .is_some_and(|track| self.track_available(track))
-            {
-                return self.start(id);
-            }
-            if !manual
-                && self.repeat == Repeat::Off
-                && self.queue.position + 1 >= self.queue.order.len()
-            {
-                break;
-            }
+        if let Some((slot, id)) = self
+            .queue
+            .next_slot(self.repeat, manual, |id| self.queued_track_available(id))
+        {
+            self.queue.position = slot;
+            return self.start(id);
         }
         self.status = PlaybackStatus::Stopped;
         self.position = self.duration();
@@ -839,7 +813,11 @@ impl State {
                     let effect = self.seek(0.0);
                     return vec![effect];
                 }
-                if let Some(id) = self.queue.previous() {
+                if let Some((slot, id)) = self
+                    .queue
+                    .previous_slot(|id| self.queued_track_available(id))
+                {
+                    self.queue.position = slot;
                     return self.start(id);
                 }
             }

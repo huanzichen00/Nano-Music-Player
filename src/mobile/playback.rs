@@ -65,20 +65,7 @@ impl Playback {
         if self.current.is_none() || self.queue.current() != self.current {
             return None;
         }
-        let position = if self.repeat == Repeat::One {
-            self.queue.position
-        } else if self.queue.position + 1 < self.queue.order.len() {
-            self.queue.position + 1
-        } else if self.repeat == Repeat::All {
-            0
-        } else {
-            return None;
-        };
-        self.queue
-            .order
-            .get(position)
-            .copied()
-            .map(|track| (position, track))
+        self.queue.next_slot(self.repeat, false, |_| true)
     }
 
     /// Adopt an engine source that already started on the same sink. This is
