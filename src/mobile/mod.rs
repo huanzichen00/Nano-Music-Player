@@ -73,7 +73,6 @@ struct Controller {
     picker_open: bool,
     artwork: artwork::Artwork,
     thumbnails: thumbnails::Thumbnails,
-    row_artwork: Vec<Option<usize>>,
     row_model: Rc<VecModel<LibraryRow>>,
     media_artwork: Vec<u8>,
     media_marker: Option<(usize, PlaybackStatus, i64)>,
@@ -138,7 +137,6 @@ impl Controller {
             picker_open: false,
             artwork: artwork::Artwork::default(),
             thumbnails: thumbnails::Thumbnails::default(),
-            row_artwork: Vec::new(),
             row_model: Rc::new(VecModel::default()),
             media_artwork: Vec::new(),
             media_marker: None,
@@ -307,44 +305,17 @@ impl Controller {
                 subtitle: String::new(),
                 icon: 0,
                 chevron: true,
-                show_artwork: false,
+                artwork_id: None,
                 track: None,
                 action: Selection::Command("song-options"),
             });
         }
         self.entries = entries;
-        // Group covers reference a representative song without treating that
-        // menu as a playable row. Build this index once per navigation change.
-        let mut artists = std::collections::HashMap::new();
-        let mut albums = std::collections::HashMap::new();
-        for (id, track) in self.tracks.iter().enumerate() {
-            if !track.artwork.is_empty() {
-                artists.entry(track.artist.as_str()).or_insert(id);
-                albums.entry(track.album.as_str()).or_insert(id);
-            }
-        }
-        self.row_artwork = self
-            .entries
-            .iter()
-            .map(|entry| {
-                if !entry.show_artwork {
-                    return None;
-                }
-                entry.track.or_else(|| match &entry.action {
-                    Selection::Open(Page::Artist(name)) => artists.get(name.as_str()).copied(),
-                    Selection::Open(Page::Songs(navigation::Filter::Album { name, .. })) => {
-                        albums.get(name.as_str()).copied()
-                    }
-                    _ => None,
-                })
-            })
-            .collect();
         let settings = SettingValues::from(&self.settings);
         let rows = self
             .entries
             .iter()
-            .enumerate()
-            .map(|(index, entry)| {
+            .map(|entry| {
                 let target = match &entry.action {
                     Selection::Setting(target) => Some(target),
                     _ => None,
@@ -358,8 +329,9 @@ impl Controller {
                     } else {
                         entry.icon
                     },
-                    show_artwork: entry.show_artwork,
-                    artwork: self.row_artwork[index]
+                    show_artwork: entry.show_artwork(),
+                    artwork: entry
+                        .artwork_id
                         .and_then(|id| self.thumbnails.cached(id))
                         .unwrap_or_default(),
                     setting: self.navigation.is_settings_list(),
@@ -1034,19 +1006,19 @@ impl Controller {
         let first = ui.get_first_visible_row().max(0) as usize;
         let count = ui.get_visible_row_count().max(0) as usize;
         let ids = if ui.get_library_visible() {
-            self.row_artwork
+            self.entries
                 .iter()
                 .skip(first.saturating_sub(1))
                 .take(count + 2)
-                .filter_map(|id| *id)
+                .filter_map(|entry| entry.artwork_id)
                 .collect::<Vec<_>>()
         } else {
             Vec::new()
         };
         self.thumbnails.set_visible(&self.tracks, &ids, 192);
         if self.thumbnails.poll() {
-            for (row, id) in self.row_artwork.iter().enumerate() {
-                if let Some(image) = id.and_then(|id| self.thumbnails.cached(id))
+            for (row, entry) in self.entries.iter().enumerate() {
+                if let Some(image) = entry.artwork_id.and_then(|id| self.thumbnails.cached(id))
                     && let Some(mut data) = self.row_model.row_data(row)
                     && data.artwork != image
                 {

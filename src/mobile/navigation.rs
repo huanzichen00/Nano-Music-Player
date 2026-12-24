@@ -40,10 +40,20 @@ pub struct Entry {
     pub subtitle: String,
     pub icon: i32,
     pub chevron: bool,
-    pub show_artwork: bool,
+    /// A group cover does not turn this menu item into a playable track.
+    pub artwork_id: Option<usize>,
     /// A playable song's index into the original library; menu rows use None.
     pub track: Option<usize>,
     pub action: Selection,
+}
+
+impl Entry {
+    pub fn show_artwork(&self) -> bool {
+        matches!(
+            self.action,
+            Selection::Open(Page::Artist(_) | Page::Songs(Filter::Album { .. }))
+        )
+    }
 }
 
 #[derive(Debug)]
@@ -201,7 +211,7 @@ fn row(title: &str, icon: i32, action: Selection) -> Entry {
         subtitle: String::new(),
         icon,
         chevron: matches!(action, Selection::Open(_)),
-        show_artwork: false,
+        artwork_id: None,
         track: None,
         action,
     }
@@ -309,7 +319,7 @@ fn playlist_rows(playlists: &[Playlist], editing: bool, language: Language) -> V
         subtitle: format!("{}{}", playlist.tracks.len(), translate(language, " songs")),
         icon: 0,
         chevron: true,
-        show_artwork: false,
+        artwork_id: None,
         track: None,
         action: if editing {
             Selection::EditPlaylist(playlist.id)
@@ -389,7 +399,7 @@ pub(super) fn append_songs(
         subtitle: tracks[index].artist.clone(),
         icon: 0,
         chevron: false,
-        show_artwork: false,
+        artwork_id: None,
         track: Some(index),
         action: Selection::Play {
             track: index,
@@ -400,7 +410,13 @@ pub(super) fn append_songs(
 }
 
 fn group_rows(tracks: &[Track], group: &Group) -> Vec<Entry> {
-    let mut groups: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+    #[derive(Default)]
+    struct GroupInfo<'a> {
+        artists: BTreeSet<&'a str>,
+        artwork_id: Option<usize>,
+    }
+
+    let mut groups = std::collections::HashMap::<&str, GroupInfo>::new();
     for (index, track) in tracks.iter().enumerate() {
         let name = match group {
             Group::Artists => track.artist.as_str(),
@@ -408,17 +424,19 @@ fn group_rows(tracks: &[Track], group: &Group) -> Vec<Entry> {
             Group::Genres => track.genre.as_str(),
             Group::Playlists => return Vec::new(),
         };
-        groups.entry(name).or_default().push(index);
+        let info = groups.entry(name).or_default();
+        if *group == Group::Albums {
+            info.artists.insert(&track.artist);
+        }
+        if *group != Group::Genres && !track.artwork.is_empty() {
+            info.artwork_id.get_or_insert(index);
+        }
     }
     let mut groups: Vec<_> = groups.into_iter().collect();
-    groups.sort_by(|(left, _), (right, _)| {
-        left.to_lowercase()
-            .cmp(&right.to_lowercase())
-            .then_with(|| left.cmp(right))
-    });
+    groups.sort_by_cached_key(|(name, _)| (name.to_lowercase(), *name));
     groups
         .into_iter()
-        .map(|(name, indices)| {
+        .map(|(name, info)| {
             let page = match group {
                 Group::Artists => Page::Artist(name.into()),
                 Group::Albums => Page::Songs(Filter::Album {
@@ -428,24 +446,12 @@ fn group_rows(tracks: &[Track], group: &Group) -> Vec<Entry> {
                 Group::Genres => Page::Songs(Filter::Genre(name.into())),
                 Group::Playlists => unreachable!(),
             };
-            let show_artwork = matches!(group, Group::Artists | Group::Albums);
-            let subtitle = if *group == Group::Albums {
-                indices
-                    .iter()
-                    .map(|&index| tracks[index].artist.as_str())
-                    .collect::<BTreeSet<_>>()
-                    .into_iter()
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            } else {
-                String::new()
-            };
             Entry {
                 title: name.into(),
-                subtitle,
+                subtitle: info.artists.into_iter().collect::<Vec<_>>().join(", "),
                 icon: 0,
                 chevron: true,
-                show_artwork,
+                artwork_id: info.artwork_id,
                 track: None,
                 action: Selection::Open(page),
             }
@@ -526,6 +532,28 @@ mod tests {
     }
 
     #[test]
+    fn group_covers_pick_the_first_nonempty_artwork_without_changing_playback_scope() {
+        let mut tracks = vec![
+            track("First", "A", "Same", "Pop"),
+            track("Second", "B", "Same", "Pop"),
+            track("Third", "B", "Same", "Pop"),
+        ];
+        tracks[1].artwork = vec![1];
+        tracks[2].artwork = vec![2];
+        let albums = group_rows(&tracks, &Group::Albums);
+        assert_eq!(albums[0].artwork_id, Some(1));
+        assert_eq!(albums[0].track, None);
+        assert_eq!(albums[0].subtitle, "A, B");
+        let artists = group_rows(&tracks, &Group::Artists);
+        assert!(artists[0].show_artwork());
+        assert_eq!(artists[0].artwork_id, None);
+        assert_eq!(artists[1].artwork_id, Some(1));
+        let genres = group_rows(&tracks, &Group::Genres);
+        assert!(!genres[0].show_artwork());
+        assert_eq!(genres[0].artwork_id, None);
+    }
+
+    #[test]
     fn grouped_albums_preserve_real_track_indices_and_include_each_artist() {
         let tracks = vec![
             track("Third", "Zebra", "z album", "Rock"),
@@ -543,7 +571,7 @@ mod tests {
             ["alpha", "z album"]
         );
         assert_eq!(groups[0].subtitle, "Alpha, Beta");
-        assert!(groups[0].show_artwork);
+        assert!(groups[0].show_artwork());
         assert!(groups.iter().all(|entry| entry.track.is_none()));
         let Selection::Open(album) = &groups[0].action else {
             panic!("album must open its song list")

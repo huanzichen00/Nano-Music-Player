@@ -46,7 +46,7 @@ fn entry(title: String, subtitle: String, action: Selection) -> Entry {
         subtitle,
         chevron: matches!(action, Selection::Open(_)),
         icon: 0,
-        show_artwork: false,
+        artwork_id: None,
         track: None,
         action,
     }

@@ -273,7 +273,7 @@ impl Controller {
                 ),
                 icon: 0,
                 chevron: true,
-                show_artwork: false,
+                artwork_id: None,
                 track: None,
                 action: Selection::Open(page),
             });
