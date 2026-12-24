@@ -1,5 +1,9 @@
 //! Playback intent separate from output acknowledgements and native interruptions.
-use crate::audio::{PlaybackStatus, Repeat, queue::Queue};
+use crate::{
+    audio::{PlaybackStatus, Repeat, queue::Queue},
+    library::Track,
+};
+use std::{collections::HashMap, path::PathBuf};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Load {
@@ -30,6 +34,49 @@ impl Playback {
         self.queue.set(order, track, self.shuffle);
         self.user_intent(true);
         self.load(track)
+    }
+
+    /// Imports may reorder tracks. Map both runs by path without starting a new session.
+    pub(super) fn remap_library(
+        &mut self,
+        previous: &[Track],
+        updated: &[Track],
+        canonical_paths: &[PathBuf],
+    ) -> Option<usize> {
+        let current = previous.get(self.current?)?;
+        let mut by_path = HashMap::with_capacity(updated.len());
+        for (id, track) in updated.iter().enumerate() {
+            by_path.entry(&track.path).or_insert(id);
+        }
+        let &id = by_path.get(&current.path)?;
+        let mut order = Vec::with_capacity(self.queue.order.len());
+        let mut position = None;
+        for (slot, &old) in self.queue.order.iter().enumerate() {
+            let Some(&track) = previous.get(old).and_then(|track| by_path.get(&track.path)) else {
+                continue;
+            };
+            // Count surviving slots, including earlier copies of the same song.
+            if track == id && (position.is_none() || slot == self.queue.position) {
+                position = Some(order.len());
+            }
+            order.push(track);
+        }
+        let position = position.unwrap_or_else(|| {
+            order.push(id);
+            order.len() - 1
+        });
+        let mut canonical: Vec<_> = canonical_paths
+            .iter()
+            .filter_map(|path| by_path.get(path).copied())
+            .collect();
+        if !canonical.contains(&id) {
+            canonical.push(id);
+        }
+        self.queue.set(canonical, id, false);
+        self.queue.order = order;
+        self.queue.position = position;
+        self.current = Some(id);
+        Some(id)
     }
 
     fn load(&mut self, track: usize) -> Load {

@@ -442,44 +442,11 @@ impl Controller {
 
     fn library_loaded(&mut self, ui: &MobileWindow, result: ScanResult) {
         self.cancel_gapless();
-        let path = self.current().map(|track| track.path.clone());
-        let queued_paths = self
-            .playback
-            .queue
-            .order
-            .iter()
-            .filter_map(|id| self.tracks.get(*id))
-            .map(|track| track.path.clone())
-            .collect::<Vec<_>>();
-        self.thumbnails.clear();
-        self.tracks = result.tracks;
-        if ui.get_playlist_editor_open() {
-            self.refresh_playlist_candidates(ui);
-        }
-        if let Some(path) = path {
-            if let Some(id) = self.tracks.iter().position(|track| track.path == path) {
-                self.playback.current = Some(id);
-                // Title sorting may change indexes. Preserve a search-scoped
-                // run rather than unexpectedly adding every imported song.
-                let mut order = queued_paths
-                    .iter()
-                    .filter_map(|path| self.tracks.iter().position(|track| &track.path == path))
-                    .collect::<Vec<_>>();
-                if !order.contains(&id) {
-                    order.push(id);
-                }
-                let mut canonical = self
-                    .canonical_paths
-                    .iter()
-                    .filter_map(|path| self.tracks.iter().position(|track| &track.path == path))
-                    .collect::<Vec<_>>();
-                if !canonical.contains(&id) {
-                    canonical.push(id);
-                }
-                self.playback.queue.set(canonical, id, false);
-                self.playback.queue.position =
-                    order.iter().position(|queued| *queued == id).unwrap_or(0);
-                self.playback.queue.order = order;
+        if self.playback.current.is_some() {
+            if let Some(id) =
+                self.playback
+                    .remap_library(&self.tracks, &result.tracks, &self.canonical_paths)
+            {
                 if let Some(load) = self.deferred_load.as_mut() {
                     load.track = id;
                 }
@@ -491,6 +458,11 @@ impl Controller {
                 self.media_artwork.clear();
                 ui.set_artwork(slint::Image::default());
             }
+        }
+        self.thumbnails.clear();
+        self.tracks = result.tracks;
+        if ui.get_playlist_editor_open() {
+            self.refresh_playlist_candidates(ui);
         }
         self.on_stats_library_loaded();
         self.notice = if let Some(message) = self.import_notice.take() {

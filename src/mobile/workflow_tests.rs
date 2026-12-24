@@ -267,3 +267,53 @@ fn album_and_artist_thumbnails_decode_into_existing_rows_without_resetting_navig
         assert_eq!(ui.get_rows().row_data(0).unwrap().artwork.size().width, 192);
     }
 }
+
+#[test]
+fn refresh_remaps_the_active_duplicate_and_keeps_the_playback_session() {
+    use crate::library::{Track, scanner::ScanResult};
+    slint::platform::set_platform(Box::new(i_slint_backend_testing::TestingBackend::new(
+        Default::default(),
+    )))
+    .unwrap();
+    let ui = MobileWindow::new().unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let mut c = Controller::new(Storage::new(directory.path().into()).unwrap()).unwrap();
+    pump_until(&mut c, &ui, |c, _| c.job.is_none());
+    let track = |name: &str| Track {
+        path: directory.path().join(name),
+        title: name.into(),
+        artist: String::new(),
+        album: String::new(),
+        genre: String::new(),
+        number: 0,
+        duration: 60.0,
+        artwork: Vec::new(),
+        lyrics: Default::default(),
+    };
+    c.tracks = ["a", "b", "c", "gone"].map(track).into();
+    c.canonical_paths = [2, 0, 3, 1, 0].map(|id| c.tracks[id].path.clone()).into();
+    let load = c.playback.select(0, vec![0, 3, 1, 0, 2]);
+    c.playback.shuffle = true;
+    c.playback.queue.position = 3;
+    c.playback.position = 14.0;
+    c.deferred_load = Some(load);
+    let scan = |names: &[&str]| ScanResult {
+        tracks: names.iter().map(|name| track(name)).collect(),
+        warnings: Vec::new(),
+        roots: Vec::new(),
+    };
+    c.library_loaded(&ui, scan(&["new", "c", "a", "b"]));
+    assert_eq!(c.playback.session, load.session);
+    assert_eq!(c.playback.position, 14.0);
+    assert_eq!(c.playback.current, Some(2));
+    assert_eq!(c.deferred_load.unwrap().track, 2);
+    assert_eq!(c.playback.queue.order, [2, 3, 2, 1]);
+    assert_eq!(c.playback.queue.position, 2);
+    assert_eq!(c.playback.successor(), Some((3, 1)));
+    c.playback.toggle_shuffle();
+    assert_eq!(c.playback.queue.order, [1, 2, 3, 2]);
+    c.library_loaded(&ui, scan(&["new", "c"]));
+    assert!(c.playback.current.is_none());
+    assert!(c.playback.queue.order.is_empty());
+    assert!(c.deferred_load.is_none());
+}
