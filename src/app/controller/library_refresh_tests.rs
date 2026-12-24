@@ -145,3 +145,48 @@ fn missing_previous_music_does_not_stop_or_cancel_the_podcast_or_video_owner() {
         }
     }
 }
+
+#[test]
+fn bulk_refresh_keeps_selected_song_and_releases_missing_playback_once() {
+    let directory = tempfile::tempdir().unwrap();
+    let (mut controller, _) = fixture(directory.path());
+    let mut snapshot = refreshed(directory.path());
+    let mut template = controller.state.tracks[0].clone();
+    template.artwork.clear();
+    controller.state.tracks = (0..1000)
+        .map(|id| crate::library::Track {
+            path: directory.path().join(format!("{id:04}.wav")),
+            title: format!("Song {id:04}"),
+            ..template.clone()
+        })
+        .collect();
+    controller.state.navigation.select(901);
+    controller.state.queue.set(vec![1, 300, 900, 1], 1, false);
+    controller.state.current = Some(1);
+    controller.state.status = PlaybackStatus::Playing;
+    controller.prefetched = Some((1, 300, 9));
+    controller.handoff = 10;
+    snapshot.value.original = controller.state.tracks.clone();
+    snapshot.value.missing = controller.state.tracks[..800]
+        .iter()
+        .map(|track| track.path.clone())
+        .collect();
+    snapshot
+        .value
+        .missing
+        .push(directory.path().join("unknown.wav"));
+    let mut changed = controller.state.tracks[900].clone();
+    changed.title = "First song".into();
+    snapshot.value.tracks = vec![changed];
+    controller.apply_library_refresh(snapshot);
+    assert_eq!(controller.state.unavailable_tracks.len(), 800);
+    assert_eq!(controller.state.queue.order, [1, 300, 900, 1]);
+    assert_eq!(controller.state.current, None);
+    assert!(controller.prefetched.is_none());
+    assert_eq!(controller.handoff, 11);
+    assert_eq!(controller.state.navigation.selected(), 1);
+    assert!(matches!(
+        controller.state.rows()[1].target,
+        Target::Play(900)
+    ));
+}

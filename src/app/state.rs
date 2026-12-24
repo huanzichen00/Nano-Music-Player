@@ -866,6 +866,11 @@ impl State {
     }
 
     pub fn merge_library(&mut self, tracks: Vec<Track>) {
+        self.merge_library_changes(tracks, Vec::new());
+    }
+
+    /// Update availability and stable slots together, restoring selection only once.
+    pub(super) fn merge_library_changes(&mut self, tracks: Vec<Track>, missing: Vec<PathBuf>) {
         let selected_path = self.selected_track_path();
         // Existing indexes remain stable for in-flight audio events and the queue.
         // Rebuild from public storage each time so direct edits cannot leave an
@@ -895,6 +900,7 @@ impl State {
                 self.tracks.push(track);
             }
         }
+        self.unavailable_tracks.extend(missing);
         self.restore_selection(selected_path);
     }
 

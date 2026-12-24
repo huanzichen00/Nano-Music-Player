@@ -171,25 +171,32 @@ impl Controller {
                 || (!original.contains_key(&track.path) && was_missing)
         });
         prepared.previews.retain_tracks(&snapshot.tracks);
-        let changed = !snapshot.tracks.is_empty()
-            || snapshot.missing.iter().any(|path| {
-                self.state
-                    .tracks
-                    .iter()
-                    .any(|track| &track.path == path && self.state.track_available(track))
-            });
-        if changed {
+        snapshot.missing.retain(|path| {
+            current
+                .get(path)
+                .is_some_and(|track| self.state.track_available(track))
+        });
+        if !snapshot.tracks.is_empty() || !snapshot.missing.is_empty() {
             let artwork_changed = snapshot.tracks.iter().any(|track| {
-                self.state
-                    .tracks
-                    .iter()
-                    .find(|old| old.path == track.path)
+                current
+                    .get(&track.path)
                     .is_none_or(|old| old.artwork != track.artwork)
             });
-            self.state
-                .merge_library(std::mem::take(&mut snapshot.tracks));
-            for path in &snapshot.missing {
-                self.mark_library_missing(path);
+            let missing_current = self
+                .state
+                .current
+                .and_then(|id| self.state.tracks.get(id))
+                .is_some_and(|track| snapshot.missing.contains(&track.path));
+            let has_missing = !snapshot.missing.is_empty();
+            self.state.merge_library_changes(
+                std::mem::take(&mut snapshot.tracks),
+                std::mem::take(&mut snapshot.missing),
+            );
+            if has_missing {
+                self.cancel_gapless_prefetch();
+            }
+            if missing_current {
+                self.stop_missing_music();
             }
             if artwork_changed {
                 self.thumbnails.clear();
@@ -203,13 +210,13 @@ impl Controller {
             self.rows_dirty = true;
             self.playlist_candidates_dirty = true;
         }
-        let count = self
-            .state
-            .tracks
-            .iter()
-            .filter(|track| self.state.track_available(track))
-            .count();
         if self.state.notice == "Refreshing library…" {
+            let count = self
+                .state
+                .tracks
+                .iter()
+                .filter(|track| self.state.track_available(track))
+                .count();
             self.state.notice = format!(
                 "{count} songs in library{}",
                 if snapshot.warnings.is_empty() {
@@ -221,34 +228,21 @@ impl Controller {
         }
     }
 
-    fn mark_library_missing(&mut self, path: &std::path::Path) {
-        let Some(id) = self
-            .state
-            .tracks
-            .iter()
-            .position(|track| track.path == path)
-        else {
-            return;
-        };
-        self.state.mark_track_available(path, false);
-        self.playlist_candidates_dirty = true;
-        self.cancel_gapless_prefetch();
-        if self.state.current == Some(id) {
-            if !self.state.video_active && self.state.podcasts.active.is_none() {
-                self.handoff += 1;
-                if matches!(self.pending_media, Some(PendingMedia::Music { .. })) {
-                    self.pending_media = None;
-                    self.pending_seek = None;
-                }
-                let _ = self.engine.send(AudioCommand::Stop {
-                    handoff: self.handoff,
-                });
+    fn stop_missing_music(&mut self) {
+        if !self.state.video_active && self.state.podcasts.active.is_none() {
+            self.handoff += 1;
+            if matches!(self.pending_media, Some(PendingMedia::Music { .. })) {
+                self.pending_media = None;
+                self.pending_seek = None;
             }
-            self.state.current = None;
-            self.state.status = PlaybackStatus::Stopped;
-            self.state.position = 0.0;
-            self.playback_session = None;
-            self.last_track = None;
+            let _ = self.engine.send(AudioCommand::Stop {
+                handoff: self.handoff,
+            });
         }
+        self.state.current = None;
+        self.state.status = PlaybackStatus::Stopped;
+        self.state.position = 0.0;
+        self.playback_session = None;
+        self.last_track = None;
     }
 }
