@@ -12,13 +12,13 @@ impl Controller {
                 LibraryLoadEvent::Cached(mut prepared) => {
                     // An import can finish before startup publication. Keep its
                     // newer tracks instead of replacing them with cached rows.
-                    prepared.value.retain(|track| {
-                        !self
-                            .state
-                            .tracks
-                            .iter()
-                            .any(|current| current.path == track.path)
-                    });
+                    if !self.state.tracks.is_empty() {
+                        let imported: HashSet<_> =
+                            self.state.tracks.iter().map(|track| &track.path).collect();
+                        prepared
+                            .value
+                            .retain(|track| !imported.contains(&track.path));
+                    }
                     prepared.previews.retain_tracks(&prepared.value);
                     self.state.merge_library(prepared.value);
                     self.start_library_refresh();
@@ -30,25 +30,6 @@ impl Controller {
                     self.last_track = None;
                     self.rows_dirty = true;
                     self.playlist_candidates_dirty = true;
-                }
-                LibraryLoadEvent::Refreshed { original, prepared } => {
-                    let Prepared { value, previews } = *prepared;
-                    let artwork_changed = value.artwork != original.artwork;
-                    let playlist_metadata_changed =
-                        value.title != original.title || value.artist != original.artist;
-                    if self.state.refresh_cached_track(&original, value) {
-                        self.playlist_candidates_dirty |= playlist_metadata_changed;
-                        self.statistics.invalidate();
-                        self.media_marker = None;
-                        self.lyrics_dirty = true;
-                        if artwork_changed {
-                            self.thumbnails.clear();
-                            self.thumbnails.seed(&self.state.tracks, previews);
-                            self.artwork.clear();
-                            self.last_track = None;
-                        }
-                        self.rows_dirty = true;
-                    }
                 }
                 LibraryLoadEvent::Error(message) => {
                     self.state.notice = message;

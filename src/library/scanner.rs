@@ -49,10 +49,7 @@ pub fn import(database_path: PathBuf, title: String) -> Receiver<ImportEvent> {
 /// Scan selected folders on a caller-owned background thread.
 pub fn scan_folders(database_path: &Path, folders: &[PathBuf]) -> Result<ScanResult, String> {
     let database = Database::open(database_path)?;
-    let mut tracks = database.load()?;
-    for track in &mut tracks {
-        database.apply_lyrics(track)?;
-    }
+    let mut tracks = cached_tracks(&database)?;
     let mut indices: HashMap<_, _> = tracks
         .iter()
         .enumerate()
@@ -257,15 +254,21 @@ pub enum CachedLoadEvent {
     Error(String),
 }
 
+/// Read only SQLite metadata and the user's saved lyric choices.
+pub(crate) fn cached_tracks(database: &Database) -> Result<Vec<Track>, String> {
+    let mut tracks = database.load()?;
+    for track in &mut tracks {
+        database.apply_lyrics(track)?;
+    }
+    Ok(tracks)
+}
+
 pub fn load_cached_metadata(database_path: PathBuf) -> Receiver<CachedLoadEvent> {
     let (sender, receiver) = mpsc::sync_channel(2);
     thread::spawn(move || {
         let result = (|| {
             let database = Database::open(&database_path)?;
-            let mut tracks = database.load()?;
-            for track in &mut tracks {
-                database.apply_lyrics(track)?;
-            }
+            let tracks = cached_tracks(&database)?;
             if sender.send(CachedLoadEvent::Cached(tracks)).is_ok() {
                 let _ = sender.send(CachedLoadEvent::Complete);
             }
@@ -293,11 +296,7 @@ fn cache_then_refresh(
 ) {
     let result = (|| {
         let db = Database::open(&database_path)?;
-        let mut tracks = db.load()?;
-        for track in &mut tracks {
-            // Manual snapshots and removal choices require only the database.
-            db.apply_lyrics(track)?;
-        }
+        let tracks = cached_tracks(&db)?;
         if sender
             .send(CachedLoadEvent::Cached(tracks.clone()))
             .is_err()

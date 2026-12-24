@@ -13,21 +13,21 @@ use std::{
     thread,
 };
 
+pub(super) enum StartupEvent {
+    Cached(Prepared<Vec<Track>>),
+    Error(String),
+    Complete,
+}
+
 pub(super) enum LoadEvent {
     Cached(Prepared<Vec<Track>>),
-    Refreshed {
-        original: Box<Track>,
-        prepared: Box<Prepared<Track>>,
-    },
     Error(String),
-    Complete {
-        missing_cached: bool,
-    },
+    Complete { missing_cached: bool },
 }
 
 pub(super) struct LibraryTasks {
     database: PathBuf,
-    loading: Option<Receiver<thumbnails::LoadEvent>>,
+    loading: Option<Receiver<StartupEvent>>,
     importing: Option<Receiver<ImportEvent>>,
     import_picker_open: bool,
     ready: bool,
@@ -45,10 +45,14 @@ impl LibraryTasks {
             // Migrate before the scanner's large metadata SELECT can hold a read
             // lock. A playlist error must not prevent music library publication.
             let _ = playlist_sender.send(playlists::load(&startup_database));
-            let loading = thumbnails::load(startup_database);
-            while let Ok(event) = loading.recv() {
-                if library_sender.send(event).is_err() {
-                    break;
+            match thumbnails::load(&startup_database) {
+                Ok(prepared) => {
+                    if library_sender.send(StartupEvent::Cached(prepared)).is_ok() {
+                        let _ = library_sender.send(StartupEvent::Complete);
+                    }
+                }
+                Err(error) => {
+                    let _ = library_sender.send(StartupEvent::Error(error));
                 }
             }
         });
@@ -104,24 +108,21 @@ impl LibraryTasks {
         self.ready
     }
 
-    /// Consume at most one startup event, preserving bounded refresh backpressure
+    /// Consume at most one startup event, preserving bounded publication
     /// and the controller's existing amount of library work per UI poll.
     pub(super) fn poll_load(&mut self) -> Option<LoadEvent> {
         let result = self.loading.as_ref()?.try_recv();
         match result {
-            Ok(thumbnails::LoadEvent::Cached(prepared)) => {
+            Ok(StartupEvent::Cached(prepared)) => {
                 self.ready = true;
                 Some(LoadEvent::Cached(prepared))
             }
-            Ok(thumbnails::LoadEvent::Refreshed { original, prepared }) => {
-                Some(LoadEvent::Refreshed { original, prepared })
-            }
-            Ok(thumbnails::LoadEvent::Error(message)) => {
+            Ok(StartupEvent::Error(message)) => {
                 self.loading = None;
                 self.ready = true;
                 Some(LoadEvent::Error(message))
             }
-            Ok(thumbnails::LoadEvent::Complete) | Err(TryRecvError::Disconnected) => {
+            Ok(StartupEvent::Complete) | Err(TryRecvError::Disconnected) => {
                 self.loading = None;
                 let missing_cached = !self.ready;
                 self.ready = true;
@@ -150,11 +151,7 @@ impl LibraryTasks {
     }
 
     #[cfg(test)]
-    pub(super) fn replace_loading(
-        &mut self,
-        receiver: Receiver<thumbnails::LoadEvent>,
-        ready: bool,
-    ) {
+    pub(super) fn replace_loading(&mut self, receiver: Receiver<StartupEvent>, ready: bool) {
         self.loading = Some(receiver);
         self.ready = ready;
     }
@@ -175,7 +172,7 @@ mod tests {
     use super::*;
     use std::time::{Duration, Instant};
 
-    fn with_loading(receiver: Receiver<thumbnails::LoadEvent>) -> LibraryTasks {
+    fn with_loading(receiver: Receiver<StartupEvent>) -> LibraryTasks {
         LibraryTasks {
             database: PathBuf::new(),
             loading: Some(receiver),
@@ -186,11 +183,8 @@ mod tests {
         }
     }
 
-    fn empty_cached(database: PathBuf) -> thumbnails::LoadEvent {
-        let loading = thumbnails::load(database);
-        let cached = loading.recv_timeout(Duration::from_secs(5)).unwrap();
-        assert!(matches!(cached, thumbnails::LoadEvent::Cached(_)));
-        cached
+    fn empty_cached(database: PathBuf) -> StartupEvent {
+        StartupEvent::Cached(thumbnails::load(&database).unwrap())
     }
 
     fn receive_load(tasks: &mut LibraryTasks) -> LoadEvent {
@@ -211,7 +205,7 @@ mod tests {
         let (sender, receiver) = mpsc::channel();
         let mut tasks = with_loading(receiver);
         sender.send(cached).unwrap();
-        sender.send(thumbnails::LoadEvent::Complete).unwrap();
+        sender.send(StartupEvent::Complete).unwrap();
         assert!(!tasks.ready());
         assert!(matches!(tasks.poll_load(), Some(LoadEvent::Cached(_))));
         assert!(tasks.ready());
@@ -235,7 +229,7 @@ mod tests {
             let (sender, receiver) = mpsc::channel();
             let mut tasks = with_loading(receiver);
             if explicit_completion {
-                sender.send(thumbnails::LoadEvent::Complete).unwrap();
+                sender.send(StartupEvent::Complete).unwrap();
             }
             drop(sender);
             assert!(matches!(
@@ -257,9 +251,9 @@ mod tests {
         assert!(tasks.poll_load().is_none());
         assert!(!tasks.ready());
         sender
-            .send(thumbnails::LoadEvent::Error("library failure".into()))
+            .send(StartupEvent::Error("library failure".into()))
             .unwrap();
-        sender.send(thumbnails::LoadEvent::Complete).unwrap();
+        sender.send(StartupEvent::Complete).unwrap();
         assert!(matches!(
             tasks.poll_load(),
             Some(LoadEvent::Error(message)) if message == "library failure"

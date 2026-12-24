@@ -39,44 +39,17 @@ pub(crate) enum ImportEvent {
     Completed(Result<Option<Prepared<scanner::ScanResult>>, String>),
 }
 
-pub(crate) enum LoadEvent {
-    Cached(Prepared<Vec<Track>>),
-    Refreshed {
-        original: Box<Track>,
-        prepared: Box<Prepared<Track>>,
-    },
-    Complete,
-    Error(String),
-}
-
-// Publish cached metadata and tiny covers before opening any audio source.
-pub(crate) fn load(database_path: PathBuf) -> Receiver<LoadEvent> {
+/// Run on the startup worker, after playlist schema migration. Source files
+/// are reconciled separately by the explicit refresh worker.
+pub(crate) fn load(database_path: &std::path::Path) -> Result<Prepared<Vec<Track>>, String> {
+    let database = crate::library::database::Database::open(database_path)?;
+    let tracks = scanner::cached_tracks(&database)?;
+    drop(database);
     let cache = database_path.with_file_name("cover-previews-v1");
-    let loading = scanner::load_cached_metadata(database_path);
-    let (sender, receiver) = mpsc::sync_channel(2);
-    thread::spawn(move || {
-        while let Ok(event) = loading.recv() {
-            let event = match event {
-                scanner::CachedLoadEvent::Cached(tracks) => LoadEvent::Cached(Prepared {
-                    previews: prepare(&tracks, &cache),
-                    value: tracks,
-                }),
-                scanner::CachedLoadEvent::Refreshed { original, track } => LoadEvent::Refreshed {
-                    original,
-                    prepared: Box::new(Prepared {
-                        previews: prepare(std::slice::from_ref(&track), &cache),
-                        value: *track,
-                    }),
-                },
-                scanner::CachedLoadEvent::Complete => LoadEvent::Complete,
-                scanner::CachedLoadEvent::Error(error) => LoadEvent::Error(error),
-            };
-            if sender.send(event).is_err() {
-                break;
-            }
-        }
-    });
-    receiver
+    Ok(Prepared {
+        previews: prepare(&tracks, &cache),
+        value: tracks,
+    })
 }
 
 #[cfg(not(any(target_os = "ios", feature = "mobile")))]

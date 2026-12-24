@@ -2694,11 +2694,9 @@ mod cached_library_controller_tests {
             .unwrap()
             .save(&track, 1)
             .unwrap();
-        let events = thumbnails::load(directory.path().join("library.sqlite3"));
-        let cached = events
-            .recv_timeout(std::time::Duration::from_secs(2))
-            .unwrap();
-        assert!(matches!(cached, thumbnails::LoadEvent::Cached(_)));
+        let cached = library::StartupEvent::Cached(
+            thumbnails::load(&directory.path().join("library.sqlite3")).unwrap(),
+        );
         let mut controller = Controller::new(directory.path().to_owned());
         let mut imported = track;
         imported.title = "Newer imported title".into();
@@ -2718,13 +2716,13 @@ mod cached_library_controller_tests {
         );
         controller.execute(&ui, Action::NewPlaylist);
         assert!(!ui.get_playlist_library_loading());
-        sender.send(thumbnails::LoadEvent::Complete).unwrap();
+        sender.send(library::StartupEvent::Complete).unwrap();
         controller.poll(&ui);
         assert!(!controller.library_tasks.loading_active());
 
         // A worker that stops before publication must not leave an endless
         // loading state. Existing imported tracks still remain available.
-        let (sender, receiver) = std::sync::mpsc::channel::<thumbnails::LoadEvent>();
+        let (sender, receiver) = std::sync::mpsc::channel::<library::StartupEvent>();
         drop(sender);
         controller.library_tasks.replace_loading(receiver, false);
         controller.poll(&ui);
