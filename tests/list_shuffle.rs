@@ -133,3 +133,61 @@ fn album_lists_offer_shuffle_and_keep_tracks_in_album_order() {
     assert_eq!(state.queue.order, [1, 0]);
     assert!(!state.shuffle);
 }
+
+#[test]
+fn saved_and_smart_playlists_keep_duplicate_slots_and_skip_unavailable_tracks() {
+    use nano_music_player::library::statistics::SmartPlaylist;
+    for filter in [
+        Filter::Playlist {
+            id: 4,
+            name: "Mix".into(),
+        },
+        Filter::SmartPlaylist(SmartPlaylist::RecentlyPlayed),
+    ] {
+        let mut state = fixture(Screen::Songs(filter));
+        let paths = vec![
+            state.tracks[0].path.clone(),
+            state.tracks[1].path.clone(),
+            "/unknown.wav".into(),
+            state.tracks[2].path.clone(),
+            state.tracks[0].path.clone(),
+        ];
+        state.playlists[0].tracks = paths.clone();
+        state
+            .smart_playlists
+            .insert(SmartPlaylist::RecentlyPlayed, paths);
+        state
+            .unavailable_tracks
+            .insert(state.tracks[1].path.clone());
+        let rows = state.rows();
+        assert_eq!(rows.len(), state.selection_count());
+        let index = rows
+            .iter()
+            .position(|row| matches!(row.target, Target::Play(2)))
+            .unwrap();
+        state.navigation.select(index);
+        state.apply(Action::Activate);
+        assert_eq!(state.queue.order, [0, 2, 0]);
+        assert_eq!(state.queue.position, 1);
+        assert_eq!(state.current, Some(2));
+    }
+}
+
+#[test]
+fn artist_shuffle_keeps_folded_album_order_and_excludes_unavailable_songs() {
+    let mut state = fixture(Screen::Artist("A".into()));
+    for (album, number, id) in [("a", 1, 3), ("A", 2, 4), ("A", 1, 5), ("B", 0, 6)] {
+        state.tracks.push(Track {
+            album: album.into(),
+            number,
+            path: format!("/{id}.wav").into(),
+            ..state.tracks[0].clone()
+        });
+    }
+    state
+        .unavailable_tracks
+        .insert(state.tracks[0].path.clone());
+    state.apply(Action::ShuffleList);
+    state.apply(Action::ToggleShuffle);
+    assert_eq!(state.queue.order, [5, 4, 3, 6, 1]);
+}
