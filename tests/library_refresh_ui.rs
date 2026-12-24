@@ -150,7 +150,8 @@ fn startup_discovers_new_files_and_explicit_refresh_uses_menu_and_settings_witho
 
     // An open editor must see newly imported/refreshed songs without losing
     // its name, selected songs or stable playlist identity.
-    let playlist = playlists::create(&database, "Before refresh", &[first.clone()]).unwrap();
+    let playlist =
+        playlists::create(&database, "Before refresh", std::slice::from_ref(&first)).unwrap();
     {
         let mut c = controller.borrow_mut();
         c.state.playlists.push(playlist.clone());
