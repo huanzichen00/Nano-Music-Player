@@ -2706,6 +2706,10 @@ mod tests {
             (include_str!("../../ui/mobile.slint"), "I18n.tr("),
             (include_str!("../../ui/mobile/transfer.slint"), "I18n.tr("),
             (include_str!("controller.rs"), "self.text("),
+            (include_str!("controller/genius_ui.rs"), "self.text("),
+            (include_str!("controller/playlists.rs"), "self.text("),
+            (include_str!("controller/shortcuts.rs"), "self.text("),
+            (include_str!("controller/subtitles.rs"), "self.text("),
         ] {
             for tail in source.split(call).skip(1) {
                 if tail.starts_with('"') {
