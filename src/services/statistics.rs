@@ -329,14 +329,15 @@ impl Drop for StatisticsService {
     }
 }
 
-#[cfg(not(any(target_os = "ios", feature = "mobile")))]
 fn run_worker(database: PathBuf, receiver: Receiver<Command>, events: Sender<WorkerEvent>) {
-    // Keep the worker alive after an open failure. A later explicit request can
-    // reopen a repaired/unlocked database without restarting music playback.
     let mut store = match StatisticsStore::open(&database) {
         Ok(store) => Some(store),
         Err(error) => {
             let _ = events.send(WorkerEvent::Error(error));
+            // Only desktop offers an explicit refresh to retry a failed open.
+            if cfg!(any(target_os = "ios", feature = "mobile")) {
+                return;
+            }
             None
         }
     };
@@ -351,12 +352,13 @@ fn run_worker(database: PathBuf, receiver: Receiver<Command>, events: Sender<Wor
         }
     }
     let mut current_paths = Vec::new();
-    while let Ok(command) = receiver.recv() {
+    while let Ok(mut command) = receiver.recv() {
         if matches!(command, Command::Shutdown) {
             break;
         }
-        if let Command::Library(paths) = &command {
-            current_paths.clone_from(paths);
+        // Keep the latest library even when this attempt to reopen fails.
+        if let Command::Library(paths) = &mut command {
+            current_paths = std::mem::take(paths);
         }
         if store.is_none() {
             match StatisticsStore::open(&database) {
@@ -368,6 +370,7 @@ fn run_worker(database: PathBuf, receiver: Receiver<Command>, events: Sender<Wor
                 }
                 Err(error) => {
                     let event = match command {
+                        #[cfg(not(any(target_os = "ios", feature = "mobile")))]
                         Command::Query { request, key, .. } => WorkerEvent::Statistics {
                             request,
                             key,
@@ -393,6 +396,7 @@ fn run_worker(database: PathBuf, receiver: Receiver<Command>, events: Sender<Wor
         let store = store.as_ref().expect("opened store");
         let result = match command {
             Command::Shutdown => break,
+            #[cfg(not(any(target_os = "ios", feature = "mobile")))]
             Command::Query {
                 request,
                 key,
@@ -422,76 +426,6 @@ fn run_worker(database: PathBuf, receiver: Receiver<Command>, events: Sender<Wor
                 continue;
             }
             Command::Library(_) => {
-                store.register_library_paths(&current_paths, chrono::Utc::now().timestamp())
-            }
-            Command::Played {
-                path,
-                played_at,
-                listened_seconds,
-            } => store.record_play(&path, played_at, listened_seconds),
-        };
-        if let Err(error) = result {
-            let _ = events.send(WorkerEvent::Error(error));
-            continue;
-        }
-        let snapshots = SmartPlaylist::ALL
-            .into_iter()
-            .map(|kind| {
-                store
-                    .smart_playlist(kind, &current_paths)
-                    .map(|paths| (kind, paths))
-            })
-            .collect::<Result<HashMap<_, _>, _>>();
-        match snapshots {
-            Ok(playlists) => {
-                if events.send(WorkerEvent::SmartPlaylists(playlists)).is_err() {
-                    return;
-                }
-            }
-            Err(error) => {
-                let _ = events.send(WorkerEvent::Error(error));
-            }
-        }
-    }
-}
-
-#[cfg(any(target_os = "ios", feature = "mobile"))]
-fn run_worker(database: PathBuf, receiver: Receiver<Command>, events: Sender<WorkerEvent>) {
-    let store = match StatisticsStore::open(&database) {
-        Ok(store) => store,
-        Err(error) => {
-            let _ = events.send(WorkerEvent::Error(error));
-            return;
-        }
-    };
-    match store.ratings() {
-        Ok(ratings) => {
-            let _ = events.send(WorkerEvent::RatingsLoaded(ratings));
-        }
-        Err(error) => {
-            let _ = events.send(WorkerEvent::Error(error));
-        }
-    }
-    let mut current_paths = Vec::new();
-    while let Ok(command) = receiver.recv() {
-        let result = match command {
-            Command::Shutdown => break,
-            Command::Rate {
-                path,
-                stars,
-                request,
-            } => {
-                let result = store.set_rating(&path, stars);
-                let _ = events.send(WorkerEvent::RatingSaved {
-                    path,
-                    stars,
-                    request,
-                    result,
-                });
-                continue;
-            }
-            Command::Library(paths) => {
-                current_paths = paths;
                 store.register_library_paths(&current_paths, chrono::Utc::now().timestamp())
             }
             Command::Played {
@@ -746,6 +680,20 @@ mod tests {
         assert_eq!(service.rate(&path, 5, 2), Err(2));
         service.shutdown();
     }
+
+    #[cfg(any(target_os = "ios", feature = "mobile"))]
+    #[test]
+    fn mobile_worker_stops_after_the_first_open_error() {
+        let directory = tempfile::tempdir().unwrap();
+        let (tx, rx) = mpsc::channel();
+        let (events, replies) = mpsc::channel();
+        tx.send(Command::Library(Vec::new())).unwrap();
+        tx.send(Command::Shutdown).unwrap();
+        run_worker(directory.path().to_owned(), rx, events);
+        assert!(matches!(replies.recv(), Ok(WorkerEvent::Error(_))));
+        assert!(replies.recv().is_err());
+    }
+
     #[cfg(not(any(target_os = "ios", feature = "mobile")))]
     mod desktop_tests {
         use super::*;
