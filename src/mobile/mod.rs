@@ -67,7 +67,6 @@ struct Controller {
     tracks: Vec<Track>,
     navigation: Navigation,
     entries: Vec<navigation::Entry>,
-    visible: Vec<usize>,
     query: String,
     notice: String,
     job: Option<Receiver<Result<ScanResult, String>>>,
@@ -133,7 +132,6 @@ impl Controller {
             tracks: Vec::new(),
             navigation: Navigation::default(),
             entries: Vec::new(),
-            visible: Vec::new(),
             query: String::new(),
             notice: String::new(),
             job: None,
@@ -342,11 +340,6 @@ impl Controller {
             })
             .collect();
         let settings = SettingValues::from(&self.settings);
-        self.visible = self
-            .entries
-            .iter()
-            .filter_map(|entry| entry.track)
-            .collect();
         let rows = self
             .entries
             .iter()
@@ -603,18 +596,14 @@ impl Controller {
 
     fn set_playing(&mut self, ui: &MobileWindow, playing: bool) {
         if playing && self.playback.current.is_none() {
-            if let Some(id) = self
-                .visible
-                .first()
-                .copied()
-                .or_else(|| (!self.tracks.is_empty()).then_some(0))
-            {
-                let order = if self.visible.is_empty() {
-                    (0..self.tracks.len()).collect()
-                } else {
-                    self.visible.clone()
-                };
-                self.select(ui, id, order, false);
+            let scope = self.entries.iter().find_map(|entry| match &entry.action {
+                Selection::Play { order, .. } => Some(order.as_ref()),
+                _ => None,
+            });
+            if let Some(order) = scope.filter(|order| !order.is_empty()) {
+                self.select(ui, order[0], order.to_vec(), false);
+            } else if !self.tracks.is_empty() {
+                self.select(ui, 0, (0..self.tracks.len()).collect(), false);
             }
             return;
         }

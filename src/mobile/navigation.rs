@@ -302,13 +302,8 @@ fn playlist_rows(playlists: &[Playlist], editing: bool, language: Language) -> V
         ),
     ];
     let mut saved: Vec<_> = playlists.iter().collect();
-    saved.sort_by(|left, right| {
-        left.name
-            .to_lowercase()
-            .cmp(&right.name.to_lowercase())
-            .then_with(|| left.name.cmp(&right.name))
-            .then_with(|| left.id.cmp(&right.id))
-    });
+    saved
+        .sort_by_cached_key(|playlist| (playlist.name.to_lowercase(), &playlist.name, playlist.id));
     rows.extend(saved.into_iter().map(|playlist| Entry {
         title: playlist.name.clone(),
         subtitle: format!("{}{}", playlist.tracks.len(), translate(language, " songs")),
@@ -344,33 +339,13 @@ fn playlist_songs(tracks: &[Track], playlists: &[Playlist], id: i64) -> Vec<Entr
         .iter()
         .filter_map(|path| indices.get(path).copied())
         .collect();
-    let order: Rc<[usize]> = order.into();
-    let mut rows = vec![row("Edit Playlist", 0, Selection::EditPlaylist(id))];
-    rows.push(row(
-        "Shuffle",
-        0,
-        match order.first() {
-            Some(&track) => Selection::Play {
-                track,
-                order: order.clone(),
-                shuffle: true,
-            },
-            None => Selection::Command("playlist-empty"),
-        },
-    ));
-    rows.extend(order.iter().map(|&id| Entry {
-        title: tracks[id].title.clone(),
-        subtitle: tracks[id].artist.clone(),
-        icon: 0,
-        chevron: false,
-        show_artwork: false,
-        track: Some(id),
-        action: Selection::Play {
-            track: id,
-            order: order.clone(),
-            shuffle: false,
-        },
-    }));
+    let mut rows = Vec::with_capacity(order.len() + 3);
+    rows.push(row("Edit Playlist", 0, Selection::EditPlaylist(id)));
+    if order.is_empty() {
+        rows.push(row("Shuffle", 0, Selection::Command("playlist-empty")));
+    } else {
+        append_songs(&mut rows, tracks, order, "Shuffle", |track| &track.title);
+    }
     rows.push(row("Delete Playlist", 0, Selection::DeletePlaylist(id)));
     rows
 }
@@ -390,13 +365,25 @@ fn song_rows(tracks: &[Track], page: &Page, query: &str) -> Vec<Entry> {
         })
         .map(|(index, _)| index)
         .collect();
+    let mut rows = Vec::with_capacity(order.len() + 1);
+    append_songs(&mut rows, tracks, order, "Shuffle", |track| &track.title);
+    rows
+}
+
+/// The shuffle control and every song share one ordered playback scope.
+pub(super) fn append_songs(
+    rows: &mut Vec<Entry>,
+    tracks: &[Track],
+    order: Vec<usize>,
+    shuffle_label: &str,
+    title: impl Fn(&Track) -> &str,
+) {
     let Some(&first) = order.first() else {
-        return Vec::new();
+        return;
     };
     let order: Rc<[usize]> = order.into();
-    let mut rows = Vec::with_capacity(order.len() + 1);
     rows.push(row(
-        "Shuffle",
+        shuffle_label,
         0,
         Selection::Play {
             track: first,
@@ -405,7 +392,7 @@ fn song_rows(tracks: &[Track], page: &Page, query: &str) -> Vec<Entry> {
         },
     ));
     rows.extend(order.iter().map(|&index| Entry {
-        title: tracks[index].title.clone(),
+        title: title(&tracks[index]).into(),
         subtitle: tracks[index].artist.clone(),
         icon: 0,
         chevron: false,
@@ -417,7 +404,6 @@ fn song_rows(tracks: &[Track], page: &Page, query: &str) -> Vec<Entry> {
             shuffle: false,
         },
     }));
-    rows
 }
 
 fn group_rows(tracks: &[Track], group: &Group) -> Vec<Entry> {

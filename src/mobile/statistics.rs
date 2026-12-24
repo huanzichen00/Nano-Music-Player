@@ -2,7 +2,7 @@
 //! Listening credit comes only from the engine's timed position samples.
 use super::{
     Controller,
-    navigation::{Entry, Filter, Page, Selection},
+    navigation::{Entry, Filter, Page, Selection, append_songs},
     statistics_service::Event,
 };
 use crate::{
@@ -227,36 +227,14 @@ impl Controller {
             ),
             _ => return None,
         };
-        let order: std::rc::Rc<[usize]> = order.into();
         let mut rows = Vec::with_capacity(order.len() + 1);
-        if let Some(&first) = order.first() {
-            rows.push(Entry {
-                title: i18n::translate(self.settings.language, "Shuffle"),
-                subtitle: String::new(),
-                icon: 0,
-                chevron: false,
-                show_artwork: false,
-                track: None,
-                action: Selection::Play {
-                    track: first,
-                    order: order.clone(),
-                    shuffle: true,
-                },
-            });
-        }
-        rows.extend(order.iter().map(|&id| Entry {
-            title: super::title(&self.tracks[id]).into(),
-            subtitle: self.tracks[id].artist.clone(),
-            icon: 0,
-            chevron: false,
-            show_artwork: false,
-            track: Some(id),
-            action: Selection::Play {
-                track: id,
-                order: order.clone(),
-                shuffle: false,
-            },
-        }));
+        append_songs(
+            &mut rows,
+            &self.tracks,
+            order,
+            &i18n::translate(self.settings.language, "Shuffle"),
+            super::title,
+        );
         Some(rows)
     }
 
