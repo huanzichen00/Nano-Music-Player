@@ -35,11 +35,14 @@ type playlist struct {
 }
 
 type song struct {
-	ID       int64                         `json:"id"`
-	Title    string                        `json:"name"`
-	Duration int64                         `json:"dt"`
-	Artists  []struct{ Name string }       `json:"ar"`
-	Album    struct{ Name, PicURL string } `json:"al"`
+	ID       int64    `json:"id"`
+	Title    string   `json:"name"`
+	Duration int64    `json:"dt"`
+	Artists  []credit `json:"ar"`
+	Album    struct {
+		ID           int64
+		Name, PicURL string
+	} `json:"al"`
 }
 
 type reply map[string]any
@@ -89,20 +92,8 @@ func (s *session) execute(r request) reply {
 				return reply{"status": 803, "user": account.Profile.Nickname}
 			}
 		}
-	case "search":
-		if strings.TrimSpace(r.Query) == "" {
-			return failure("query")
-		}
-		code, data := (&service.SearchService{S: r.Query, Limit: "50", Offset: offset}).Search()
-		var result struct {
-			Result struct {
-				Songs     []song
-				SongCount int
-			}
-		}
-		if decode(code, data, &result) {
-			return songsReply(result.Result.Songs, r.Offset+len(result.Result.Songs) < result.Result.SongCount)
-		}
+	case "search", "artists", "albums", "discography", "album", "top":
+		return catalog(r)
 	case "playlists":
 		if s.uid == 0 {
 			return failure("login")
@@ -198,7 +189,7 @@ func songsReply(songs []song, more bool) reply {
 			artists = append(artists, a.Name)
 		}
 		rows = append(rows, reply{"id": t.ID, "title": t.Title, "artist": strings.Join(artists, " / "),
-			"album": t.Album.Name, "art": t.Album.PicURL, "ms": max(t.Duration, 0)})
+			"album": t.Album.Name, "album_id": max(t.Album.ID, 0), "credits": validCredits(t.Artists), "art": t.Album.PicURL, "ms": max(t.Duration, 0)})
 	}
 	return reply{"songs": rows, "more": more}
 }
