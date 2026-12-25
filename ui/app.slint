@@ -455,6 +455,7 @@ export component AppWindow inherits Window {
             MenuItem { title: I18n.tr("Regenerate Translation"); enabled: root.has-track && !root.netease-active; activated => { root.command("regenerate_translation"); } }
             MenuItem { title: I18n.tr("Cancel Translation"); activated => { root.command("cancel_translation"); } }
             MenuItem { title: I18n.tr("Show / Hide Translation"); activated => { root.command("toggle_translation"); } }
+            MenuItem { title: I18n.tr("Show / Hide Romaji"); enabled: root.netease-active; activated => { root.command("toggle_romaji"); } }
             MenuItem { title: I18n.tr("Remove Translation"); enabled: root.has-track && !root.netease-active; activated => { root.command("remove_translation"); } }
             MenuItem { title: I18n.tr("Translation: English"); activated => { root.command("translation_target_en"); } }
             MenuItem { title: I18n.tr("Translation: 简体中文"); activated => { root.command("translation_target_zh"); } }
@@ -626,6 +627,7 @@ export component AppWindow inherits Window {
             }
             if root.previous-screen == 4: Text { y: 100px * root.s; height: 250px * root.s; text: root.previous-screen-title + "\n\n" + I18n.tr("This app is not available yet.") + "\n" + I18n.tr("Press Shift + H to return Home."); font-size: 14px * root.s; color: #666; horizontal-alignment: center; vertical-alignment: center; }
             previous-now-playing := NowPlayingView {
+                netease-mode: root.netease-active;
                 visible: root.previous-screen == 2; y: 26px * root.s; height: 406px * root.s; s: root.s;
                 navigation-enabled: false;
                 selected: root.previous-selected; selection-visible: root.keyboard-navigation; playing: root.playing; has-track: root.has-track;
@@ -773,7 +775,10 @@ export component AppWindow inherits Window {
                 back => { root.command("back"); keyboard.focus(); }
             }
             now-playing := NowPlayingView {
-                practice-available: !root.netease-active; genius-available: !root.netease-active; practice-enabled: root.practice-enabled; practice-markers: root.practice-markers;
+                practice-available: !root.netease-active; netease-mode: root.netease-active; practice-enabled: root.practice-enabled; practice-markers: root.practice-markers;
+                annotation-requested(translation) => {
+                    root.command(translation ? "toggle_translation" : "toggle_romaji"); keyboard.focus();
+                }
                 practice-pending: root.practice-pending; practice-countdown: root.practice-countdown;
                 practice-cancel-requested => { root.practice-command("cancel", "", ""); }
                 practice-requested => { root.practice-command("open", "", ""); }
@@ -984,6 +989,10 @@ export component AppWindow inherits Window {
             active: root.presentation-mode; s: root.s; artwork: root.artwork;
             title: root.track-title; artist: root.track-artist;
             lines: root.displayed-lyric-lines; active-line: root.active-lyric;
+            secondary-lines: !root.netease-active ? [] : root.translation-visible ? root.translated-lines : root.romaji-displayed ? root.romaji-lines : [];
+            translation-visible: root.translation-visible;
+            empty-lyrics-message: root.netease-active ? root.empty-lyrics-message : I18n.tr("No lyrics available");
+            notice: root.netease-active ? root.notice : "";
             pending: root.practice-pending; countdown: root.practice-countdown;
         }
     }

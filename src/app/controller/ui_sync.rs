@@ -6,7 +6,7 @@ use super::*;
 use crate::{
     app::{
         navigation::{NetEasePage, SettingsSection},
-        netease_state::Command as Cloud,
+        netease_state::{Command as Cloud, LyricMode},
     },
     ui::{ListMetrics, ShortcutRow, StatisticsDay, StatisticsSummary},
 };
@@ -459,9 +459,17 @@ impl Controller {
             .current
             .and_then(|id| self.state.tracks.get(id))
             .and_then(|track| self.state.lyrics_lookup_status.get(&track.path));
+        let online = self.state.netease_lyrics_active();
         let mut empty_lyrics_message = i18n::notice(
             self.state.language,
-            lookup_status.map_or("No lyrics available", String::as_str),
+            if online
+                && self.state.netease.annotations.is_none()
+                && self.state.status != PlaybackStatus::Error
+            {
+                "Loading lyrics…"
+            } else {
+                lookup_status.map_or("No lyrics available", String::as_str)
+            },
         );
         let lookup_pending = matches!(
             lookup_status.map(String::as_str),
@@ -486,8 +494,19 @@ impl Controller {
             }));
         }
         ui.set_empty_lyrics_message(empty_lyrics_message.into());
-        ui.set_romaji_visible(self.state.romaji_visible);
-        ui.set_translation_visible(self.lyrics.visible());
+        let (translated, romaji) = if online {
+            let mode = self.state.netease.lyric_mode();
+            (mode == LyricMode::Translation, mode == LyricMode::Romaji)
+        } else {
+            (self.lyrics.visible(), self.state.romaji_visible)
+        };
+        if online
+            && (ui.get_translation_visible() != translated || ui.get_romaji_visible() != romaji)
+        {
+            self.rows_dirty = true;
+        }
+        ui.set_translation_visible(translated);
+        ui.set_romaji_visible(romaji);
         ui.set_overlay_visible(self.state.overlay_visible);
         ui.set_track_count(if self.state.queue.order.is_empty() {
             "".into()
@@ -794,36 +813,40 @@ impl Controller {
                 }),
             )));
             ui.set_timed_lyrics(track.is_some_and(|t| !t.lyrics.timed.is_empty()));
-            let translated = track.and_then(|track| {
-                self.lyrics
-                    .cached_translation(track, self.settings.translation_target)
-            });
-            ui.set_translated_lines(ModelRc::new(VecModel::from(translated.map_or_else(
-                Vec::new,
-                |translation| {
-                    translation
-                        .lines
-                        .iter()
-                        .map(|line| line.as_str().into())
-                        .collect()
-                },
-            ))));
-            let romaji = track.and_then(|track| {
+            let (translation, romaji): (&[String], &[String]) = if self.state.netease_active() {
                 self.state
-                    .romaji
-                    .get(&track.path)
-                    .filter(|romaji| romaji.matches(&track.lyrics))
-            });
-            ui.set_romaji_lines(ModelRc::new(VecModel::from(romaji.map_or_else(
-                Vec::new,
-                |romaji| {
-                    romaji
-                        .lines
+                    .netease
+                    .annotations
+                    .as_ref()
+                    .map_or((&[], &[]), |lines| {
+                        (lines.translation.as_slice(), lines.romaji.as_slice())
+                    })
+            } else {
+                let translated = track.and_then(|track| {
+                    self.lyrics
+                        .cached_translation(track, self.settings.translation_target)
+                });
+                let romaji = track.and_then(|track| {
+                    self.state
+                        .romaji
+                        .get(&track.path)
+                        .filter(|romaji| romaji.matches(&track.lyrics))
+                });
+                (
+                    translated.map_or(&[], |t| t.lines.as_slice()),
+                    romaji.map_or(&[], |r| r.lines.as_slice()),
+                )
+            };
+            let model = |lines: &[String]| {
+                ModelRc::new(VecModel::from(
+                    lines
                         .iter()
-                        .map(|line| line.as_str().into())
-                        .collect()
-                },
-            ))));
+                        .map(|line| slint::SharedString::from(line.as_str()))
+                        .collect::<Vec<_>>(),
+                ))
+            };
+            ui.set_translated_lines(model(translation));
+            ui.set_romaji_lines(model(romaji));
             ui.set_lyric_scroll_y(0.0);
             self.last_lyric = None;
             self.last_track = self.state.current;

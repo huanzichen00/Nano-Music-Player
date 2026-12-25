@@ -1014,6 +1014,18 @@ impl State {
             | PracticeNextMarker
             | PracticeRestart
             | PresentationMode => {}
+            ToggleTranslation | ToggleRomaji
+                if self.netease_lyrics_active()
+                    && (action == ToggleTranslation
+                        || !matches!(self.navigation.current().screen, Screen::Lyrics(_))) =>
+            {
+                use super::netease_state::LyricMode;
+                self.toggle_netease_lyrics(if action == ToggleTranslation {
+                    LyricMode::Translation
+                } else {
+                    LyricMode::Romaji
+                });
+            }
             ToggleTranslation => {
                 return vec![Effect::Translation(crate::translation::Command::Toggle)];
             }
@@ -1035,9 +1047,10 @@ impl State {
             ToggleOverlay => {
                 self.overlay_visible = !self.overlay_visible;
                 self.lyrics_visible = self.overlay_visible
-                    && self
-                        .playing_track()
-                        .is_some_and(|track| !track.lyrics.is_empty());
+                    && (self.netease_lyrics_active()
+                        || self
+                            .playing_track()
+                            .is_some_and(|track| !track.lyrics.is_empty()));
                 self.navigation.open(Screen::NowPlaying);
             }
             Settings => {

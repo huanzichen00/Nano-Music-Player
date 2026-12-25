@@ -47,7 +47,11 @@ On macOS, File, Playback, View and Help are native menus at the top of the scree
 
 Open **Music → NetEase Music → Search songs**, enter a song or artist, and press Return or click the search row. For personal playlists, choose **Scan to sign in**, scan and confirm in the NetEase Cloud Music phone app, then open **My playlists**. The session ends when you sign out or quit. It uses no Musicfox account files or settings.
 
-Selecting a song snapshots the loaded results as a queue and opens the existing Now Playing view. Track List shows that queue. Pause, skip, seek, shuffle, repeat and press Y for available lyrics. New searches leave the queue intact. For longer lists, use Load more before choosing a song.
+Selecting a song snapshots the loaded results as a queue and opens the existing Now Playing view. Track List shows that queue. Pause, skip, seek, shuffle and repeat work as usual. New searches leave the queue intact. For longer lists, use Load more before choosing a song.
+
+Lyrics open automatically. Press **Y** to hide or show them. By default, the line under the original shows a translation when available, otherwise romaji. Click **Trans.** (**T**) or **Romaji** (**R**) under the seek bar to switch. Select the active option again for originals only. **T** and **R** also work in Landscape Lyrics (**Q**). This choice lasts for the NetEase session and leaves local playback settings unchanged.
+
+NetEase supplies the translations and romanization. Language and availability vary by song. Each line follows the original timestamp and unmatched lines show only the original. Switching views works without DeepSeek and never starts a generation request.
 
 The [Musicfox NetEase SDK](https://github.com/go-musicfox/netease-music) requests standard quality and accepts only songs authorized for full playback. Each song buffers to a temporary file before playback. Switching sources or quitting normally removes the file. Online tracks stay out of the local library, listening statistics and iPhone sync. Availability depends on the network, account permissions and upstream API changes.
 
@@ -122,6 +126,8 @@ Shows support manual refresh and unsubscribe. Tap an episode to play, or its inf
 Podcasts use a separate desktop database/cache and do not enter the music library or iPhone sync. Search and streaming are deferred. Half/normal/double speed currently changes pitch along with playback rate. See [implementation and verification](docs/PODCAST_IMPLEMENTATION.md).
 
 ## Lyrics
+
+The import, search and generation options below apply to local tracks. For online songs, see [NetEase Music](#netease-music-desktop-development-build).
 
 In Now Playing, swipe or scroll horizontally to the right across the artwork, lyrics or song details to return to the previous list. The small **Back** control at the top left does the same; H/Escape also works. Playback continues. Vertical movement scrolls lyrics, and dragging the seek/volume sliders keeps their normal behavior. Buttons, icons and sliders use the normal arrow cursor. An optional AeroSpace workspace-follow helper is documented in [macOS integration](docs/MACOS_INTEGRATION.md).
 

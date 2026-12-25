@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     library::lyrics::Lyrics,
-    netease::{Playlist, Song},
+    netease::{Annotations, Playlist, Song},
 };
 use slint::platform::WindowEvent;
 use std::{io::Write, sync::mpsc::Receiver};
@@ -46,7 +46,22 @@ fn fixture() -> (
 }
 
 fn snapshot(ui: &AppWindow, name: &str) {
+    if ui.get_presentation_mode() {
+        // Lay out the wrapped rows and allow the deferred follow animation to finish.
+        ui.window().take_snapshot().unwrap();
+        for _ in 0..20 {
+            i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(16));
+            slint::platform::update_timers_and_animations();
+        }
+    }
     let shot = ui.window().take_snapshot().unwrap();
+    if ui.get_presentation_mode() {
+        assert!(
+            (ui.get_presentation_active_center() - ui.get_presentation_viewport_height() / 2.0)
+                .abs()
+                < 1.0
+        );
+    }
     if let Some(dir) = std::env::var_os("NANO_NETEASE_TEST_IMAGES") {
         image::save_buffer(
             PathBuf::from(dir).join(name),
@@ -104,6 +119,146 @@ fn search(ui: &AppWindow, c: &TestController, rx: &Receiver<(u64, Request)>) {
     );
     assert_eq!(ui.get_rows().row_count(), 3);
     assert_eq!(ui.get_rows().row_data(2).unwrap().title, "加载更多");
+}
+
+fn lines(translation: &str, romaji: &str) -> Event {
+    let original = Lyrics::parse("[00:00]青い箱\n[00:01]赤い箱\n[00:02]白い箱");
+    Event::Lyrics {
+        annotations: Annotations::aligned(&original, translation, romaji),
+        original,
+    }
+}
+
+fn press(ui: &AppWindow, text: &str) {
+    ui.window()
+        .dispatch_event(WindowEvent::KeyPressed { text: text.into() });
+    ui.window()
+        .dispatch_event(WindowEvent::KeyReleased { text: text.into() });
+}
+
+fn click_annotation(ui: &AppWindow, x: f32) {
+    let size = ui.window().size().to_logical(ui.window().scale_factor());
+    let scale = ui.get_display_scale();
+    let top =
+        size.height - ui.get_content_height() + (ui.get_content_height() - 432.0 * scale) / 2.0;
+    let position = slint::LogicalPosition::new(
+        size.width / 2.0 + (x - 120.0) * scale,
+        top + (26.0 + 56.0 + 60.0 + 21.0) * scale,
+    );
+    let button = slint::platform::PointerEventButton::Left;
+    ui.window()
+        .dispatch_event(WindowEvent::PointerPressed { position, button });
+    ui.window()
+        .dispatch_event(WindowEvent::PointerReleased { position, button });
+}
+
+#[test]
+fn provider_buttons_keys_and_presentation_leave_local_preferences_alone() {
+    let (_dir, ui, c, rx) = fixture();
+    search(&ui, &c, &rx);
+    ui.invoke_item_clicked(0);
+    let (token, _) = rx.try_recv().unwrap();
+    assert!(ui.get_lyrics_visible());
+    assert_eq!(ui.get_empty_lyrics_message(), "正在加载歌词…");
+    c.borrow_mut().state.notice.clear();
+    receive(
+        &c,
+        &ui,
+        token,
+        lines(
+            "[00:00]蓝色的盒子\n[00:02]白色的盒子",
+            "[00:00]aoi hako\n[00:01]akai hako\n[00:02]shiroi hako",
+        ),
+    );
+    assert!(ui.get_translation_visible());
+    assert_eq!(ui.get_translated_lines().row_data(1).unwrap(), "");
+    assert_eq!(ui.get_translated_lines().row_data(2).unwrap(), "白色的盒子");
+    assert_eq!(ui.get_romaji_lines().row_data(1).unwrap(), "akai hako");
+    snapshot(&ui, "translation.png");
+    click_annotation(&ui, 168.0);
+    assert!(ui.get_romaji_displayed());
+    snapshot(&ui, "romaji.png");
+    click_annotation(&ui, 120.0);
+    assert!(ui.get_translation_visible());
+    press(&ui, "t");
+    assert!(!ui.get_translation_visible() && !ui.get_romaji_displayed());
+    press(&ui, "r");
+    assert!(ui.get_romaji_displayed());
+    press(&ui, "y");
+    assert!(!ui.get_lyrics_visible());
+    press(&ui, "r");
+    assert!(ui.get_lyrics_visible() && ui.get_romaji_displayed());
+    press(&ui, "q");
+    assert!(ui.get_presentation_mode());
+    ui.window().set_size(slint::LogicalSize::new(1080., 360.));
+    snapshot(&ui, "presentation-romaji.png");
+    let double_height = ui.get_presentation_lyric_content_height();
+    press(&ui, "r");
+    snapshot(&ui, "presentation-plain.png");
+    assert!(ui.get_presentation_lyric_content_height() < double_height);
+    press(&ui, "t");
+    assert!(ui.get_presentation_mode() && ui.get_translation_visible());
+    snapshot(&ui, "presentation-translation.png");
+    c.borrow_mut().state.position = 2.;
+    c.borrow_mut().sync(&ui);
+    assert_eq!(ui.get_active_lyric(), 2);
+    snapshot(&ui, "presentation-last.png");
+    assert!(!c.borrow().lyrics.visible() && c.borrow().state.romaji_visible);
+    assert!(c.borrow().state.romaji_generating.is_none());
+    assert!(rx.try_recv().is_err());
+}
+
+#[test]
+fn sparse_cloud_annotations_respect_hidden_lyrics_and_track_changes() {
+    let (_dir, ui, c, rx) = fixture();
+    search(&ui, &c, &rx);
+    ui.invoke_item_clicked(0);
+    let (old, _) = rx.try_recv().unwrap();
+    press(&ui, "y");
+    receive(&c, &ui, old, lines("", "[00:01]akai hako"));
+    assert!(!ui.get_lyrics_visible());
+    ui.invoke_command("toggle_translation".into());
+    assert_eq!(ui.get_notice(), "暂无译文");
+    assert!(ui.get_lyrics_visible() && ui.get_romaji_displayed());
+    c.borrow_mut().execute(&ui, Action::NextTrack);
+    let (new, _) = rx.try_recv().unwrap();
+    assert_eq!(ui.get_romaji_lines().row_count(), 0);
+    receive(&c, &ui, old, lines("[00:00]旧译文", ""));
+    assert_eq!(ui.get_lyric_lines().row_count(), 0);
+    receive(&c, &ui, new, lines("[00:00]新译文", ""));
+    assert!(ui.get_translation_visible());
+    ui.invoke_command("toggle_romaji".into());
+    assert_eq!(ui.get_notice(), "暂无罗马音");
+    assert!(ui.get_translation_visible());
+    assert_eq!(ui.get_translated_lines().row_data(0).unwrap(), "新译文");
+    assert!(rx.try_recv().is_err());
+}
+
+#[test]
+fn netease_settings_show_provider_choices_without_generation_actions() {
+    use crate::app::navigation::SettingsSection;
+    let (_dir, ui, c, rx) = fixture();
+    search(&ui, &c, &rx);
+    ui.invoke_item_clicked(0);
+    let (token, _) = rx.try_recv().unwrap();
+    receive(&c, &ui, token, lines("[00:00]蓝色", "[00:00]aoi"));
+    c.borrow_mut().execute(&ui, Action::Settings);
+    assert!(!ui.get_rows().iter().any(|r| r.title == "翻译当前歌曲"));
+    c.borrow_mut()
+        .state
+        .navigation
+        .open(Screen::SettingsSection(SettingsSection::Lyrics));
+    c.borrow_mut().sync(&ui);
+    assert_eq!(ui.get_rows().row_count(), 3);
+    assert_eq!(
+        ui.get_rows().row_data(0).unwrap().subtitle,
+        "歌词由网易云音乐提供"
+    );
+    ui.invoke_item_clicked(1);
+    assert!(ui.get_romaji_displayed());
+    ui.invoke_item_clicked(0);
+    assert!(ui.get_translation_visible());
+    assert!(rx.try_recv().is_err());
 }
 
 #[test]

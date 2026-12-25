@@ -227,6 +227,20 @@ impl Controller {
         command: crate::translation::Command,
     ) {
         use crate::translation::Command;
+        if self.state.netease_lyrics_active() {
+            match command {
+                Command::Toggle => return self.execute(ui, Action::ToggleTranslation),
+                Command::Translate
+                | Command::Regenerate
+                | Command::Remove
+                | Command::FindLyrics => {
+                    self.state.notice = "Lyrics provided by NetEase".into();
+                    self.sync(ui);
+                    return;
+                }
+                Command::Cancel | Command::SetTarget(_) => {}
+            }
+        }
         match command {
             Command::Translate => {
                 self.lyrics.set_visible(true);

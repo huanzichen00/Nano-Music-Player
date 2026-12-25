@@ -10,6 +10,10 @@ export component PresentationView inherits Rectangle {
     in property <string> artist;
     private property <bool> has-metadata: root.title != "" || root.artist != "";
     in property <[string]> lines;
+    in property <[string]> secondary-lines;
+    in property <bool> translation-visible;
+    in property <string> notice;
+    in property <string> empty-lyrics-message: I18n.tr("No lyrics available");
     in property <int> active-line: -1;
     in property <bool> pending;
     in property <int> countdown;
@@ -34,6 +38,7 @@ export component PresentationView inherits Rectangle {
         resume-follow.stop(); lyric-scroll.content-y = 0px; root.refresh-follow();
     }
     changed active => { if root.active { root.following = true; root.refresh-follow(); } }
+    changed secondary-lines => { root.refresh-follow(); }
     changed active-line => { root.refresh-follow(); }
     changed has-metadata => { root.refresh-follow(); }
     changed s => { root.refresh-follow(); }
@@ -59,6 +64,15 @@ export component PresentationView inherits Rectangle {
         Image {
             x: 0px; y: 0px; width: parent.width; height: parent.height;
             source: @image-url("../assets/icons/presentation-cover-corners.svg");
+        }
+        if root.notice != "" && root.notice != "Ready": Rectangle {
+            x: 5px * root.s; y: parent.height - 30px * root.s;
+            width: parent.width - 10px * root.s; height: 24px * root.s;
+            background: #080f1add; border-radius: 6px * root.s;
+            Text {
+                text: root.notice; color: white; font-size: 11px * root.s;
+                horizontal-alignment: center; vertical-alignment: center; overflow: elide;
+            }
         }
         WindowMoveArea { x: 0px; y: 0px; width: parent.width; height: parent.height; }
     }
@@ -101,7 +115,9 @@ export component PresentationView inherits Rectangle {
             x: 0px; y: lyric-scroll.height / 2; width: lyric-scroll.width; height: self.preferred-height;
             spacing: 0px; padding: 0px;
             for line[index] in root.lines: Rectangle {
-                min-height: max(40px * root.s, text.preferred-height + 18px * root.s);
+                property <string> secondary: index < root.secondary-lines.length ? root.secondary-lines[index] : "";
+                min-height: max(40px * root.s, text.preferred-height + 18px * root.s
+                    + (self.secondary != "" ? annotation.preferred-height + 3px * root.s : 0px));
                 property <bool> current: index == max(0, root.active-line);
                 property <int> generation: root.lyric-generation;
                 function publish-center() {
@@ -121,6 +137,12 @@ export component PresentationView inherits Rectangle {
                     color: parent.current ? #f2f6fc : abs(index - max(0, root.active-line)) == 1 ? #71849d : #35465e;
                     horizontal-alignment: left;
                 }
+                annotation := Text {
+                    visible: parent.secondary != "";
+                    x: 0px; y: text.y + text.preferred-height + 3px * root.s; width: parent.width;
+                    text: parent.secondary; wrap: word-wrap; font-size: 14px * root.s;
+                    color: parent.current ? (root.translation-visible ? #ffe4ad : #c9ecff) : #71849d;
+                }
             }
         }
     }
@@ -136,7 +158,7 @@ export component PresentationView inherits Rectangle {
     }
     if root.lines.length == 0 && !root.pending: Text {
         x: lyric-scroll.x; y: lyric-scroll.y; width: lyric-scroll.width; height: lyric-scroll.height;
-        text: I18n.tr("No lyrics available"); font-size: 18px * root.s; color: #71849d;
+        text: root.empty-lyrics-message; font-size: 18px * root.s; color: #71849d;
         horizontal-alignment: center; vertical-alignment: center;
     }
     if root.pending: Text {

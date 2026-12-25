@@ -44,7 +44,8 @@ component PlaybackBackArea inherits SwipeGestureHandler {
 export component NowPlayingView inherits Rectangle {
     // Desktop opts in; the shared mobile player keeps its existing controls.
     in property <bool> practice-available: false;
-    in property <bool> genius-available: true;
+    in property <bool> netease-mode: false;
+    callback annotation-requested(bool);
     in property <bool> practice-enabled: false;
     in property <bool> practice-pending: false;
     in property <int> practice-countdown;
@@ -145,7 +146,7 @@ export component NowPlayingView inherits Rectangle {
             TouchArea { clicked => { root.toggle-overlay(); } }
         }
         if root.overlay-visible || (root.selection-visible && root.selected >= 4): Rectangle {
-            background: root.lyrics-visible ? #151b2e88 : transparent;
+            background: !root.lyrics-visible ? transparent : root.netease-mode ? #0b1426b8 : #151b2e88;
             // Playback position sits over the cover, above the secondary controls.
             Rectangle {
                 x: 0px; y: 0px; width: parent.width; height: 60px * root.s; background: @linear-gradient(180deg, #d7daed88, #8a92b655);
@@ -164,18 +165,44 @@ export component NowPlayingView inherits Rectangle {
                 x: 0px; y: 60px * root.s; width: parent.width; height: 42px * root.s;
                 background: @linear-gradient(180deg, #171d3655, #171d3622);
                 for control[index] in [
-                    {icon: @image-url("../assets/icons/repeat.svg"), action: 5, active: root.repeat-mode != "Off"},
-                    {icon: @image-url("assets/genius.svg"), action: 7, active: false},
-                    {icon: @image-url("../assets/icons/shuffle.svg"), action: 4, active: root.shuffle},
-                    {icon: @image-url("../assets/icons/track-list.svg"), action: 6, active: false},
+                    {icon: @image-url("../assets/icons/repeat.svg"), cloud-slot: 0, action: 5, active: root.repeat-mode != "Off"},
+                    {icon: @image-url("assets/genius.svg"), cloud-slot: -1, action: 7, active: false},
+                    {icon: @image-url("../assets/icons/shuffle.svg"), cloud-slot: 1, action: 4, active: root.shuffle},
+                    {icon: @image-url("../assets/icons/track-list.svg"), cloud-slot: 4, action: 6, active: false},
                 ]: IconButton {
-                    visible: !root.spoken-mode && (control.action != 7 || root.genius-available);
-                    x: (root.genius-available || index == 0 ? index : index - 1) * self.width;
-                    width: parent.width / (root.genius-available ? 4 : 3); height: parent.height;
+                    visible: !root.spoken-mode && (!root.netease-mode || control.cloud-slot >= 0);
+                    x: (root.netease-mode ? control.cloud-slot : index) * self.width;
+                    width: parent.width / (root.netease-mode ? 5 : 4); height: parent.height;
                     s: root.s; flat: true; icon-size: 27px * root.s;
                     selected: root.selection-visible && root.selected == control.action;
                     active: control.active; icon: control.icon;
                     clicked => { if control.action == 7 { root.genius-requested(); } else { root.activated(control.action); } }
+                }
+                if root.netease-mode: Rectangle {
+                    x: parent.width * 2 / 5; width: parent.width * 2 / 5; height: parent.height;
+                    for label[index] in [I18n.tr("Trans."), I18n.tr("Romaji")]: annotation-button := Rectangle {
+                        x: index * self.width; width: parent.width / 2; height: parent.height;
+                        property <bool> active: root.lyrics-visible && (index == 0 ? root.translation-visible : root.romaji-visible);
+                        property <color> accent: index == 0 ? #ffe4ad : #c9ecff;
+                        accessible-role: button;
+                        accessible-label: index == 0 ? I18n.tr("Show / Hide Translation") : I18n.tr("Show / Hide Romaji");
+                        accessible-action-default => { root.annotation-requested(index == 0); }
+                        Rectangle {
+                            x: 2px * root.s; y: 10px * root.s; width: parent.width - 4px * root.s; height: 22px * root.s;
+                            border-radius: 6px * root.s;
+                            background: parent.active ? parent.accent : touch.has-hover ? #475870 : #152136bb;
+                            border-color: parent.active ? parent.accent : #ffffff65; border-width: 1px * root.s;
+                            Text {
+                                text: label; color: annotation-button.active ? #182138 : white;
+                                font-size: 10px * root.s; font-weight: 600;
+                                horizontal-alignment: center; vertical-alignment: center;
+                            }
+                        }
+                        touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.annotation-requested(index == 0); }
+                        }
+                    }
                 }
                 if root.spoken-mode: Rectangle {
                     for control[index] in [

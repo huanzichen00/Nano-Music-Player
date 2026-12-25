@@ -25,6 +25,16 @@ pub enum Command {
     Load(usize),
 }
 
+// Keep provider display choices separate from local generation and cache settings.
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+pub enum LyricMode {
+    #[default]
+    Auto,
+    Original,
+    Translation,
+    Romaji,
+}
+
 #[derive(Default)]
 pub struct NetEaseState {
     pub user: Option<String>,
@@ -39,9 +49,22 @@ pub struct NetEaseState {
     queue: Vec<Song>,
     pub playing: Option<Track>,
     pub annotations: Option<crate::netease::Annotations>,
+    preferred_lyrics: LyricMode,
 }
 
 impl NetEaseState {
+    pub fn lyric_mode(&self) -> LyricMode {
+        use LyricMode::*;
+        let Some(lines) = &self.annotations else {
+            return Original;
+        };
+        match self.preferred_lyrics {
+            Auto | Translation if !lines.translation.is_empty() => Translation,
+            Auto | Romaji if !lines.romaji.is_empty() => Romaji,
+            _ => Original,
+        }
+    }
+
     pub fn song(&self, id: usize) -> Option<&Song> {
         self.queue.get(id.checked_sub(FIRST)?)
     }
@@ -58,6 +81,39 @@ impl State {
     pub fn netease_active(&self) -> bool {
         self.current
             .is_some_and(|id| self.netease.song(id).is_some())
+    }
+
+    pub fn netease_lyrics_active(&self) -> bool {
+        self.netease_active() && !self.video_active && self.podcasts.active.is_none()
+    }
+
+    pub(super) fn toggle_netease_lyrics(&mut self, mode: LyricMode) {
+        use LyricMode::*;
+        let showing = self.presentation_mode || self.lyrics_visible && self.overlay_visible;
+        self.lyrics_visible = true;
+        self.overlay_visible = true;
+        if let Some(lines) = &self.netease.annotations {
+            let missing = match mode {
+                Translation if lines.translation.is_empty() => Some("No translation available"),
+                Romaji if lines.romaji.is_empty() => Some("No romaji available"),
+                _ => None,
+            };
+            if let Some(message) = missing {
+                self.notice = message.into();
+                return;
+            }
+        }
+        if matches!(
+            self.notice.as_str(),
+            "No translation available" | "No romaji available"
+        ) {
+            self.notice.clear();
+        }
+        self.netease.preferred_lyrics = if showing && self.netease.lyric_mode() == mode {
+            Original
+        } else {
+            mode
+        };
     }
 
     pub(super) fn play_netease(&mut self, index: usize) -> Vec<Effect> {
@@ -109,7 +165,7 @@ impl State {
         self.position = 0.0;
         self.status = PlaybackStatus::Loading;
         self.paused = false;
-        self.lyrics_visible = false;
+        self.lyrics_visible = true;
         self.overlay_visible = true;
         self.notice = "Loading NetEase audio…".into();
         vec![Effect::NetEase(Command::Load(id))]

@@ -42,6 +42,15 @@ impl Language {
 // existing UI text directly. Runtime metadata and user-provided text stay untouched.
 const CATALOG: &[(&str, &str, &str)] = &[
     ("NetEase Music", "网易云音乐", "NetEase Music"),
+    ("Loading lyrics…", "正在加载歌词…", "歌詞を読み込み中…"),
+    (
+        "Lyrics provided by NetEase",
+        "歌词由网易云音乐提供",
+        "歌詞は NetEase Music 提供です",
+    ),
+    ("No romaji available", "暂无罗马音", "ローマ字がありません"),
+    ("Trans.", "译文", "訳文"),
+    ("Romaji", "罗马音", "ローマ字"),
     ("Search NetEase", "搜索网易云", "NetEase 検索"),
     ("Search songs", "搜索歌曲", "曲を検索"),
     (

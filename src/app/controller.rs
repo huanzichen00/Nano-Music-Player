@@ -363,7 +363,7 @@ impl Controller {
             None
         };
         let previous_gain = self.gain_config();
-        if action == Action::ToggleTranslation {
+        if action == Action::ToggleTranslation && !self.state.netease_lyrics_active() {
             let current = self.state.current.and_then(|id| self.state.tracks.get(id));
             if self
                 .lyrics

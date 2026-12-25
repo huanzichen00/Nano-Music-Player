@@ -365,7 +365,10 @@ impl Controller {
             let n = &self.state.netease;
             ui.set_netease_message(self.text(n.error.unwrap_or(n.message)));
         }
-        ui.set_netease_active(self.state.netease_active());
+        if ui.get_netease_active() != self.state.netease_lyrics_active() {
+            ui.set_netease_active(self.state.netease_lyrics_active());
+            self.rows_dirty = true;
+        }
     }
 }
 
