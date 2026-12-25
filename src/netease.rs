@@ -170,6 +170,20 @@ impl Drop for Service {
 }
 
 impl Service {
+    #[cfg(test)]
+    pub(crate) fn fixture() -> (Self, Receiver<(u64, Request)>) {
+        let (work, requests) = mpsc::channel();
+        let (_, events) = mpsc::channel();
+        (
+            Self {
+                work,
+                events,
+                media: Default::default(),
+            },
+            requests,
+        )
+    }
+
     pub fn start() -> Self {
         let (work, requests) = mpsc::channel::<(u64, Request)>();
         let (send, events) = mpsc::channel();

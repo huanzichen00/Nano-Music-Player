@@ -23,7 +23,7 @@ impl Controller {
         self.wallpaper_marker = Some(marker);
         let artwork = current
             .filter(|_| self.state.cover_wallpaper)
-            .and_then(|id| self.state.tracks.get(id))
+            .and_then(|_| self.state.playing_track())
             .map(|track| track.artwork.as_slice());
         if let Err(error) = self.wallpaper.update(artwork) {
             self.state.notice = format!("Wallpaper error: {error}");

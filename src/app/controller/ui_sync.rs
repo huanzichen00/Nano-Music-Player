@@ -4,7 +4,10 @@
 //! controller's established synchronization order and asynchronous ownership.
 use super::*;
 use crate::{
-    app::navigation::SettingsSection,
+    app::{
+        navigation::{NetEasePage, SettingsSection},
+        netease_state::Command as Cloud,
+    },
     ui::{ListMetrics, ShortcutRow, StatisticsDay, StatisticsSummary},
 };
 
@@ -339,12 +342,14 @@ impl Controller {
                 .map_or("", |v| v.title.as_str())
                 .into(),
         );
+        self.sync_netease(ui, screen, screen_changed);
         ui.set_screen(match screen {
             Screen::Home => 0,
             Screen::NowPlaying => 2,
             Screen::Podcasts(crate::app::navigation::PodcastPage::Playing) => 10,
             Screen::VideoPlaying => 9,
-            Screen::Search => 3,
+            Screen::Search | Screen::NetEase(NetEasePage::Search) => 3,
+            Screen::NetEase(NetEasePage::Login) => 11,
             Screen::Placeholder(_) => 4,
             Screen::Settings | Screen::SettingsSection(_) => 5,
             Screen::Shortcuts => 6,
@@ -354,6 +359,7 @@ impl Controller {
         });
         ui.set_screen_title(match screen {
             Screen::Artist(_)
+            | Screen::NetEase(NetEasePage::Tracks { .. })
             | Screen::Songs(
                 Filter::Album { .. }
                 | Filter::Genre(_)
@@ -436,6 +442,7 @@ impl Controller {
         }
         ui.set_notice(
             if self.notice_since.elapsed().as_secs() < 3
+                || self.netease.buffering() && self.state.notice == "Loading NetEase audio…"
                 || self.state.importing
                 || self.state.video_importing
                 || self.state.romaji_generating.is_some()
@@ -461,6 +468,7 @@ impl Controller {
             Some("Searching online lyrics…" | "Saving online lyrics…")
         );
         if self.state.current.is_some()
+            && !self.state.netease_active()
             && !lookup_pending
             && self.dispatcher.keymap.bindings.iter().any(|binding| {
                 binding.matches(&Key::Letter('f'), Modifiers::default())
@@ -529,144 +537,156 @@ impl Controller {
             };
             self.row_artwork = source_rows.iter().map(|row| row.artwork_id).collect();
             self.thumbnails.bind_rows(self.row_artwork.iter().copied());
-            let rows =
-                source_rows
-                    .into_iter()
-                    .map(|row| LibraryRow {
-                        setting: self.state.is_settings_list(),
-                        toggle: self.state.is_settings_list()
-                            && self.state.setting_toggle(&row.target).is_some(),
-                        checked: self.state.setting_selected(&row.target)
-                            || self.state.setting_toggle(&row.target).unwrap_or(false),
-                        value: self.text(&self.state.setting_value(&row.target)),
-                        icon: self.podcast_row_icon(&row.target).unwrap_or({
-                            match (&row.target, screen) {
-                        (Target::PlayVideo(_), _) => 9,
-                        (Target::GeniusPreview, _) => 1,
-                        (Target::Screen(Screen::NowPlaying), Screen::Music) => 8,
-                        (Target::Screen(Screen::Groups(Group::Playlists)), Screen::Music) => 2,
-                        (Target::Screen(Screen::Groups(Group::Artists)), Screen::Music) => 3,
-                        (Target::Screen(Screen::Groups(Group::Albums)), Screen::Music) => 4,
-                        (Target::Screen(Screen::Songs(Filter::All)), Screen::Music) => 5,
-                        (Target::Screen(Screen::Groups(Group::Genres)), Screen::Music) => 6,
-                        (
-                            Target::Screen(Screen::Songs(
-                                Filter::TopRated
-                                | Filter::SmartPlaylist(
-                                    crate::library::statistics::SmartPlaylist::MostPlayed
-                                    | crate::library::statistics::SmartPlaylist::RecentlyAdded
-                                    | crate::library::statistics::SmartPlaylist::NeverPlayed,
-                                ),
-                            )),
-                            _,
-                        ) => 7,
-                        (Target::Screen(Screen::Songs(_)), Screen::Groups(Group::Playlists)) => 2,
-                        _ => 0,
-                    }
-                        }),
-                        title: if screen.is_statistics()
-                            || *screen == Screen::LyricSongs
-                            || (matches!(screen, Screen::LyricsSearch(_))
-                                && matches!(&row.target, Target::Screen(Screen::LyricSongs)))
-                            || matches!(
-                                &row.target,
-                                Target::PlayVideo(_)
-                                    | Target::Podcast(crate::podcast::Action::Play(..))
-                                    | Target::Screen(Screen::Podcasts(
-                                        crate::app::navigation::PodcastPage::Feed(_)
-                                    ))
-                            )
-                            || (metadata_rows && !matches!(&row.target, Target::Action(_)))
-                            || matches!(
-                                &row.target,
-                                Target::Screen(Screen::Songs(Filter::Playlist { .. }))
-                            ) {
-                            row.title.into()
-                        } else {
-                            self.text(&row.title)
-                        },
-                        subtitle: if matches!(row.target, Target::FindLyrics(_)) {
-                            i18n::notice(self.state.language, &row.subtitle).into()
-                        } else if matches!(row.target, Target::Action(Action::AutomaticLyrics)) {
-                            self.text(&row.subtitle)
-                        } else if let Target::Shortcut(action) = row.target {
-                            self.text(&self.dispatcher.keymap.labels(action))
-                        } else if matches!(screen, Screen::Groups(Group::Playlists)) {
-                            i18n::notice(self.state.language, &row.subtitle).into()
-                        } else {
-                            if screen.is_statistics()
-                                || metadata_rows
-                                || *screen == Screen::LyricSongs
-                                || (matches!(screen, Screen::LyricsSearch(_))
-                                    && matches!(row.target, Target::Screen(Screen::LyricSongs)))
-                                || matches!(
-                                    row.target,
-                                    Target::Translation(crate::translation::Command::Translate)
-                                ) && self.state.current.is_some()
-                                || (*screen == Screen::Music
-                                    && matches!(row.target, Target::Screen(Screen::NowPlaying)))
-                                || matches!(
-                                    screen,
-                                    Screen::Lyrics(_) | Screen::Languages | Screen::Fonts
-                                )
-                            {
-                                row.subtitle.into()
-                            } else {
-                                self.text(&row.subtitle)
-                            }
-                        },
-                        artwork: if let Some(image) = self.podcast_row_artwork(&row.target) {
-                            image
-                        } else if let Target::PlayVideo(id) = row.target {
-                            self.state
-                                .videos
-                                .get(id)
-                                .and_then(|video| self.video_thumbnails.cached(&video.path))
-                                .unwrap_or_default()
-                        } else {
-                            row.artwork_id
-                                .and_then(|id| self.thumbnails.cached(id))
-                                .unwrap_or_default()
-                        },
-                        show_artwork: matches!(
-                            row.target,
+            let rows = source_rows
+                .into_iter()
+                .map(|row| LibraryRow {
+                    setting: self.state.is_settings_list(),
+                    toggle: self.state.is_settings_list()
+                        && self.state.setting_toggle(&row.target).is_some(),
+                    checked: self.state.setting_selected(&row.target)
+                        || self.state.setting_toggle(&row.target).unwrap_or(false),
+                    value: self.text(&self.state.setting_value(&row.target)),
+                    icon: self.podcast_row_icon(&row.target).unwrap_or({
+                        match (&row.target, screen) {
+                            (Target::PlayVideo(_), _) => 9,
+                            (Target::Screen(Screen::NetEase(_)), Screen::Music) => 5,
+                            (Target::GeniusPreview, _) => 1,
+                            (Target::Screen(Screen::NowPlaying), Screen::Music) => 8,
+                            (Target::Screen(Screen::Groups(Group::Playlists)), Screen::Music) => 2,
+                            (Target::Screen(Screen::Groups(Group::Artists)), Screen::Music) => 3,
+                            (Target::Screen(Screen::Groups(Group::Albums)), Screen::Music) => 4,
+                            (Target::Screen(Screen::Songs(Filter::All)), Screen::Music) => 5,
+                            (Target::Screen(Screen::Groups(Group::Genres)), Screen::Music) => 6,
+                            (
+                                Target::Screen(Screen::Songs(
+                                    Filter::TopRated
+                                    | Filter::SmartPlaylist(
+                                        crate::library::statistics::SmartPlaylist::MostPlayed
+                                        | crate::library::statistics::SmartPlaylist::RecentlyAdded
+                                        | crate::library::statistics::SmartPlaylist::NeverPlayed,
+                                    ),
+                                )),
+                                _,
+                            ) => 7,
+                            (
+                                Target::Screen(Screen::Songs(_)),
+                                Screen::Groups(Group::Playlists),
+                            ) => 2,
+                            _ => 0,
+                        }
+                    }),
+                    title: if matches!(
+                        row.target,
+                        Target::NetEase(Cloud::Play(_) | Cloud::Tracks(_))
+                    ) || screen.is_statistics()
+                        || *screen == Screen::LyricSongs
+                        || (matches!(screen, Screen::LyricsSearch(_))
+                            && matches!(&row.target, Target::Screen(Screen::LyricSongs)))
+                        || matches!(
+                            &row.target,
                             Target::PlayVideo(_)
+                                | Target::Podcast(crate::podcast::Action::Play(..))
                                 | Target::Screen(Screen::Podcasts(
                                     crate::app::navigation::PodcastPage::Feed(_)
                                 ))
-                        ) || (!matches!(row.target, Target::Action(_))
-                            && matches!(
+                        )
+                        || (metadata_rows && !matches!(&row.target, Target::Action(_)))
+                        || matches!(
+                            &row.target,
+                            Target::Screen(Screen::Songs(Filter::Playlist { .. }))
+                        ) {
+                        row.title.into()
+                    } else {
+                        self.text(&row.title)
+                    },
+                    subtitle: if matches!(
+                        row.target,
+                        Target::NetEase(Cloud::Play(_) | Cloud::Tracks(_) | Cloud::Playlists)
+                    ) {
+                        row.subtitle.into()
+                    } else if matches!(row.target, Target::FindLyrics(_)) {
+                        i18n::notice(self.state.language, &row.subtitle).into()
+                    } else if matches!(row.target, Target::Action(Action::AutomaticLyrics)) {
+                        self.text(&row.subtitle)
+                    } else if let Target::Shortcut(action) = row.target {
+                        self.text(&self.dispatcher.keymap.labels(action))
+                    } else if matches!(screen, Screen::Groups(Group::Playlists)) {
+                        i18n::notice(self.state.language, &row.subtitle).into()
+                    } else {
+                        if screen.is_statistics()
+                            || metadata_rows
+                            || *screen == Screen::LyricSongs
+                            || (matches!(screen, Screen::LyricsSearch(_))
+                                && matches!(row.target, Target::Screen(Screen::LyricSongs)))
+                            || matches!(
+                                row.target,
+                                Target::Translation(crate::translation::Command::Translate)
+                            ) && self.state.current.is_some()
+                            || (*screen == Screen::Music
+                                && matches!(row.target, Target::Screen(Screen::NowPlaying)))
+                            || matches!(
                                 screen,
-                                Screen::Groups(
-                                    crate::app::navigation::Group::Artists
-                                        | crate::app::navigation::Group::Albums
-                                ) | Screen::Artist(_)
-                            )),
-                        chevron: matches!(
-                            row.target,
-                            Target::Screen(_)
-                                | Target::RefreshStatistics
-                                | Target::Shortcut(_)
-                                | Target::GeniusPreview
-                                | Target::Action(
-                                    Action::ConfigureDeepSeek
-                                        | Action::ManageLyrics
-                                        | Action::ImportLyrics
-                                        | Action::ImportFolder
-                                        | Action::ImportVideos
-                                        | Action::NewPlaylist
-                                        | Action::EditPlaylist
-                                        | Action::Search
-                                )
-                        ) && !(*screen == Screen::Music
-                            && matches!(row.target, Target::Screen(Screen::NowPlaying))),
-                        font_family: if let Target::Font(font) = row.target {
-                            font.family().into()
+                                Screen::Lyrics(_) | Screen::Languages | Screen::Fonts
+                            )
+                        {
+                            row.subtitle.into()
                         } else {
-                            "".into()
-                        },
-                    })
-                    .collect::<Vec<_>>();
+                            self.text(&row.subtitle)
+                        }
+                    },
+                    artwork: if let Some(image) = self.podcast_row_artwork(&row.target) {
+                        image
+                    } else if let Target::PlayVideo(id) = row.target {
+                        self.state
+                            .videos
+                            .get(id)
+                            .and_then(|video| self.video_thumbnails.cached(&video.path))
+                            .unwrap_or_default()
+                    } else {
+                        row.artwork_id
+                            .and_then(|id| self.thumbnails.cached(id))
+                            .unwrap_or_default()
+                    },
+                    show_artwork: matches!(
+                        row.target,
+                        Target::PlayVideo(_)
+                            | Target::Screen(Screen::Podcasts(
+                                crate::app::navigation::PodcastPage::Feed(_)
+                            ))
+                    ) || (!matches!(row.target, Target::Action(_))
+                        && matches!(
+                            screen,
+                            Screen::Groups(
+                                crate::app::navigation::Group::Artists
+                                    | crate::app::navigation::Group::Albums
+                            ) | Screen::Artist(_)
+                        )),
+                    chevron: matches!(
+                        row.target,
+                        Target::Screen(_)
+                            | Target::NetEase(Cloud::Tracks(_) | Cloud::Playlists | Cloud::SignIn)
+                            | Target::RefreshStatistics
+                            | Target::Shortcut(_)
+                            | Target::GeniusPreview
+                            | Target::Action(
+                                Action::ConfigureDeepSeek
+                                    | Action::ManageLyrics
+                                    | Action::ImportLyrics
+                                    | Action::ImportFolder
+                                    | Action::ImportVideos
+                                    | Action::NewPlaylist
+                                    | Action::EditPlaylist
+                                    | Action::Search
+                            )
+                    ) && !(*screen == Screen::Music
+                        && matches!(row.target, Target::Screen(Screen::NowPlaying))),
+                    font_family: if let Target::Font(font) = row.target {
+                        font.family().into()
+                    } else {
+                        "".into()
+                    },
+                })
+                .collect::<Vec<_>>();
             self.library_rows = Rc::new(VecModel::from(rows));
             ui.set_rows(self.library_rows.clone().into());
             self.last_query.clone_from(&self.state.query);
@@ -683,6 +703,7 @@ impl Controller {
             if matches!(
                 screen,
                 Screen::Music
+                    | Screen::NetEase(_)
                     | Screen::Statistics(_)
                     | Screen::StatisticsDetail { .. }
                     | Screen::Videos
@@ -730,7 +751,7 @@ impl Controller {
         }
         self.last_screen = Some(screen.clone());
         self.last_navigation_depth = navigation_depth;
-        let track = self.state.current.and_then(|id| self.state.tracks.get(id));
+        let track = self.state.playing_track();
         let artwork_resolution = (240.0 * scale * ui.window().scale_factor()).ceil() as u32;
         let track_changed = self.last_track != self.state.current;
         if track_changed || artwork_resolution != self.artwork_resolution {

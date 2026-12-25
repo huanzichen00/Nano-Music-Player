@@ -41,6 +41,75 @@ impl Language {
 // Keep English source strings as stable catalog keys so call sites can pass the
 // existing UI text directly. Runtime metadata and user-provided text stay untouched.
 const CATALOG: &[(&str, &str, &str)] = &[
+    ("NetEase Music", "网易云音乐", "NetEase Music"),
+    ("Search NetEase", "搜索网易云", "NetEase 検索"),
+    ("Search songs", "搜索歌曲", "曲を検索"),
+    (
+        "Enter a song or artist",
+        "输入歌名或歌手名",
+        "曲名またはアーティストを入力",
+    ),
+    ("Scan to sign in", "扫码登录", "QR ログイン"),
+    (
+        "Scan with NetEase Cloud Music",
+        "用网易云音乐 App 扫码",
+        "NetEase アプリでスキャン",
+    ),
+    (
+        "Signed out when you quit",
+        "退出播放器后需重新登录",
+        "終了するとログアウトします",
+    ),
+    ("Getting QR code…", "正在获取二维码…", "QR コードを取得中…"),
+    ("Refresh QR code", "刷新二维码", "QR コードを更新"),
+    (
+        "QR code expired",
+        "二维码已失效，请刷新",
+        "QR コードの期限切れ",
+    ),
+    (
+        "Confirm on your phone",
+        "请在手机上确认登录",
+        "スマートフォンで確認してください",
+    ),
+    ("My playlists", "我的歌单", "マイプレイリスト"),
+    ("Play Queue", "播放队列", "再生キュー"),
+    ("Sign out", "退出登录", "ログアウト"),
+    ("Signed out", "已退出登录", "ログアウトしました"),
+    ("Signed in", "登录成功", "ログインしました"),
+    (
+        "Sign in again",
+        "请重新登录",
+        "もう一度ログインしてください",
+    ),
+    ("Retry", "重试", "再試行"),
+    ("Load more", "加载更多", "さらに読み込む"),
+    ("No songs or playlists", "暂无内容", "項目がありません"),
+    (
+        "Loading NetEase audio…",
+        "正在缓冲网易云歌曲…",
+        "NetEase の曲を読み込み中…",
+    ),
+    (
+        "Full playback unavailable for this account",
+        "当前账号无法播放完整版",
+        "このアカウントではフル再生できません",
+    ),
+    (
+        "Cannot load NetEase audio",
+        "网易云音频加载失败",
+        "音楽を読み込めません",
+    ),
+    (
+        "NetEase helper unavailable",
+        "网易云组件不可用",
+        "NetEase ヘルパーを起動できません",
+    ),
+    (
+        "NetEase request failed",
+        "网易云请求失败",
+        "NetEase の通信エラー",
+    ),
     ("Song Cover Wallpaper", "歌曲封面壁纸", "曲のカバー壁紙"),
     (
         "Follow the song on this desktop",

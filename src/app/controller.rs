@@ -8,6 +8,7 @@ mod library_ui;
 mod lyrics_ui;
 mod media_events;
 mod native_status;
+mod netease;
 mod playback;
 mod playlists;
 mod podcasts;
@@ -74,6 +75,7 @@ pub struct Controller {
     practice_wait: Option<(u64, std::time::Instant)>,
     presentation_restore_zoom: Option<f32>,
     presentation_zoom: f32,
+    netease: netease::NetEase,
     podcasts: podcasts::Podcasts,
     video_engine: crate::video::engine::Engine,
     video_tasks: video::VideoTasks,
@@ -204,6 +206,7 @@ impl Controller {
             state,
             dispatcher: Dispatcher::new(keymap),
             engine: Engine::default(),
+            netease: Default::default(),
             podcasts: podcasts::Podcasts::new(directory.clone()),
             video_engine: crate::video::engine::Engine::default(),
             video_tasks,
@@ -397,6 +400,9 @@ impl Controller {
             self.sync(ui);
             return;
         }
+        if action == Action::ToggleShuffle && self.state.netease_active() {
+            self.rows_dirty = true;
+        }
         let effects = self.state.apply(action);
         if self.gain_config() != previous_gain {
             self.cancel_gapless_prefetch();
@@ -427,6 +433,10 @@ impl Controller {
                 Effect::TrackDetails => self.toggle_track_details(ui),
                 Effect::RefreshStatistics => {
                     self.refresh_statistics(true);
+                    self.sync(ui);
+                }
+                Effect::NetEase(command) => {
+                    self.netease_command(ui, command);
                     self.sync(ui);
                 }
                 Effect::Podcast(action) => self.podcast_action(ui, action),
@@ -566,6 +576,7 @@ impl Controller {
         self.poll_lyric_write(ui);
         self.poll_romaji(ui);
         self.poll_podcasts(ui);
+        self.poll_netease(ui);
         self.poll_statistics();
         self.poll_library_refresh();
         self.poll_translation(ui);

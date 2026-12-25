@@ -340,7 +340,13 @@ pub fn connect(ui: &AppWindow, controller: &Rc<RefCell<Controller>>) {
     ui.on_query_changed(move |text| {
         if let Some(ui) = weak.upgrade() {
             let mut state = state.borrow_mut();
-            state.state.query = text.to_string();
+            if state.state.navigation.current().screen
+                == Screen::NetEase(crate::app::navigation::NetEasePage::Search)
+            {
+                state.netease_edit(text.to_string());
+            } else {
+                state.state.query = text.to_string();
+            }
             state.state.navigation.select(0);
             state.sync(&ui);
         }

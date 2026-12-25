@@ -31,6 +31,22 @@ impl Controller {
     }
 
     pub(super) fn send_music(&mut self, mut command: AudioCommand) {
+        match &command {
+            AudioCommand::Load { id, .. } | AudioCommand::LoadWithGain { id, .. }
+                if self.state.netease.song(*id).is_none() =>
+            {
+                self.leave_netease()
+            }
+            AudioCommand::LoadAt { .. } => self.leave_netease(),
+            // While resolving a URL there is no sink for these commands. Read
+            // the latest pause/seek/volume state when handing off the file.
+            AudioCommand::Pause(_) | AudioCommand::Seek(_) | AudioCommand::Volume(_)
+                if self.netease.buffering() =>
+            {
+                return;
+            }
+            _ => {}
+        }
         self.prepare_practice_load(&mut command);
         self.save_video_progress(true);
         if matches!(
@@ -243,6 +259,7 @@ impl Controller {
             self.save_video_progress(true);
         }
         if let Command::Load { video, .. } = &command {
+            self.leave_netease();
             self.practice.set_enabled(false);
             self.leave_podcast();
             self.playback_session = None;

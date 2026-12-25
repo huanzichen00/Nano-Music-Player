@@ -43,6 +43,16 @@ Use **File → Import Music Folder** or **Cmd/Ctrl + O** to import folders recur
 
 On macOS, File, Playback, View and Help are native menus at the top of the screen. Slint’s Winit/Muda integration handles them; software-rendered test snapshots show fallback menus inside the window.
 
+## NetEase Music (desktop development build)
+
+Open **Music → NetEase Music → Search songs**, enter a song or artist, and press Return or click the search row. For personal playlists, choose **Scan to sign in**, scan and confirm in the NetEase Cloud Music phone app, then open **My playlists**. The session ends when you sign out or quit. It uses no Musicfox account files or settings.
+
+Selecting a song snapshots the loaded results as a queue and opens the existing Now Playing view. Track List shows that queue. Pause, skip, seek, shuffle, repeat and press Y for available lyrics. New searches leave the queue intact. For longer lists, use Load more before choosing a song.
+
+The [Musicfox NetEase SDK](https://github.com/go-musicfox/netease-music) requests standard quality and accepts only songs authorized for full playback. Each song buffers to a temporary file before playback. Switching sources or quitting normally removes the file. Online tracks stay out of the local library, listening statistics and iPhone sync. Availability depends on the network, account permissions and upstream API changes.
+
+The macOS packaging script uses Go 1.22 or later to build and bundle `nano-netease`. The packaged app runs without Go or Musicfox installed. For `cargo run`, first run `scripts/build-netease.sh --debug` to put the helper beside the player. Omit `--debug` for `cargo run --release`.
+
 ## Keyboard and mouse
 
 | Category | Shortcut | Behavior |

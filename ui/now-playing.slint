@@ -44,6 +44,7 @@ component PlaybackBackArea inherits SwipeGestureHandler {
 export component NowPlayingView inherits Rectangle {
     // Desktop opts in; the shared mobile player keeps its existing controls.
     in property <bool> practice-available: false;
+    in property <bool> genius-available: true;
     in property <bool> practice-enabled: false;
     in property <bool> practice-pending: false;
     in property <int> practice-countdown;
@@ -168,8 +169,9 @@ export component NowPlayingView inherits Rectangle {
                     {icon: @image-url("../assets/icons/shuffle.svg"), action: 4, active: root.shuffle},
                     {icon: @image-url("../assets/icons/track-list.svg"), action: 6, active: false},
                 ]: IconButton {
-                    visible: !root.spoken-mode;
-                    x: index * parent.width / 4; width: parent.width / 4; height: parent.height;
+                    visible: !root.spoken-mode && (control.action != 7 || root.genius-available);
+                    x: (root.genius-available || index == 0 ? index : index - 1) * self.width;
+                    width: parent.width / (root.genius-available ? 4 : 3); height: parent.height;
                     s: root.s; flat: true; icon-size: 27px * root.s;
                     selected: root.selection-visible && root.selected == control.action;
                     active: control.active; icon: control.icon;

@@ -61,6 +61,7 @@ impl State {
         };
         let to = |title: &str, screen| row(title, Target::Screen(screen));
         match &self.navigation.current().screen {
+            Screen::NetEase(page) => self.netease_rows(page),
             Screen::Videos => {
                 std::iter::once(row("Import Videos…", Target::Action(Action::ImportVideos)))
                     .chain(self.videos.iter().enumerate().map(|(id, video)| Row {
@@ -186,8 +187,7 @@ impl State {
                             .map(|track| track.title.clone())
                             .unwrap_or_default()
                     } else {
-                        self.current
-                            .and_then(|id| self.tracks.get(id))
+                        self.playing_track()
                             .map(|track| track.title.clone())
                             .unwrap_or_default()
                     },
@@ -201,6 +201,10 @@ impl State {
                 to("Songs", Screen::Songs(Filter::All)),
                 to("Genres", Screen::Groups(Group::Genres)),
                 row("Search", Target::Action(Action::Search)),
+                to(
+                    "NetEase Music",
+                    Screen::NetEase(crate::app::navigation::NetEasePage::Home),
+                ),
                 row("Import Music…", Target::Action(Action::ImportFolder)),
             ],
             Screen::Groups(Group::Playlists) => {

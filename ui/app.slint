@@ -188,6 +188,9 @@ export component AppWindow inherits Window {
     in-out property <bool> native-status-open;
     changed screen => { root.native-status-open = false; }
     in property <bool> playing;
+    in property <bool> netease-active;
+    in property <image> netease-qr;
+    in property <string> netease-message;
     in property <bool> has-track;
     in property <string> track-path;
     in property <string> track-title;
@@ -447,16 +450,16 @@ export component AppWindow inherits Window {
             MenuItem { title: I18n.tr("Practice Mode"); enabled: root.screen != 9 && !root.podcast-subscribe-open && !root.deepseek-settings-open && !root.shortcut-editor-open && !root.reference-open; activated => { root.practice-command("open", "", ""); } }
             MenuItem { title: I18n.tr("Now Playing"); activated => { root.command("now_playing"); } }
             MenuItem { title: I18n.tr("Lyrics for Track…"); activated => { root.command("manage_lyrics"); } }
-            MenuItem { title: I18n.tr("Translate Lyrics"); enabled: root.has-track; activated => { root.command("translate_lyrics"); } }
-            MenuItem { title: I18n.tr("Find Lyrics Online"); enabled: root.has-track; activated => { root.command("find_online_lyrics"); } }
-            MenuItem { title: I18n.tr("Regenerate Translation"); enabled: root.has-track; activated => { root.command("regenerate_translation"); } }
+            MenuItem { title: I18n.tr("Translate Lyrics"); enabled: root.has-track && !root.netease-active; activated => { root.command("translate_lyrics"); } }
+            MenuItem { title: I18n.tr("Find Lyrics Online"); enabled: root.has-track && !root.netease-active; activated => { root.command("find_online_lyrics"); } }
+            MenuItem { title: I18n.tr("Regenerate Translation"); enabled: root.has-track && !root.netease-active; activated => { root.command("regenerate_translation"); } }
             MenuItem { title: I18n.tr("Cancel Translation"); activated => { root.command("cancel_translation"); } }
             MenuItem { title: I18n.tr("Show / Hide Translation"); activated => { root.command("toggle_translation"); } }
-            MenuItem { title: I18n.tr("Remove Translation"); enabled: root.has-track; activated => { root.command("remove_translation"); } }
+            MenuItem { title: I18n.tr("Remove Translation"); enabled: root.has-track && !root.netease-active; activated => { root.command("remove_translation"); } }
             MenuItem { title: I18n.tr("Translation: English"); activated => { root.command("translation_target_en"); } }
             MenuItem { title: I18n.tr("Translation: 简体中文"); activated => { root.command("translation_target_zh"); } }
             MenuItem { title: I18n.tr("Translation: 日本語"); activated => { root.command("translation_target_ja"); } }
-            MenuItem { title: I18n.tr("Genius Preview…"); enabled: root.has-track && !root.practice-open && !root.playlist-editor-open && !root.deepseek-settings-open && !root.shortcut-editor-open && !root.reference-open; activated => { root.open-genius-preview(); } }
+            MenuItem { title: I18n.tr("Genius Preview…"); enabled: root.has-track && !root.netease-active && !root.practice-open && !root.playlist-editor-open && !root.deepseek-settings-open && !root.shortcut-editor-open && !root.reference-open; activated => { root.open-genius-preview(); } }
         }
         Menu {
             title: I18n.tr("View");
@@ -618,7 +621,7 @@ export component AppWindow inherits Window {
                 compact-title: root.previous-screen == 5 || root.previous-screen == 6 || root.previous-screen == 7 || root.previous-screen == 8; rows: root.previous-rows; selected: root.previous-selected; search: root.previous-screen == 3;
                 text-font-family: root.ui-font-family; keyboard-navigation: root.keyboard-navigation;
                 search-text <=> root.search-text; scroll-y <=> root.previous-library-scroll-y;
-                activated(index) => { root.item-clicked(index); if !root.practice-open && !root.playlist-editor-open && !root.podcast-subscribe-open { keyboard.focus(); } }
+                activated(index) => { root.item-clicked(index); if !root.practice-open && !root.playlist-editor-open && !root.podcast-subscribe-open && root.screen != 3 { keyboard.focus(); } }
                 edited(text) => { root.query-changed(text); }
             }
             if root.previous-screen == 4: Text { y: 100px * root.s; height: 250px * root.s; text: root.previous-screen-title + "\n\n" + I18n.tr("This app is not available yet.") + "\n" + I18n.tr("Press Shift + H to return Home."); font-size: 14px * root.s; color: #666; horizontal-alignment: center; vertical-alignment: center; }
@@ -717,9 +720,32 @@ export component AppWindow inherits Window {
                 compact-title: root.screen == 5 || root.screen == 6 || root.screen == 7 || root.screen == 8; rows: root.rows; selected: root.selected; search: root.screen == 3;
                 text-font-family: root.ui-font-family; keyboard-navigation: root.keyboard-navigation;
                 search-text <=> root.search-text; scroll-y <=> root.library-scroll-y;
-                activated(index) => { root.item-clicked(index); if !root.practice-open && !root.playlist-editor-open && !root.podcast-subscribe-open { keyboard.focus(); } }
+                activated(index) => { root.item-clicked(index); if !root.practice-open && !root.playlist-editor-open && !root.podcast-subscribe-open && root.screen != 3 { keyboard.focus(); } }
                 edited(text) => { root.query-changed(text); }
                 details(index) => { root.podcast-details(index); }
+            }
+            if root.screen == 11: Rectangle {
+                y: 64px * root.s; width: parent.width; height: 368px * root.s; background: white;
+                Text {
+                    y: 16px * root.s; height: 42px * root.s; width: parent.width;
+                    text: root.netease-message; wrap: word-wrap; horizontal-alignment: center; vertical-alignment: center;
+                    color: #252a30; font-size: 13px * root.s; font-weight: 600;
+                }
+                Image {
+                    width: 202px * root.s; height: self.width; x: (parent.width - self.width) / 2; y: 62px * root.s;
+                    source: root.netease-qr; image-fit: contain; image-rendering: pixelated;
+                }
+                Text {
+                    y: 268px * root.s; height: 32px * root.s; width: parent.width; horizontal-alignment: center;
+                    text: I18n.tr("Signed out when you quit"); color: #686c73; font-size: 11px * root.s;
+                }
+                Rectangle {
+                    x: 40px * root.s; y: 304px * root.s; width: 160px * root.s; height: 34px * root.s;
+                    border-radius: 6px * root.s; border-color: #597898; border-width: 1px * root.s;
+                    background: refresh-qr.pressed ? #246ba8 : @linear-gradient(180deg, #529be4, #1666bb);
+                    Text { text: I18n.tr("Refresh QR code"); color: white; font-size: 13px * root.s; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                    refresh-qr := TouchArea { clicked => { root.item-clicked(0); keyboard.focus(); } }
+                }
             }
             if root.screen == 4: Text { y: 100px * root.s; height: 250px * root.s; text: root.screen-title + "\n\n" + I18n.tr("This app is not available yet.") + "\n" + I18n.tr("Press Shift + H to return Home."); font-size: 14px * root.s; color: #666; horizontal-alignment: center; vertical-alignment: center; }
             if root.podcast-detail: Rectangle {
@@ -747,7 +773,7 @@ export component AppWindow inherits Window {
                 back => { root.command("back"); keyboard.focus(); }
             }
             now-playing := NowPlayingView {
-                practice-available: true; practice-enabled: root.practice-enabled; practice-markers: root.practice-markers;
+                practice-available: !root.netease-active; genius-available: !root.netease-active; practice-enabled: root.practice-enabled; practice-markers: root.practice-markers;
                 practice-pending: root.practice-pending; practice-countdown: root.practice-countdown;
                 practice-cancel-requested => { root.practice-command("cancel", "", ""); }
                 practice-requested => { root.practice-command("open", "", ""); }

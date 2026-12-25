@@ -28,6 +28,7 @@ pub enum Target {
     Screen(Screen),
     Play(usize),
     PlayVideo(usize),
+    NetEase(super::netease_state::Command),
     Podcast(crate::podcast::Action),
     Action(Action),
     Shortcut(Action),
@@ -56,6 +57,7 @@ pub enum Effect {
     TrackDetails,
     RefreshStatistics,
     Podcast(crate::podcast::Action),
+    NetEase(super::netease_state::Command),
     Audio(AudioCommand),
     Video(crate::video::engine::Command),
     ImportVideos,
@@ -97,6 +99,7 @@ pub struct State {
     pub artist_image_queue: crate::library::artist_images::QueueSnapshot,
     pub artist_image_error: Option<String>,
     pub statistics: super::statistics_state::StatisticsState,
+    pub netease: super::netease_state::NetEaseState,
     pub podcasts: super::podcast_state::PodcastState,
     pub language: Language,
     pub font: Font,
@@ -163,6 +166,7 @@ impl Default for State {
             artist_image_queue: Default::default(),
             artist_image_error: None,
             statistics: super::statistics_state::StatisticsState::default(),
+            netease: Default::default(),
             podcasts: super::podcast_state::PodcastState::default(),
             language: Language::English,
             font: Font::Classic,
@@ -390,7 +394,7 @@ impl State {
                     Target::Play(id) => Some(id),
                     _ => None,
                 }),
-            _ => self.current,
+            _ => self.current.filter(|id| self.tracks.get(*id).is_some()),
         }
     }
 
@@ -407,9 +411,7 @@ impl State {
                 .and_then(|id| self.videos.get(id))
                 .map_or(0.0, |v| v.duration);
         }
-        self.current
-            .and_then(|id| self.tracks.get(id))
-            .map_or(0.0, |t| t.duration)
+        self.playing_track().map_or(0.0, |t| t.duration)
     }
 
     pub fn seek(&mut self, seconds: f64) -> Effect {
@@ -485,13 +487,15 @@ impl State {
     }
 
     fn queued_track_available(&self, id: usize) -> bool {
-        self.tracks
-            .get(id)
-            .is_some_and(|track| self.track_available(track))
+        self.netease.song(id).is_some()
+            || self
+                .tracks
+                .get(id)
+                .is_some_and(|track| self.track_available(track))
     }
 
     pub fn gapless_successor(&self) -> Option<(usize, usize)> {
-        if self.current.is_none() || self.queue.current() != self.current {
+        if self.netease_active() || self.current.is_none() || self.queue.current() != self.current {
             return None;
         }
         self.queue
@@ -500,6 +504,9 @@ impl State {
 
     pub fn start(&mut self, id: usize) -> Vec<Effect> {
         self.remember_video_progress();
+        if self.netease.song(id).is_some() {
+            return self.start_netease(id);
+        }
         let Some(track) = self.tracks.get(id) else {
             return Vec::new();
         };
@@ -799,7 +806,7 @@ impl State {
                     || matches!(self.status, PlaybackStatus::Stopped | PlaybackStatus::Error)
                 {
                     let id = self.current.unwrap_or(0);
-                    if self.tracks.is_empty() {
+                    if self.tracks.is_empty() && !self.netease_active() {
                         self.notice = "Import a music folder to play music".to_owned();
                     } else {
                         if self.queue.current().is_none() {
@@ -1029,8 +1036,7 @@ impl State {
                 self.overlay_visible = !self.overlay_visible;
                 self.lyrics_visible = self.overlay_visible
                     && self
-                        .current
-                        .and_then(|id| self.tracks.get(id))
+                        .playing_track()
                         .is_some_and(|track| !track.lyrics.is_empty());
                 self.navigation.open(Screen::NowPlaying);
             }
@@ -1063,7 +1069,11 @@ impl State {
                 self.notice = "Choose a song first".into();
             }
             TrackList => {
-                if let Some(track) = self.current.and_then(|id| self.tracks.get(id)) {
+                if self.netease_active() {
+                    self.navigation
+                        .open(Screen::NetEase(super::navigation::NetEasePage::Queue));
+                    self.navigation.select(self.queue.position);
+                } else if let Some(track) = self.current.and_then(|id| self.tracks.get(id)) {
                     self.album_rating_path = Some(track.path.clone());
                     self.navigation.open(Screen::Songs(Filter::Album {
                         name: track.album.clone(),

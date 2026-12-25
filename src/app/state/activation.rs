@@ -109,6 +109,10 @@ impl State {
             Target::Translation(command) => vec![Effect::Translation(command)],
             Target::FindLyrics(id) => vec![Effect::FindLyrics { id }],
             Target::Shortcut(action) => vec![Effect::EditShortcut(action)],
+            Target::NetEase(crate::app::netease_state::Command::Play(index)) => {
+                self.play_netease(index)
+            }
+            Target::NetEase(command) => vec![Effect::NetEase(command)],
             Target::Podcast(command) => vec![Effect::Podcast(command)],
             Target::PlayVideo(id) => self.start_video(id),
             Target::Play(id) => {
@@ -136,6 +140,11 @@ impl State {
             Screen::NowPlaying if self.video_active => Screen::VideoPlaying,
             other => other,
         });
+        if self.navigation.current().screen
+            == Screen::NetEase(crate::app::navigation::NetEasePage::Search)
+        {
+            return vec![Effect::FocusSearch];
+        }
         let selected = match self.navigation.current().screen {
             Screen::Languages => Some(self.language.index()),
             Screen::Fonts => Some(self.font.index()),

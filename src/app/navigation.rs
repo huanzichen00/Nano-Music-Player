@@ -102,6 +102,17 @@ pub enum SettingsSection {
 
 #[cfg(not(any(target_os = "ios", feature = "mobile")))]
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NetEasePage {
+    Home,
+    Search,
+    Login,
+    Playlists,
+    Tracks { id: u64, name: String },
+    Queue,
+}
+
+#[cfg(not(any(target_os = "ios", feature = "mobile")))]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PodcastPage {
     Home,
     Feed(i64),
@@ -121,6 +132,8 @@ pub enum Screen {
         group: StatisticsGroup,
         page: StatisticsDetailPage,
     },
+    #[cfg(not(any(target_os = "ios", feature = "mobile")))]
+    NetEase(NetEasePage),
     #[cfg(not(any(target_os = "ios", feature = "mobile")))]
     Podcasts(PodcastPage),
     Home,
@@ -182,6 +195,15 @@ impl Screen {
             },
             Self::Home => "iPod",
             Self::Music => "Music",
+            #[cfg(not(any(target_os = "ios", feature = "mobile")))]
+            Self::NetEase(page) => match page {
+                NetEasePage::Home => "NetEase Music",
+                NetEasePage::Search => "Search NetEase",
+                NetEasePage::Login => "Scan to sign in",
+                NetEasePage::Playlists => "My playlists",
+                NetEasePage::Tracks { name, .. } => name,
+                NetEasePage::Queue => "Play Queue",
+            },
             #[cfg(not(any(target_os = "ios", feature = "mobile")))]
             Self::Podcasts(page) => match page {
                 PodcastPage::Home | PodcastPage::Feed(_) => "Podcasts",

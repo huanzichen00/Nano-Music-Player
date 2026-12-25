@@ -203,7 +203,7 @@ impl Controller {
                         PlaybackStatus::Playing | PlaybackStatus::Paused | PlaybackStatus::Loading
                     )
             })
-            .and_then(|id| self.state.tracks.get(id))
+            .and_then(|_| self.state.playing_track())
             .map(|track| crate::platform::macos_media::MediaSnapshot {
                 title: track.title.clone(),
                 artist: track.artist.clone(),
