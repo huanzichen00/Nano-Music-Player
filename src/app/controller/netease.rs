@@ -110,6 +110,7 @@ impl Controller {
         use Command::*;
         let nav = &mut self.state.navigation;
         match command {
+            Refill => return self.refill_fm(),
             Load(id) => return self.load_netease(id),
             Play(_) => unreachable!("selection is handled by the reducer"),
             Search => {
@@ -220,6 +221,19 @@ impl Controller {
         self.netease.file = None;
     }
 
+    fn refill_fm(&mut self) {
+        if self.state.netease.fm
+            && self.state.netease_active()
+            && self.state.netease.fm_pending.is_none()
+        {
+            match self.netease.send(Request::Fm) {
+                Ok(token) => self.state.netease.fm_pending = Some(token),
+                Err(error) => self.state.notice = error.into(),
+            }
+            self.rows_dirty = true;
+        }
+    }
+
     fn load_netease(&mut self, id: usize) {
         let Some(song) = self.state.netease.song(id) else {
             return;
@@ -252,7 +266,12 @@ impl Controller {
             handoff: self.handoff,
         });
         match self.netease.send(request) {
-            Ok(token) => self.netease.media = Some(token),
+            Ok(token) => {
+                self.netease.media = Some(token);
+                if self.state.queue.position + 3 >= self.state.queue.order.len() {
+                    self.refill_fm();
+                }
+            }
             Err(error) => self.media_error(error.into()),
         }
     }
@@ -336,6 +355,16 @@ impl Controller {
     fn netease_event(&mut self, ui: &AppWindow, token: u64, event: Event) {
         if self.netease.media == Some(token) {
             self.netease_media(event);
+            return;
+        }
+        if self.state.netease.fm_pending == Some(token) {
+            self.state.netease.fm_pending = None;
+            self.rows_dirty = true;
+            if let Event::Result(Reply::Songs { songs, .. }) = event {
+                self.state.extend_fm(songs);
+            } else if self.state.netease.fm && self.state.netease_active() {
+                self.state.notice = "NetEase request failed".into();
+            }
             return;
         }
         if let Some((pending, logout)) = self.netease.account

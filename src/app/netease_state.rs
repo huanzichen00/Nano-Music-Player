@@ -19,6 +19,7 @@ pub enum Command {
     Restore,
     SignIn,
     SignOut,
+    Refill,
     Open(Page),
     More,
     Play(usize),
@@ -54,6 +55,11 @@ impl Catalog {
         let query = || self.query.trim().to_owned();
         Some(match page {
             Page::Login => Request::Login,
+            Page::Liked => Request::Liked { offset },
+            Page::Daily => Request::Daily,
+            Page::Recommended => Request::Recommended,
+            Page::Fm => Request::Fm,
+            Page::Recent => Request::Recent,
             Page::Playlists => Request::Playlists { offset },
             Page::Tracks { id, .. } => Request::Tracks { id: *id, offset },
             Page::Search => Request::Search {
@@ -82,6 +88,8 @@ pub struct NetEaseState {
     pub account_busy: bool,
     pub restore_failed: bool,
     queue: Vec<Song>,
+    pub fm: bool,
+    pub fm_pending: Option<u64>,
     pub playing: Option<Track>,
     pub annotations: Option<crate::netease::Annotations>,
     preferred_lyrics: LyricMode,
@@ -160,6 +168,26 @@ impl State {
         }
     }
 
+    pub(crate) fn extend_fm(&mut self, songs: Vec<Song>) {
+        if !self.netease_active() || !self.netease.fm {
+            return;
+        }
+        for song in songs {
+            if self
+                .netease
+                .queue
+                .iter()
+                .rev()
+                .take(20)
+                .any(|s| s.id == song.id)
+            {
+                continue;
+            }
+            self.queue.append(FIRST + self.netease.queue.len());
+            self.netease.queue.push(song);
+        }
+    }
+
     pub(super) fn play_netease(&mut self, index: usize) -> Vec<Effect> {
         let id = if self.navigation.current().screen == Screen::NetEase(Page::Queue) {
             let Some(&id) = self.queue.order.get(index) else {
@@ -177,6 +205,8 @@ impl State {
             if index >= catalog.songs.len() {
                 return Vec::new();
             }
+            self.netease.fm = self.navigation.current().screen == Screen::NetEase(Page::Fm);
+            self.netease.fm_pending = None;
             self.netease.queue.clone_from(&catalog.songs);
             let id = FIRST + index;
             self.queue.set(
@@ -269,6 +299,15 @@ impl State {
                     rows.push(command("Sign out", Command::SignOut));
                 } else if let Some(user) = &self.netease.user {
                     rows.push(open("My playlists", user, Page::Playlists));
+                    for (title, page) in [
+                        ("Liked Songs", Page::Liked),
+                        ("Daily songs", Page::Daily),
+                        ("Daily playlists", Page::Recommended),
+                        ("Personal FM", Page::Fm),
+                        ("Recently Played", Page::Recent),
+                    ] {
+                        rows.push(open(title, "", page));
+                    }
                     rows.push(command("Sign out", Command::SignOut));
                 } else {
                     rows.push(command("Scan to sign in", Command::SignIn));
@@ -283,7 +322,7 @@ impl State {
                 return rows;
             }
             Page::Login => return vec![command("Refresh QR code", Command::SignIn)],
-            Page::Playlists => {
+            Page::Playlists | Page::Recommended => {
                 for p in &n.playlists {
                     rows.push(open(
                         &p.name,
@@ -356,9 +395,23 @@ impl State {
                         rows.push(song_row(index, song));
                     }
                 }
+                if self.netease.fm && self.netease_active() {
+                    rows.push(if self.netease.fm_pending.is_some() {
+                        row("Loading…", "", Target::None)
+                    } else {
+                        command("More FM songs", Command::Refill)
+                    });
+                }
                 return rows;
             }
-            Page::Search | Page::Tracks { .. } | Page::Album { .. } | Page::Top { .. } => {
+            Page::Liked
+            | Page::Daily
+            | Page::Fm
+            | Page::Recent
+            | Page::Search
+            | Page::Tracks { .. }
+            | Page::Album { .. }
+            | Page::Top { .. } => {
                 rows.extend(n.songs.iter().enumerate().map(|(i, s)| song_row(i, s)));
             }
         }

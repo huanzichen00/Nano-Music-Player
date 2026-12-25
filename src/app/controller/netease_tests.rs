@@ -454,7 +454,7 @@ fn qr_confirmation_playlists_and_signout() {
     for _ in 0..3 {
         c.borrow_mut().execute(&ui, Action::Back);
     }
-    ui.invoke_item_clicked(4);
+    click_row(&ui, "退出登录");
     let (token, req) = rx.try_recv().unwrap();
     assert!(matches!(req, Request::Logout));
     assert!(c.borrow().state.netease.user.is_some());
@@ -805,9 +805,112 @@ fn saved_login_retries_and_keeps_the_account_until_logout_succeeds() {
         }),
     );
     assert_eq!(ui.get_rows().row_data(3).unwrap().subtitle, "User");
-    ui.invoke_item_clicked(4);
+    click_row(&ui, "退出登录");
     let (token, req) = rx.try_recv().unwrap();
     assert!(matches!(req, Request::Logout));
     receive(&c, &ui, token, Event::Failed("Cannot remove saved login"));
     assert_eq!(c.borrow().state.netease.user.as_deref(), Some("User"));
+}
+
+fn click_row(ui: &AppWindow, label: &str) {
+    let i = ui
+        .get_rows()
+        .iter()
+        .position(|r| r.title == label)
+        .unwrap_or_else(|| panic!("missing {label}"));
+    ui.invoke_item_clicked(i as i32);
+}
+
+fn signed_in(c: &TestController, ui: &AppWindow) {
+    let mut c = c.borrow_mut();
+    c.state.netease.user = Some("示例用户".into());
+    c.rows_dirty = true;
+    c.sync(ui);
+}
+
+#[test]
+fn personal_lists_and_fm_keep_requests_bound_to_their_queue() {
+    let (_dir, ui, c, rx) = fixture();
+    signed_in(&c, &ui);
+    snapshot(&ui, "personal.png");
+    for (name, op) in [
+        ("我喜欢的音乐", "liked"),
+        ("每日推荐歌曲", "daily"),
+        ("最近播放", "recent"),
+        ("每日推荐歌单", "recommended"),
+    ] {
+        click_row(&ui, name);
+        let (token, req) = rx.try_recv().unwrap();
+        assert_eq!(serde_json::to_value(req).unwrap()["op"], op);
+        if op == "recommended" {
+            receive(
+                &c,
+                &ui,
+                token,
+                Event::Result(Reply::Playlists {
+                    lists: vec![Playlist {
+                        id: 555,
+                        name: "推荐清单".into(),
+                        count: 32,
+                    }],
+                    more: false,
+                }),
+            );
+            click_row(&ui, "推荐清单");
+            assert!(matches!(
+                rx.try_recv().unwrap().1,
+                Request::Tracks { id: 555, .. }
+            ));
+            c.borrow_mut().execute(&ui, Action::Back);
+        } else {
+            receive(&c, &ui, token, tracks());
+            assert_eq!(ui.get_rows().row_count(), 2);
+        }
+        c.borrow_mut().execute(&ui, Action::Back);
+    }
+    click_row(&ui, "私人 FM");
+    let (token, req) = rx.try_recv().unwrap();
+    assert!(matches!(req, Request::Fm));
+    receive(&c, &ui, token, tracks());
+    ui.invoke_item_clicked(0);
+    assert!(matches!(
+        rx.try_recv().unwrap().1,
+        Request::Play { id: 1, .. }
+    ));
+    let (token, req) = rx.try_recv().unwrap();
+    assert!(matches!(req, Request::Fm));
+    receive(
+        &c,
+        &ui,
+        token,
+        Event::Result(Reply::Songs {
+            songs: vec![song(2), song(3), song(4)],
+            more: false,
+            offset: None,
+        }),
+    );
+    assert_eq!(c.borrow().state.queue.order.len(), 4);
+    c.borrow_mut().state.queue.unshuffle();
+    assert_eq!(c.borrow().state.queue.order.len(), 4);
+    c.borrow_mut().refill_fm();
+    let (late, _) = rx.try_recv().unwrap();
+    for _ in 0..2 {
+        c.borrow_mut().execute(&ui, Action::Back);
+    }
+    click_row(&ui, "最近播放");
+    let (token, _) = rx.try_recv().unwrap();
+    receive(&c, &ui, token, tracks());
+    ui.invoke_item_clicked(1);
+    receive(
+        &c,
+        &ui,
+        late,
+        Event::Result(Reply::Songs {
+            songs: vec![song(9)],
+            more: false,
+            offset: None,
+        }),
+    );
+    assert_eq!(c.borrow().state.queue.order.len(), 2);
+    assert!(!c.borrow().state.netease.fm);
 }

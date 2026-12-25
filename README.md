@@ -47,6 +47,8 @@ On macOS, File, Playback, View and Help are native menus at the top of the scree
 
 Open **NetEase Music** on the first Home page or under **Music**. Select **Search songs**, enter a song or artist, and press Return or click the search row. For personal playlists, choose **Scan to sign in**, scan and confirm in the NetEase Cloud Music phone app, then open **My playlists**. On macOS, the helper saves sign-in credentials in Keychain and checks them when you first open NetEase Music. **Sign out** removes them. Without Keychain storage, login lasts for the current session. The player uses no Musicfox account files or settings.
 
+Sign in to browse **Liked Songs**, **Daily songs**, **Daily playlists** and your NetEase **Recently Played** history. Select a song in **Personal FM** to start a queue that fetches more songs as you approach the end. You can also request more from Play Queue.
+
 Choose **Search artists** or **Search albums** to explore the catalog. An artist page lists popular songs and albums with release dates and track counts. Open an album and select a track to start playback there. Going back restores the previous results and selection.
 
 Press **D** on a selected or playing track, or click **ⓘ** beside a song. Open the artist to browse albums and popular songs, or open the album for its track list. Songs with several credited artists offer a choice. Use **J / K** to select, **Enter** to open and **D** or **Esc** to close. Browsing keeps the current song playing.

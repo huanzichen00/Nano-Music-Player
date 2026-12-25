@@ -97,6 +97,13 @@ pub enum Request {
         id: u64,
         offset: usize,
     },
+    Liked {
+        offset: usize,
+    },
+    Daily,
+    Recommended,
+    Fm,
+    Recent,
     Restore,
     Logout,
     Login,

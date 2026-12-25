@@ -593,6 +593,10 @@ impl Controller {
                         match (&row.target, screen) {
                             (Target::PlayVideo(_), _) => 9,
                             (Target::NetEase(Cloud::Play(_)), _) => 12,
+                            (Target::NetEase(Cloud::Open(NetEasePage::Liked)), _) => 13,
+                            (Target::NetEase(Cloud::Open(NetEasePage::Daily)), _) => 14,
+                            (Target::NetEase(Cloud::Open(NetEasePage::Fm)), _) => 15,
+                            (Target::NetEase(Cloud::Open(NetEasePage::Recent)), _) => 16,
                             (Target::Screen(Screen::NetEase(NetEasePage::SearchArtists)), _)
                             | (Target::NetEase(Cloud::Open(NetEasePage::Artist { .. })), _) => 3,
                             (Target::Screen(Screen::NetEase(NetEasePage::SearchAlbums)), _)
@@ -600,7 +604,9 @@ impl Controller {
                             (Target::Screen(Screen::NetEase(NetEasePage::Queue)), _)
                             | (
                                 Target::NetEase(Cloud::Open(
-                                    NetEasePage::Playlists | NetEasePage::Tracks { .. },
+                                    NetEasePage::Playlists
+                                    | NetEasePage::Recommended
+                                    | NetEasePage::Tracks { .. },
                                 )),
                                 _,
                             ) => 2,
