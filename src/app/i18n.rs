@@ -51,6 +51,23 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ("No romaji available", "暂无罗马音", "ローマ字がありません"),
     ("Trans.", "译文", "訳文"),
     ("Romaji", "罗马音", "ローマ字"),
+    ("Search artists", "搜索艺人", "アーティストを検索"),
+    ("Search albums", "搜索专辑", "アルバムを検索"),
+    ("Enter an artist name", "输入艺人名", "アーティスト名を入力"),
+    ("Enter an album name", "输入专辑名", "アルバム名を入力"),
+    ("Popular songs", "热门歌曲", "人気曲"),
+    (
+        "No artists found",
+        "没有找到艺人",
+        "アーティストが見つかりません",
+    ),
+    (
+        "No albums found",
+        "没有找到专辑",
+        "アルバムが見つかりません",
+    ),
+    ("{0} tracks", "{0} 首", "{0} 曲"),
+    ("{0} albums", "{0} 张专辑", "アルバム {0} 枚"),
     ("Search NetEase", "搜索网易云", "NetEase 検索"),
     ("Search songs", "搜索歌曲", "曲を検索"),
     (

@@ -47,6 +47,8 @@ On macOS, File, Playback, View and Help are native menus at the top of the scree
 
 Open **Music → NetEase Music → Search songs**, enter a song or artist, and press Return or click the search row. For personal playlists, choose **Scan to sign in**, scan and confirm in the NetEase Cloud Music phone app, then open **My playlists**. The session ends when you sign out or quit. It uses no Musicfox account files or settings.
 
+Choose **Search artists** or **Search albums** to explore the catalog. An artist page lists popular songs and albums with release dates and track counts. Open an album and select a track to start playback there. Going back restores the previous results and selection.
+
 Selecting a song snapshots the loaded results as a queue and opens the existing Now Playing view. Track List shows that queue. Pause, skip, seek, shuffle and repeat work as usual. New searches leave the queue intact. For longer lists, use Load more before choosing a song.
 
 Lyrics open automatically. Press **Y** to hide or show them. By default, the line under the original shows a translation when available, otherwise romaji. Click **Trans.** (**T**) or **Romaji** (**R**) under the seek bar to switch. Select the active option again for originals only. **T** and **R** also work in Landscape Lyrics (**Q**). This choice lasts for the NetEase session and leaves local playback settings unchanged.

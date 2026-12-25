@@ -19,12 +19,39 @@ use std::{
 };
 use tempfile::NamedTempFile;
 
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+pub struct Credit {
+    pub id: u64,
+    pub name: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Artist {
+    pub id: u64,
+    pub name: String,
+    pub alias: String,
+    pub albums: usize,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Album {
+    pub id: u64,
+    pub name: String,
+    pub artist: String,
+    pub date: String,
+    pub count: usize,
+}
+
 #[derive(Clone, Debug, Deserialize)]
 pub struct Song {
     pub id: u64,
     pub title: String,
     pub artist: String,
     pub album: String,
+    #[serde(default)]
+    pub album_id: u64,
+    #[serde(default)]
+    pub credits: Vec<Credit>,
     pub art: String,
     pub ms: u64,
 }
@@ -43,6 +70,24 @@ pub enum Request {
     Search {
         query: String,
         offset: usize,
+    },
+    Artists {
+        query: String,
+        offset: usize,
+    },
+    Albums {
+        query: String,
+        offset: usize,
+    },
+    Discography {
+        id: u64,
+        offset: usize,
+    },
+    Album {
+        id: u64,
+    },
+    Top {
+        id: u64,
     },
     Playlists {
         offset: usize,
@@ -67,6 +112,16 @@ pub enum Request {
 #[derive(Debug, Deserialize)]
 #[serde(untagged)]
 pub enum Reply {
+    Artists {
+        artists: Vec<Artist>,
+        more: bool,
+        offset: usize,
+    },
+    Albums {
+        albums: Vec<Album>,
+        more: bool,
+        offset: usize,
+    },
     Songs {
         songs: Vec<Song>,
         more: bool,
@@ -490,6 +545,65 @@ mod tests {
             assert_eq!(lines.len(), original.timed.len());
             assert_eq!(lines.iter().filter(|line| !line.is_empty()).count(), count);
         }
+    }
+
+    #[test]
+    #[ignore = "requires the built helper and live metadata API"]
+    fn live_catalog_routes_return_linked_metadata() {
+        let path = std::env::current_exe().unwrap();
+        let mut api = Bridge::open(
+            path.parent()
+                .unwrap()
+                .parent()
+                .unwrap()
+                .join("nano-netease"),
+        )
+        .unwrap();
+        let query = "坂本龙一".to_owned();
+        let Reply::Artists { artists, .. } = api
+            .call(&Request::Artists {
+                query: query.clone(),
+                offset: 0,
+            })
+            .unwrap()
+        else {
+            panic!()
+        };
+        let id = artists.iter().find(|a| a.albums > 0).unwrap().id;
+        let Reply::Albums { albums, .. } = api.call(&Request::Albums { query, offset: 0 }).unwrap()
+        else {
+            panic!()
+        };
+        assert!(albums.iter().any(|a| a.count > 0 && !a.artist.is_empty()));
+        let Reply::Albums {
+            albums,
+            more,
+            offset,
+        } = api.call(&Request::Discography { id, offset: 0 }).unwrap()
+        else {
+            panic!()
+        };
+        let album = albums.iter().find(|a| a.count > 0).unwrap();
+        if more {
+            let Reply::Albums { albums: next, .. } =
+                api.call(&Request::Discography { id, offset }).unwrap()
+            else {
+                panic!()
+            };
+            assert!(offset > 0 && next[0].id != albums[0].id);
+        }
+        let Reply::Songs { songs, .. } = api.call(&Request::Album { id: album.id }).unwrap() else {
+            panic!()
+        };
+        assert!(
+            songs
+                .iter()
+                .any(|s| s.album_id == album.id && !s.credits.is_empty())
+        );
+        let Reply::Songs { songs, .. } = api.call(&Request::Top { id }).unwrap() else {
+            panic!()
+        };
+        assert!(songs.iter().any(|s| s.credits.iter().any(|a| a.id == id)));
     }
 
     #[test]

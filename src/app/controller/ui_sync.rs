@@ -348,7 +348,8 @@ impl Controller {
             Screen::NowPlaying => 2,
             Screen::Podcasts(crate::app::navigation::PodcastPage::Playing) => 10,
             Screen::VideoPlaying => 9,
-            Screen::Search | Screen::NetEase(NetEasePage::Search) => 3,
+            Screen::Search => 3,
+            _ if screen.is_netease_search() => 3,
             Screen::NetEase(NetEasePage::Login) => 11,
             Screen::Placeholder(_) => 4,
             Screen::Settings | Screen::SettingsSection(_) => 5,
@@ -359,7 +360,12 @@ impl Controller {
         });
         ui.set_screen_title(match screen {
             Screen::Artist(_)
-            | Screen::NetEase(NetEasePage::Tracks { .. })
+            | Screen::NetEase(
+                NetEasePage::Tracks { .. }
+                | NetEasePage::Album { .. }
+                | NetEasePage::Artist { .. }
+                | NetEasePage::Top { .. },
+            )
             | Screen::Songs(
                 Filter::Album { .. }
                 | Filter::Genre(_)
@@ -568,7 +574,19 @@ impl Controller {
                     icon: self.podcast_row_icon(&row.target).unwrap_or({
                         match (&row.target, screen) {
                             (Target::PlayVideo(_), _) => 9,
-                            (Target::Screen(Screen::NetEase(_)), Screen::Music) => 5,
+                            (Target::Screen(Screen::NetEase(NetEasePage::SearchArtists)), _)
+                            | (Target::NetEase(Cloud::Open(NetEasePage::Artist { .. })), _) => 3,
+                            (Target::Screen(Screen::NetEase(NetEasePage::SearchAlbums)), _)
+                            | (Target::NetEase(Cloud::Open(NetEasePage::Album { .. })), _) => 4,
+                            (Target::Screen(Screen::NetEase(NetEasePage::Queue)), _)
+                            | (
+                                Target::NetEase(Cloud::Open(
+                                    NetEasePage::Playlists | NetEasePage::Tracks { .. },
+                                )),
+                                _,
+                            ) => 2,
+                            (Target::Screen(Screen::NetEase(_)), _)
+                            | (Target::NetEase(Cloud::Open(NetEasePage::Top { .. })), _) => 5,
                             (Target::GeniusPreview, _) => 1,
                             (Target::Screen(Screen::NowPlaying), Screen::Music) => 8,
                             (Target::Screen(Screen::Groups(Group::Playlists)), Screen::Music) => 2,
@@ -596,7 +614,14 @@ impl Controller {
                     }),
                     title: if matches!(
                         row.target,
-                        Target::NetEase(Cloud::Play(_) | Cloud::Tracks(_))
+                        Target::NetEase(
+                            Cloud::Play(_)
+                                | Cloud::Open(
+                                    NetEasePage::Artist { .. }
+                                        | NetEasePage::Album { .. }
+                                        | NetEasePage::Tracks { .. }
+                                )
+                        )
                     ) || screen.is_statistics()
                         || *screen == Screen::LyricSongs
                         || (matches!(screen, Screen::LyricsSearch(_))
@@ -620,7 +645,7 @@ impl Controller {
                     },
                     subtitle: if matches!(
                         row.target,
-                        Target::NetEase(Cloud::Play(_) | Cloud::Tracks(_) | Cloud::Playlists)
+                        Target::NetEase(Cloud::Play(_) | Cloud::Open(_))
                     ) {
                         row.subtitle.into()
                     } else if matches!(row.target, Target::FindLyrics(_)) {
@@ -683,7 +708,7 @@ impl Controller {
                     chevron: matches!(
                         row.target,
                         Target::Screen(_)
-                            | Target::NetEase(Cloud::Tracks(_) | Cloud::Playlists | Cloud::SignIn)
+                            | Target::NetEase(Cloud::Open(_) | Cloud::SignIn)
                             | Target::RefreshStatistics
                             | Target::Shortcut(_)
                             | Target::GeniusPreview

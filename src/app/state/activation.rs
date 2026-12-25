@@ -140,9 +140,7 @@ impl State {
             Screen::NowPlaying if self.video_active => Screen::VideoPlaying,
             other => other,
         });
-        if self.navigation.current().screen
-            == Screen::NetEase(crate::app::navigation::NetEasePage::Search)
-        {
+        if self.navigation.current().screen.is_netease_search() {
             return vec![Effect::FocusSearch];
         }
         let selected = match self.navigation.current().screen {

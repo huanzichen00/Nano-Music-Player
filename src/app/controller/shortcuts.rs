@@ -268,8 +268,7 @@ impl Controller {
             Dispatch::Consumed => true,
             Dispatch::Action(Action::FinishSearchEditing)
                 if press.key == Key::Enter
-                    && self.state.navigation.current().screen
-                        == Screen::NetEase(crate::app::navigation::NetEasePage::Search) =>
+                    && self.state.navigation.current().screen.is_netease_search() =>
             {
                 self.netease_command(ui, crate::app::netease_state::Command::Search);
                 self.sync(ui);

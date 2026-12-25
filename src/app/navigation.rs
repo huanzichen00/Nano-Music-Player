@@ -105,6 +105,11 @@ pub enum SettingsSection {
 pub enum NetEasePage {
     Home,
     Search,
+    SearchArtists,
+    SearchAlbums,
+    Artist { id: u64, name: String },
+    Top { id: u64, name: String },
+    Album { id: u64, name: String },
     Login,
     Playlists,
     Tracks { id: u64, name: String },
@@ -198,7 +203,12 @@ impl Screen {
             #[cfg(not(any(target_os = "ios", feature = "mobile")))]
             Self::NetEase(page) => match page {
                 NetEasePage::Home => "NetEase Music",
-                NetEasePage::Search => "Search NetEase",
+                NetEasePage::Search => "Search songs",
+                NetEasePage::SearchArtists => "Search artists",
+                NetEasePage::SearchAlbums => "Search albums",
+                NetEasePage::Artist { name, .. }
+                | NetEasePage::Album { name, .. }
+                | NetEasePage::Top { name, .. } => name,
                 NetEasePage::Login => "Scan to sign in",
                 NetEasePage::Playlists => "My playlists",
                 NetEasePage::Tracks { name, .. } => name,
@@ -252,6 +262,16 @@ impl Screen {
     }
 
     #[cfg(not(any(target_os = "ios", feature = "mobile")))]
+    pub fn is_netease_search(&self) -> bool {
+        matches!(
+            self,
+            Self::NetEase(
+                NetEasePage::Search | NetEasePage::SearchArtists | NetEasePage::SearchAlbums
+            )
+        )
+    }
+
+    #[cfg(not(any(target_os = "ios", feature = "mobile")))]
     pub fn is_statistics(&self) -> bool {
         matches!(self, Self::Statistics(_) | Self::StatisticsDetail { .. })
     }
@@ -288,6 +308,9 @@ impl Screen {
 
 #[derive(Debug)]
 pub struct Entry {
+    // Each online list owns its pages, selection and in-flight request.
+    #[cfg(not(any(target_os = "ios", feature = "mobile")))]
+    pub(crate) catalog: Option<Box<crate::app::netease_state::Catalog>>,
     pub screen: Screen,
     pub selected: usize,
 }
@@ -301,6 +324,8 @@ impl Default for Navigation {
     fn default() -> Self {
         Self {
             stack: vec![Entry {
+                #[cfg(not(any(target_os = "ios", feature = "mobile")))]
+                catalog: None,
                 screen: Screen::Home,
                 selected: 0,
             }],
@@ -326,11 +351,30 @@ impl Navigation {
     pub fn open(&mut self, screen: Screen) {
         if self.current().screen != screen {
             self.stack.push(Entry {
+                #[cfg(not(any(target_os = "ios", feature = "mobile")))]
+                catalog: matches!(screen, Screen::NetEase(_)).then(Box::default),
                 screen,
                 selected: 0,
             });
         }
     }
+    #[cfg(not(any(target_os = "ios", feature = "mobile")))]
+    pub(crate) fn catalog_mut(&mut self) -> Option<&mut crate::app::netease_state::Catalog> {
+        self.stack.last_mut()?.catalog.as_deref_mut()
+    }
+
+    #[cfg(not(any(target_os = "ios", feature = "mobile")))]
+    pub(crate) fn catalog_response(
+        &mut self,
+        token: u64,
+    ) -> Option<&mut crate::app::netease_state::Catalog> {
+        self.stack
+            .iter_mut()
+            .rev()
+            .filter_map(|e| e.catalog.as_deref_mut())
+            .find(|c| c.pending == Some(token))
+    }
+
     pub fn rename_playlist(&mut self, id: i64, name: &str) {
         for entry in &mut self.stack {
             if let Screen::Songs(Filter::Playlist {

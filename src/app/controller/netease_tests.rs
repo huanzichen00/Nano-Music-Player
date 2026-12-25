@@ -80,6 +80,11 @@ fn song(id: u64) -> Song {
         title: format!("测试曲 {id}"),
         artist: "示例乐队".into(),
         album: "练习曲".into(),
+        album_id: 55,
+        credits: vec![crate::netease::Credit {
+            id: 66,
+            name: "示例乐队".into(),
+        }],
         ms: 250,
         art: String::new(),
     }
@@ -370,7 +375,7 @@ fn desktop_search_queue_and_late_media_respect_the_selected_song() {
 #[test]
 fn qr_confirmation_playlists_and_signout() {
     let (_dir, ui, c, rx) = fixture();
-    ui.invoke_item_clicked(1);
+    ui.invoke_item_clicked(3);
     let (token, req) = rx.try_recv().unwrap();
     assert!(matches!(req, Request::Login));
     let matrix = (0..57)
@@ -395,8 +400,8 @@ fn qr_confirmation_playlists_and_signout() {
         );
     }
     assert_eq!(ui.get_netease_qr().size().width, 0);
-    assert_eq!(ui.get_rows().row_data(1).unwrap().title, "我的歌单");
-    ui.invoke_item_clicked(1);
+    assert_eq!(ui.get_rows().row_data(3).unwrap().title, "我的歌单");
+    ui.invoke_item_clicked(3);
     let (token, req) = rx.try_recv().unwrap();
     assert!(matches!(req, Request::Playlists { offset: 0 }));
     receive(
@@ -430,10 +435,10 @@ fn qr_confirmation_playlists_and_signout() {
     for _ in 0..3 {
         c.borrow_mut().execute(&ui, Action::Back);
     }
-    ui.invoke_item_clicked(2);
+    ui.invoke_item_clicked(4);
     assert!(c.borrow().netease.service.is_none());
     assert!(c.borrow().state.current.is_none());
-    assert_eq!(ui.get_rows().row_data(1).unwrap().title, "扫码登录");
+    assert_eq!(ui.get_rows().row_data(3).unwrap().title, "扫码登录");
 }
 
 #[test]
@@ -465,4 +470,133 @@ fn native_cloud_queue_finishes_two_local_fixtures() {
     assert_eq!(c.borrow().state.status, PlaybackStatus::Stopped);
     assert_eq!(c.borrow().state.queue.position, 1);
     assert!(c.borrow().playback_session.is_none());
+}
+
+fn submit(ui: &AppWindow, query: &str) {
+    ui.set_search_text(query.into());
+    ui.invoke_query_changed(query.into());
+    press(ui, &slint::SharedString::from(slint::platform::Key::Return));
+}
+
+fn albums(id: u64, more: bool) -> Event {
+    Event::Result(Reply::Albums {
+        albums: vec![crate::netease::Album {
+            id,
+            name: format!("练习曲 {id}"),
+            artist: "示例乐队".into(),
+            date: "2025-10-01".into(),
+            count: 2,
+        }],
+        more,
+        offset: if more { 50 } else { 51 },
+    })
+}
+
+fn tracks() -> Event {
+    Event::Result(Reply::Songs {
+        songs: vec![song(1), song(2)],
+        more: false,
+        offset: None,
+    })
+}
+
+#[test]
+fn artist_discography_top_songs_paging_and_back_keep_their_own_results() {
+    let (_dir, ui, c, rx) = fixture();
+    ui.invoke_item_clicked(1);
+    assert!(ui.get_search_focused());
+    assert_eq!(ui.get_screen_title(), "搜索艺人");
+    submit(&ui, "示例");
+    let (token, req) = rx.try_recv().unwrap();
+    assert!(matches!(req,Request::Artists{query,offset:0} if query=="示例"));
+    receive(
+        &c,
+        &ui,
+        token,
+        Event::Result(Reply::Artists {
+            artists: vec![crate::netease::Artist {
+                id: 66,
+                name: "示例乐队".into(),
+                albums: 51,
+                alias: "Example".into(),
+            }],
+            more: false,
+            offset: 1,
+        }),
+    );
+    assert_eq!(
+        ui.get_rows().row_data(0).unwrap().subtitle,
+        "51 张专辑 · Example"
+    );
+    snapshot(&ui, "artists.png");
+    ui.invoke_item_clicked(0);
+    let (token, req) = rx.try_recv().unwrap();
+    assert!(matches!(req, Request::Discography { id: 66, offset: 0 }));
+    receive(&c, &ui, token, albums(55, true));
+    assert_eq!(ui.get_rows().row_data(0).unwrap().title, "热门歌曲");
+    ui.invoke_item_clicked(0);
+    let (token, req) = rx.try_recv().unwrap();
+    assert!(matches!(req, Request::Top { id: 66 }));
+    receive(&c, &ui, token, tracks());
+    c.borrow_mut().execute(&ui, Action::Back);
+    assert_eq!(ui.get_rows().row_data(2).unwrap().title, "加载更多");
+    ui.invoke_item_clicked(2);
+    let (token, req) = rx.try_recv().unwrap();
+    assert!(matches!(req, Request::Discography { id: 66, offset: 50 }));
+    receive(&c, &ui, token, Event::Failed("NetEase request failed"));
+    assert_eq!(ui.get_rows().row_data(2).unwrap().title, "重试");
+    ui.invoke_item_clicked(2);
+    let (token, req) = rx.try_recv().unwrap();
+    assert!(matches!(req, Request::Discography { id: 66, offset: 50 }));
+    receive(&c, &ui, token, albums(56, false));
+    snapshot(&ui, "discography.png");
+    ui.invoke_item_clicked(2);
+    let (token, req) = rx.try_recv().unwrap();
+    assert!(matches!(req, Request::Album { id: 56 }));
+    receive(&c, &ui, token, tracks());
+    assert_eq!(ui.get_screen_title(), "练习曲 56");
+    snapshot(&ui, "album.png");
+    ui.invoke_item_clicked(1);
+    assert!(matches!(
+        rx.try_recv().unwrap().1,
+        Request::Play { id: 2, .. }
+    ));
+    assert_eq!(c.borrow().state.queue.order.len(), 2);
+    c.borrow_mut().execute(&ui, Action::Back);
+    assert_eq!(ui.get_selected(), 1);
+    c.borrow_mut().execute(&ui, Action::Back);
+    assert_eq!(ui.get_selected(), 2);
+    assert_eq!(ui.get_rows().row_data(2).unwrap().title, "练习曲 56");
+    c.borrow_mut().execute(&ui, Action::Back);
+    assert_eq!(ui.get_search_text(), "示例");
+    assert_eq!(ui.get_rows().row_data(0).unwrap().title, "示例乐队");
+    assert!(rx.try_recv().is_err());
+}
+
+#[test]
+fn album_search_discards_old_queries_and_popped_track_lists() {
+    let (_dir, ui, c, rx) = fixture();
+    ui.invoke_item_clicked(2);
+    assert!(ui.get_search_focused());
+    submit(&ui, "first");
+    let (old, _) = rx.try_recv().unwrap();
+    ui.invoke_focus_search();
+    submit(&ui, "second");
+    let (new, req) = rx.try_recv().unwrap();
+    assert!(matches!(req,Request::Albums{query,offset:0} if query=="second"));
+    receive(&c, &ui, old, albums(10, false));
+    receive(&c, &ui, new, albums(55, false));
+    assert_eq!(ui.get_rows().row_count(), 1);
+    assert_eq!(ui.get_rows().row_data(0).unwrap().title, "练习曲 55");
+    snapshot(&ui, "albums.png");
+    ui.invoke_item_clicked(0);
+    let (gone, _) = rx.try_recv().unwrap();
+    c.borrow_mut().execute(&ui, Action::Back);
+    ui.invoke_item_clicked(0);
+    let (current, _) = rx.try_recv().unwrap();
+    receive(&c, &ui, gone, tracks());
+    assert_eq!(ui.get_rows().row_count(), 1);
+    receive(&c, &ui, current, tracks());
+    assert_eq!(ui.get_rows().row_count(), 2);
+    assert!(c.borrow().state.current.is_none());
 }

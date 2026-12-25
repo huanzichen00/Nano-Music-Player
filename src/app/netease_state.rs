@@ -7,7 +7,7 @@ use super::{
 use crate::{
     audio::PlaybackStatus,
     library::Track,
-    netease::{Playlist, Song},
+    netease::{Album, Artist, Playlist, Request, Song},
 };
 
 // Library IDs index a Vec<Track>, and usize::MAX belongs to podcasts.
@@ -18,8 +18,7 @@ pub enum Command {
     Search,
     SignIn,
     SignOut,
-    Playlists,
-    Tracks(usize),
+    Open(Page),
     More,
     Play(usize),
     Load(usize),
@@ -35,17 +34,50 @@ pub enum LyricMode {
     Romaji,
 }
 
+#[derive(Default, Debug)]
+pub(crate) struct Catalog {
+    pub query: String,
+    pub playlists: Vec<Playlist>,
+    pub artists: Vec<Artist>,
+    pub albums: Vec<Album>,
+    pub songs: Vec<Song>,
+    pub more: Option<usize>,
+    pub pending: Option<u64>,
+    pub error: Option<&'static str>,
+    pub message: &'static str,
+}
+
+impl Catalog {
+    pub fn request(&self, page: &Page) -> Option<Request> {
+        let offset = self.more.unwrap_or(0);
+        let query = || self.query.trim().to_owned();
+        Some(match page {
+            Page::Login => Request::Login,
+            Page::Playlists => Request::Playlists { offset },
+            Page::Tracks { id, .. } => Request::Tracks { id: *id, offset },
+            Page::Search => Request::Search {
+                query: query(),
+                offset,
+            },
+            Page::SearchArtists => Request::Artists {
+                query: query(),
+                offset,
+            },
+            Page::SearchAlbums => Request::Albums {
+                query: query(),
+                offset,
+            },
+            Page::Artist { id, .. } => Request::Discography { id: *id, offset },
+            Page::Top { id, .. } => Request::Top { id: *id },
+            Page::Album { id, .. } => Request::Album { id: *id },
+            Page::Home | Page::Queue => return None,
+        })
+    }
+}
+
 #[derive(Default)]
 pub struct NetEaseState {
     pub user: Option<String>,
-    pub query: String,
-    pub playlists: Vec<Playlist>,
-    pub songs: Vec<Song>,
-    pub lists_more: Option<usize>,
-    pub songs_more: Option<usize>,
-    pub busy: bool,
-    pub error: Option<&'static str>,
-    pub message: &'static str,
     queue: Vec<Song>,
     pub playing: Option<Track>,
     pub annotations: Option<crate::netease::Annotations>,
@@ -127,10 +159,13 @@ impl State {
             self.queue.position = index;
             id
         } else {
-            if index >= self.netease.songs.len() {
+            let Some(catalog) = self.navigation.current().catalog.as_ref() else {
+                return Vec::new();
+            };
+            if index >= catalog.songs.len() {
                 return Vec::new();
             }
-            self.netease.queue.clone_from(&self.netease.songs);
+            self.netease.queue.clone_from(&catalog.songs);
             let id = FIRST + index;
             self.queue.set(
                 (FIRST..FIRST + self.netease.queue.len()).collect(),
@@ -172,7 +207,9 @@ impl State {
     }
 
     pub(super) fn netease_rows(&self, page: &Page) -> Vec<Row> {
-        let n = &self.netease;
+        let Some(n) = self.navigation.current().catalog.as_deref() else {
+            return Vec::new();
+        };
         let row = |title: &str, subtitle: &str, target| Row {
             title: title.into(),
             subtitle: subtitle.into(),
@@ -180,83 +217,144 @@ impl State {
             target,
         };
         let command = |title: &str, op| row(title, "", Target::NetEase(op));
+        let open = |title: &str, subtitle: &str, page| {
+            row(title, subtitle, Target::NetEase(Command::Open(page)))
+        };
+        let count = |key: &str, value: usize| {
+            super::i18n::translate(self.language, key).replace("{0}", &value.to_string())
+        };
+        let joined = |parts: &[&str]| {
+            parts
+                .iter()
+                .copied()
+                .filter(|part| !part.is_empty())
+                .collect::<Vec<_>>()
+                .join(" · ")
+        };
+        let song_row = |i, s: &Song| {
+            let subtitle = if matches!(page, Page::Album { .. }) {
+                let secs = s.ms / 1000;
+                joined(&[&format!("{}:{:02}", secs / 60, secs % 60), &s.artist])
+            } else {
+                joined(&[&s.artist, &s.album])
+            };
+            row(&s.title, &subtitle, Target::NetEase(Command::Play(i)))
+        };
         let mut rows = Vec::new();
         match page {
             Page::Home => {
-                rows.push(row(
-                    "Search songs",
-                    "",
-                    Target::Screen(Screen::NetEase(Page::Search)),
-                ));
-                if let Some(user) = &n.user {
-                    rows.push(row(
-                        "My playlists",
-                        user,
-                        Target::NetEase(Command::Playlists),
-                    ));
+                for (label, page) in [
+                    ("Search songs", Page::Search),
+                    ("Search artists", Page::SearchArtists),
+                    ("Search albums", Page::SearchAlbums),
+                ] {
+                    rows.push(row(label, "", Target::Screen(Screen::NetEase(page))));
+                }
+                if let Some(user) = &self.netease.user {
+                    rows.push(open("My playlists", user, Page::Playlists));
                     rows.push(command("Sign out", Command::SignOut));
                 } else {
                     rows.push(command("Scan to sign in", Command::SignIn));
+                }
+                if self.netease_active() {
+                    rows.push(row(
+                        "Play Queue",
+                        "",
+                        Target::Screen(Screen::NetEase(Page::Queue)),
+                    ));
                 }
                 return rows;
             }
             Page::Login => return vec![command("Refresh QR code", Command::SignIn)],
             Page::Playlists => {
-                for (index, p) in n.playlists.iter().enumerate() {
-                    rows.push(row(
+                for p in &n.playlists {
+                    rows.push(open(
                         &p.name,
-                        &p.count.to_string(),
-                        Target::NetEase(Command::Tracks(index)),
+                        &count("{0} tracks", p.count as usize),
+                        Page::Tracks {
+                            id: p.id,
+                            name: p.name.clone(),
+                        },
                     ));
                 }
             }
-            Page::Search | Page::Tracks { .. } | Page::Queue => {
-                let song_row = |i, s: &Song| {
-                    row(
-                        &s.title,
-                        &format!("{} · {}", s.artist, s.album),
-                        Target::NetEase(Command::Play(i)),
-                    )
-                };
-                if *page == Page::Queue {
-                    for (index, id) in self.queue.order.iter().enumerate() {
-                        if let Some(song) = n.song(*id) {
-                            rows.push(song_row(index, song));
-                        }
-                    }
-                    return rows;
-                }
-                for (index, s) in n.songs.iter().enumerate() {
-                    rows.push(song_row(index, s));
+            Page::SearchArtists => {
+                for artist in &n.artists {
+                    let subtitle = joined(&[&count("{0} albums", artist.albums), &artist.alias]);
+                    rows.push(open(
+                        &artist.name,
+                        &subtitle,
+                        Page::Artist {
+                            id: artist.id,
+                            name: artist.name.clone(),
+                        },
+                    ));
                 }
             }
+            Page::SearchAlbums | Page::Artist { .. } => {
+                if let Page::Artist { id, name } = page {
+                    rows.push(open(
+                        "Popular songs",
+                        name,
+                        Page::Top {
+                            id: *id,
+                            name: name.clone(),
+                        },
+                    ));
+                }
+                for album in &n.albums {
+                    let artist = if matches!(page, Page::SearchAlbums) {
+                        album.artist.as_str()
+                    } else {
+                        ""
+                    };
+                    let subtitle =
+                        joined(&[&album.date, artist, &count("{0} tracks", album.count)]);
+                    rows.push(open(
+                        &album.name,
+                        &subtitle,
+                        Page::Album {
+                            id: album.id,
+                            name: album.name.clone(),
+                        },
+                    ));
+                }
+            }
+            Page::Queue => {
+                for (index, id) in self.queue.order.iter().enumerate() {
+                    if let Some(song) = self.netease.song(*id) {
+                        rows.push(song_row(index, song));
+                    }
+                }
+                return rows;
+            }
+            Page::Search | Page::Tracks { .. } | Page::Album { .. } | Page::Top { .. } => {
+                rows.extend(n.songs.iter().enumerate().map(|(i, s)| song_row(i, s)));
+            }
         }
-        let more = if *page == Page::Playlists {
-            n.lists_more
-        } else {
-            n.songs_more
-        };
-        if n.busy {
+        if n.pending.is_some() {
             rows.push(row("Loading…", "", Target::None));
         } else if let Some(error) = n.error {
             rows.push(row("Retry", error, Target::NetEase(Command::More)));
-        } else if more.is_some() {
+        } else if n.more.is_some() {
             rows.push(command("Load more", Command::More));
-        } else if rows.is_empty() {
-            if *page == Page::Search {
-                rows.push(command(
-                    if n.query.trim().is_empty() {
-                        "Enter a song or artist"
-                    } else if n.message.is_empty() {
-                        "Search NetEase"
-                    } else {
-                        n.message
-                    },
-                    Command::Search,
-                ));
+        } else if rows.is_empty() && self.navigation.current().screen.is_netease_search() {
+            let prompt = if n.query.trim().is_empty() {
+                match page {
+                    Page::SearchArtists => "Enter an artist name",
+                    Page::SearchAlbums => "Enter an album name",
+                    _ => "Enter a song or artist",
+                }
+            } else if n.message.is_empty() {
+                "Search NetEase"
             } else {
-                rows.push(row("No songs or playlists", "", Target::None));
-            }
+                n.message
+            };
+            rows.push(command(prompt, Command::Search));
+        } else if matches!(page, Page::Artist { .. }) && n.albums.is_empty() {
+            rows.push(row("No albums found", "", Target::None));
+        } else if rows.is_empty() {
+            rows.push(row("No songs or playlists", "", Target::None));
         }
         rows
     }

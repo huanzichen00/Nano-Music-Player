@@ -9,7 +9,6 @@ use std::time::{Duration, Instant};
 pub(super) struct NetEase {
     service: Option<Service>,
     serial: u64,
-    browse: Option<(u64, Page)>,
     check_at: Option<Instant>,
     media: Option<u64>,
     file: Option<tempfile::NamedTempFile>,
@@ -31,37 +30,37 @@ impl NetEase {
 
 impl Controller {
     pub(super) fn netease_edit(&mut self, query: String) {
-        self.netease.browse = None;
-        let n = &mut self.state.netease;
-        n.query = query;
-        n.songs.clear();
-        n.songs_more = None;
-        n.message = "";
-        n.error = None;
-        n.busy = false;
-        self.rows_dirty = true;
+        if let Some(list) = self.state.navigation.catalog_mut() {
+            *list = Default::default();
+            list.query = query;
+            self.rows_dirty = true;
+        }
     }
 
     pub(super) fn netease_command(&mut self, ui: &AppWindow, command: Command) {
         use Command::*;
-        let n = &mut self.state.netease;
         let nav = &mut self.state.navigation;
         match command {
             Load(id) => return self.load_netease(id),
             Play(_) => unreachable!("selection is handled by the reducer"),
             Search => {
-                n.songs.clear();
-                n.songs_more = None;
                 nav.select(0);
-                if n.query.trim().is_empty() {
+                let Some(list) = nav.catalog_mut() else {
+                    return;
+                };
+                if list.query.trim().is_empty() {
                     ui.invoke_focus_search();
                     return;
                 }
+                let query = std::mem::take(&mut list.query);
+                self.netease_edit(query);
                 ui.invoke_focus_screen();
             }
             SignIn => {
                 nav.open(Screen::NetEase(Page::Login));
-                n.message = "Getting QR code…";
+                if let Some(list) = nav.catalog_mut() {
+                    list.message = "Getting QR code…";
+                }
                 ui.set_netease_qr(Default::default());
                 self.netease.check_at = None;
             }
@@ -89,58 +88,33 @@ impl Controller {
                 self.rows_dirty = true;
                 return;
             }
-            Playlists => {
-                nav.open(Screen::NetEase(Page::Playlists));
-                n.playlists.clear();
-                n.lists_more = None;
-            }
-            Tracks(index) => {
-                let Some(list) = n.playlists.get(index) else {
+            Open(page) => {
+                if nav.current().screen == Screen::NetEase(page.clone()) {
                     return;
-                };
-                nav.open(Screen::NetEase(Page::Tracks {
-                    id: list.id,
-                    name: list.name.clone(),
-                }));
-                n.songs.clear();
-                n.songs_more = None;
-                n.message = "";
+                }
+                nav.open(Screen::NetEase(page));
+                ui.invoke_focus_screen();
             }
             More => {}
         }
-        let Screen::NetEase(page) = &nav.current().screen else {
-            return;
-        };
-        let request = match page {
-            Page::Login => Request::Login,
-            Page::Search => Request::Search {
-                query: n.query.trim().into(),
-                offset: n.songs_more.unwrap_or(0),
-            },
-            Page::Playlists => Request::Playlists {
-                offset: n.lists_more.unwrap_or(0),
-            },
-            Page::Tracks { id, .. } => Request::Tracks {
-                id: *id,
-                offset: n.songs_more.unwrap_or(0),
-            },
-            _ => return,
-        };
-        self.request_netease(request);
+        let entry = self.state.navigation.current();
+        if let Screen::NetEase(page) = &entry.screen
+            && let Some(request) = entry.catalog.as_ref().and_then(|c| c.request(page))
+        {
+            self.request_netease(request);
+        }
     }
 
     fn request_netease(&mut self, request: Request) {
-        let Screen::NetEase(page) = &self.state.navigation.current().screen else {
+        let Some(n) = self.state.navigation.catalog_mut() else {
             return;
         };
-        let n = &mut self.state.netease;
-        n.busy = true;
         n.error = None;
         self.rows_dirty = true;
         match self.netease.send(request) {
-            Ok(token) => self.netease.browse = Some((token, page.clone())),
+            Ok(token) => n.pending = Some(token),
             Err(error) => {
-                n.busy = false;
+                n.pending = None;
                 n.error = Some(error);
             }
         }
@@ -262,37 +236,33 @@ impl Controller {
             self.netease_media(event);
             return;
         }
-        let Some((expected, page)) = &self.netease.browse else {
-            return;
-        };
-        if token != *expected {
-            return;
-        }
-        let visible = self.state.navigation.current().screen == Screen::NetEase(page.clone());
-        self.netease.browse = None;
-        let n = &mut self.state.netease;
-        n.busy = false;
-        self.rows_dirty = true;
+        let nav = &mut self.state.navigation;
+        let visible = nav
+            .current()
+            .catalog
+            .as_ref()
+            .is_some_and(|c| c.pending == Some(token));
         // A confirmation already sent by the phone still changes the SDK session.
         if let Event::Result(Reply::Login {
             status: 803,
             user: Some(user),
         }) = event
         {
-            n.user = Some(user);
-            n.message = "";
+            self.state.netease.user = Some(user);
             if visible {
-                self.state.navigation.back();
-                self.state.navigation.select(1);
+                nav.back();
             }
+            self.rows_dirty = true;
             self.state.notice = "Signed in".into();
             return;
         }
-        if !visible {
+        let Some(n) = nav.catalog_response(token) else {
             return;
-        }
+        };
+        n.pending = None;
+        self.rows_dirty |= visible;
         match event {
-            Event::Result(Reply::Qr { qr }) => {
+            Event::Result(Reply::Qr { qr }) if visible => {
                 if let Some(image) = qr_image(qr) {
                     ui.set_netease_qr(image);
                     n.message = "Scan with NetEase Cloud Music";
@@ -304,20 +274,38 @@ impl Controller {
             Event::Result(Reply::Login {
                 status: status @ (801 | 802),
                 ..
-            }) => {
+            }) if visible => {
                 if status == 802 {
                     n.message = "Confirm on your phone";
                 }
                 self.netease.check_at = Some(Instant::now() + Duration::from_secs(2));
+            }
+            Event::Result(Reply::Artists {
+                artists,
+                more,
+                offset,
+            }) => {
+                n.artists.extend(artists);
+                n.more = (more && offset > n.more.unwrap_or(0)).then_some(offset);
+                n.message = "No artists found";
+            }
+            Event::Result(Reply::Albums {
+                albums,
+                more,
+                offset,
+            }) => {
+                n.albums.extend(albums);
+                n.more = (more && offset > n.more.unwrap_or(0)).then_some(offset);
+                n.message = "No albums found";
             }
             Event::Result(Reply::Songs {
                 songs,
                 more,
                 offset,
             }) => {
-                let count = songs.len();
                 n.songs.extend(songs);
-                n.songs_more = (more && count > 0).then_some(offset.unwrap_or(n.songs.len()));
+                let next = offset.unwrap_or(n.songs.len());
+                n.more = (more && next > n.more.unwrap_or(0)).then_some(next);
                 if n.songs.is_empty() {
                     n.message = "No matching songs"
                 }
@@ -325,10 +313,12 @@ impl Controller {
             Event::Result(Reply::Playlists { lists, more }) => {
                 let count = lists.len();
                 n.playlists.extend(lists);
-                n.lists_more = (more && count > 0).then_some(n.playlists.len());
+                n.more = (more && count > 0).then_some(n.playlists.len());
             }
             Event::Failed(error) => {
-                ui.set_netease_qr(Default::default());
+                if visible {
+                    ui.set_netease_qr(Default::default());
+                }
                 n.error = Some(error);
             }
             _ => n.error = Some("NetEase request failed"),
@@ -337,32 +327,23 @@ impl Controller {
 
     pub(super) fn sync_netease(&mut self, ui: &AppWindow, screen: &Screen, changed: bool) {
         if changed {
-            match screen {
-                Screen::NetEase(Page::Search) => {
-                    ui.set_search_text(self.state.netease.query.as_str().into())
+            if screen.is_netease_search() {
+                if let Some(n) = &self.state.navigation.current().catalog {
+                    ui.set_search_text(n.query.as_str().into());
                 }
-                Screen::Search => ui.set_search_text(self.state.query.as_str().into()),
-                Screen::NetEase(Page::Home) => {
-                    if self.state.notice != "Signed in" {
-                        self.state.notice.clear();
-                    }
-                    self.state.netease.error = None;
-                    self.state.netease.message = "";
-                    self.state.netease.songs.clear();
-                    self.state.netease.songs_more = None;
-                }
-                _ => {}
-            }
-            if matches!(screen, Screen::NetEase(Page::Playlists)) && !self.state.netease.busy {
-                self.state.netease.error = None;
+            } else if *screen == Screen::Search {
+                ui.set_search_text(self.state.query.as_str().into());
+            } else if *screen == Screen::NetEase(Page::Home) && self.state.notice != "Signed in" {
+                self.state.notice.clear();
             }
             if *screen != Screen::NetEase(Page::Login) {
                 self.netease.check_at = None;
                 ui.set_netease_qr(Default::default());
             }
         }
-        if *screen == Screen::NetEase(Page::Login) {
-            let n = &self.state.netease;
+        if *screen == Screen::NetEase(Page::Login)
+            && let Some(n) = &self.state.navigation.current().catalog
+        {
             ui.set_netease_message(self.text(n.error.unwrap_or(n.message)));
         }
         if ui.get_netease_active() != self.state.netease_lyrics_active() {
