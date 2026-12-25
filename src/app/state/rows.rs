@@ -531,7 +531,7 @@ impl State {
                 if self.home_page == 0 {
                     6
                 } else {
-                    3
+                    4
                 }
             }
             Screen::NowPlaying => 7,

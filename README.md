@@ -45,7 +45,7 @@ On macOS, File, Playback, View and Help are native menus at the top of the scree
 
 ## NetEase Music (desktop development build)
 
-Open **Music → NetEase Music → Search songs**, enter a song or artist, and press Return or click the search row. For personal playlists, choose **Scan to sign in**, scan and confirm in the NetEase Cloud Music phone app, then open **My playlists**. The session ends when you sign out or quit. It uses no Musicfox account files or settings.
+Open **NetEase Music** on the first Home page or under **Music**. Select **Search songs**, enter a song or artist, and press Return or click the search row. For personal playlists, choose **Scan to sign in**, scan and confirm in the NetEase Cloud Music phone app, then open **My playlists**. The session ends when you sign out or quit. It uses no Musicfox account files or settings.
 
 Choose **Search artists** or **Search albums** to explore the catalog. An artist page lists popular songs and albums with release dates and track counts. Open an album and select a track to start playback there. Going back restores the previous results and selection.
 

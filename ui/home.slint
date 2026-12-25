@@ -7,14 +7,14 @@ component HomeIconPage inherits Rectangle {
     in property <float> s;
     in property <int> selected;
     in property <int> page;
-    in property <bool> statistics-enabled: false;
+    in property <bool> desktop-entries: false;
     callback activated(int);
     background: transparent;
     in property <bool> active: true;
     for item[index] in (root.page == 0 ? [
         {label: "Music", icon: @image-url("../assets/generated/music.png"), tint: #ef990a, full: true},
         {label: "Videos", icon: @image-url("../assets/generated/videos.png"), tint: #187dd9, full: true},
-        {label: "Fitness", icon: @image-url("../assets/generated/fitness.png"), tint: #c52527, full: true},
+        {label: root.desktop-entries ? "NetEase Music" : "Fitness", icon: root.desktop-entries ? @image-url("../assets/icons/netease.svg") : @image-url("../assets/generated/fitness.png"), tint: #c52527, full: true},
         {label: "Podcasts", icon: @image-url("../assets/generated/podcasts.png"), tint: #9540c6, full: true},
         {label: "Photos", icon: @image-url("../assets/generated/photos.png"), tint: #1c9dcb, full: true},
         {label: "Radio", icon: @image-url("../assets/generated/radio.png"), tint: #596473, full: true},
@@ -29,7 +29,14 @@ component HomeIconPage inherits Rectangle {
         clicked => { if root.active { root.activated(index); } }
     }
 
-    if root.page == 1 && root.statistics-enabled: AppIcon {
+    if root.page == 1 && root.desktop-entries: AppIcon {
+        s: root.s; full-artwork: true;
+        x: 130px * root.s; y: 139px * root.s;
+        label: I18n.tr("Fitness"); icon: @image-url("../assets/generated/fitness.png");
+        selected: root.active && root.selected == 3;
+        clicked => { if root.active { root.activated(3); } }
+    }
+    if root.page == 1 && root.desktop-entries: AppIcon {
         s: root.s;
         x: 18px * root.s; y: 139px * root.s;
         label: I18n.tr("Statistics");
@@ -44,7 +51,7 @@ export component HomeView inherits Rectangle {
     in property <int> selected;
     in property <int> page;
     // The mobile shell also imports HomeView and retains its original entries.
-    in property <bool> statistics-enabled: false;
+    in property <bool> desktop-entries: false;
     in property <int> page-direction: 1;
     in property <bool> smooth-slides: true;
     in property <bool> navigation-enabled: true;
@@ -152,7 +159,7 @@ export component HomeView inherits Rectangle {
                 HomeIconPage {
                     x: 0px; y: 0px; width: parent.width; height: parent.height; s: root.s;
                     page: 0; selected: root.selected; active: root.navigation-enabled && root.page == 0;
-                    statistics-enabled: root.statistics-enabled;
+                    desktop-entries: root.desktop-entries;
                     activated(index) => { root.activated(index); }
                 }
             }
@@ -162,7 +169,7 @@ export component HomeView inherits Rectangle {
                 HomeIconPage {
                     x: 0px; y: 0px; width: parent.width; height: parent.height; s: root.s;
                     page: 1; selected: root.selected; active: root.navigation-enabled && root.page == 1;
-                    statistics-enabled: root.statistics-enabled;
+                    desktop-entries: root.desktop-entries;
                     activated(index) => { root.activated(index); }
                 }
             }

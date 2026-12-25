@@ -1066,7 +1066,11 @@ fn home_activation_keeps_both_pages_and_clamps_stale_selections() {
     for (page, selected, expected) in [
         (0, 0, Screen::Music),
         (0, 1, Screen::Videos),
-        (0, 2, Screen::Placeholder("Fitness".into())),
+        (
+            0,
+            2,
+            Screen::NetEase(nano_music_player::app::navigation::NetEasePage::Home),
+        ),
         (0, 3, Screen::Podcasts(PodcastPage::Home)),
         (0, 4, Screen::Placeholder("Photos".into())),
         (0, 5, Screen::Placeholder("Radio".into())),
@@ -1074,7 +1078,8 @@ fn home_activation_keeps_both_pages_and_clamps_stale_selections() {
         (1, 0, Screen::Placeholder("Clock".into())),
         (1, 1, Screen::Settings),
         (1, 2, Screen::Statistics(StatisticsPage::Home)),
-        (1, usize::MAX, Screen::Statistics(StatisticsPage::Home)),
+        (1, 3, Screen::Placeholder("Fitness".into())),
+        (1, usize::MAX, Screen::Placeholder("Fitness".into())),
     ] {
         let mut state = State {
             home_page: page,

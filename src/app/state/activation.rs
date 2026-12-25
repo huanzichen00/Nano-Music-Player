@@ -11,7 +11,7 @@ impl State {
                 let screen = match (self.home_page, selected) {
                     (0, 0) => Screen::Music,
                     (0, 1) => Screen::Videos,
-                    (0, 2) => Screen::Placeholder("Fitness".into()),
+                    (0, 2) => Screen::NetEase(crate::app::navigation::NetEasePage::Home),
                     (0, 3) => {
                         self.notice.clear();
                         Screen::Podcasts(PodcastPage::Home)
@@ -20,7 +20,8 @@ impl State {
                     (0, _) => Screen::Placeholder("Radio".into()),
                     (_, 0) => Screen::Placeholder("Clock".into()),
                     (_, 1) => Screen::Settings,
-                    _ => Screen::Statistics(StatisticsPage::Home),
+                    (_, 2) => Screen::Statistics(StatisticsPage::Home),
+                    _ => Screen::Placeholder("Fitness".into()),
                 };
                 self.navigation.open(screen);
                 Vec::new()

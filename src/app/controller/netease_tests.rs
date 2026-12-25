@@ -600,3 +600,17 @@ fn album_search_discards_old_queries_and_popped_track_lists() {
     assert_eq!(ui.get_rows().row_count(), 2);
     assert!(c.borrow().state.current.is_none());
 }
+
+#[test]
+fn home_shortcut_opens_netease_and_back_returns_to_the_same_icon() {
+    let (_dir, ui, c, rx) = fixture();
+    c.borrow_mut().execute(&ui, Action::Home);
+    snapshot(&ui, "launcher.png");
+    ui.invoke_item_clicked(2);
+    assert_eq!(ui.get_screen_title(), "网易云音乐");
+    assert_eq!(ui.get_rows().row_data(1).unwrap().title, "搜索艺人");
+    c.borrow_mut().execute(&ui, Action::Back);
+    assert_eq!(ui.get_screen(), 0);
+    assert_eq!(ui.get_selected(), 2);
+    assert!(rx.try_recv().is_err());
+}

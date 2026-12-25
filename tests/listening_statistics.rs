@@ -337,7 +337,7 @@ fn home_statistics_entry_and_copy_follow_existing_navigation_and_localization() 
     state.apply(Action::Right);
     state.apply(Action::Right);
     assert_eq!(state.home_page, 1);
-    assert_eq!(state.selection_count(), 3);
+    assert_eq!(state.selection_count(), 4);
     state.apply(Action::SelectNext);
     assert_eq!(state.navigation.selected(), 2);
     state.apply(Action::Activate);
