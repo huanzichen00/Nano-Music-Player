@@ -47,3 +47,22 @@ func TestAnonymousSession(t *testing.T) {
 		t.Fatal(r)
 	}
 }
+
+func TestLyricTracks(t *testing.T) {
+	full := []byte(`{"lrc":{"lyric":"source"},"tlyric":{"lyric":"translated"},"romalrc":{"lyric":"reading"},"ytlrc":{"lyric":"other"},"yromalrc":{"lyric":"other"}}`)
+	r := lyricReply(200, full)
+	if r["lyrics"] != "source" || r["translation"] != "translated" || r["romaji"] != "reading" {
+		t.Fatal(r)
+	}
+	r = lyricReply(200, []byte(`{"lrc":{"lyric":"source"},"tlyric":null,"romalrc":{"lyric":"  "},"ytlrc":{"lyric":"alt"},"yromalrc":{"lyric":"alt2"}}`))
+	if r["translation"] != "alt" || r["romaji"] != "alt2" {
+		t.Fatal(r)
+	}
+	r = lyricReply(200, []byte(`{"lrc":{"lyric":"source"}}`))
+	if r["translation"] != "" || r["romaji"] != "" {
+		t.Fatal(r)
+	}
+	if lyricReply(503, full) != nil || lyricReply(200, []byte(`{"tlyric":{"lyric":"orphan"}}`)) != nil {
+		t.Fatal("expected fallback")
+	}
+}

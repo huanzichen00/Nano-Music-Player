@@ -152,13 +152,39 @@ func (s *session) execute(r request) reply {
 			return playbackURL(r.ID, data)
 		}
 	case "lyrics":
-		code, data := (&service.LyricService{ID: id}).Lyric()
-		var result struct{ Lrc struct{ Lyric string } }
-		if decode(code, data, &result) {
-			return reply{"lyrics": result.Lrc.Lyric}
+		// Request all line-level tracks together. Keep the original endpoint
+		// available when the newer service cannot supply an original timeline.
+		if result := lyricReply((&service.LyricNewService{Id: id}).LyricNew()); result != nil {
+			return result
 		}
+		if result := lyricReply((&service.LyricService{ID: id}).Lyric()); result != nil {
+			return result
+		}
+		return reply{"lyrics": ""}
 	}
 	return failure("api")
+}
+
+func lyricReply(code float64, data []byte) reply {
+	type track struct{ Lyric string }
+	var result struct {
+		Lrc, Tlyric, Romalrc, Ytlrc, Yromalrc track
+	}
+	if !decode(code, data, &result) || strings.TrimSpace(result.Lrc.Lyric) == "" {
+		return nil
+	}
+	// Prefer the variants timed against lrc, not the word-level yrc timeline.
+	first := func(primary, fallback track) string {
+		if strings.TrimSpace(primary.Lyric) != "" {
+			return primary.Lyric
+		}
+		return fallback.Lyric
+	}
+	return reply{
+		"lyrics":      result.Lrc.Lyric,
+		"translation": first(result.Tlyric, result.Ytlrc),
+		"romaji":      first(result.Romalrc, result.Yromalrc),
+	}
 }
 
 func songsReply(songs []song, more bool) reply {
