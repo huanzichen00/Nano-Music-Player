@@ -7,8 +7,12 @@ case "${1:-}" in
   "") profile=release; cargo build --release ;;
   *) echo 'Usage: scripts/package-macos.sh [--debug]' >&2; exit 1 ;;
 esac
+scripts/build-netease.sh "$@"
 bundle="$project_dir/target/Nano Music Player.app"
-mkdir -p "$bundle/Contents/MacOS"
+mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources/licenses"
+cp "target/$profile/netease-licenses.txt" "$bundle/Contents/Resources/licenses/"
+cp "target/$profile/nano-netease" "$bundle/Contents/MacOS/nano-netease.next"
+mv "$bundle/Contents/MacOS/nano-netease.next" "$bundle/Contents/MacOS/nano-netease"
 cp "target/$profile/nano-music-player" "$bundle/Contents/MacOS/Nano Music Player.next"
 # Atomic replacement leaves an already-running copy mapped to its original executable.
 mv "$bundle/Contents/MacOS/Nano Music Player.next" "$bundle/Contents/MacOS/Nano Music Player"
@@ -27,4 +31,7 @@ cat > "$bundle/Contents/Info.plist" <<'PLIST'
 <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
 </dict></plist>
 PLIST
+codesign --force --sign - "$bundle/Contents/MacOS/nano-netease"
+codesign --force --sign - "$bundle"
+codesign --verify --deep --strict "$bundle"
 printf 'Built %s\n' "$bundle"

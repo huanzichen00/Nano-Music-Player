@@ -8,6 +8,8 @@ pub mod input;
 pub mod library;
 #[cfg(any(target_os = "ios", feature = "mobile"))]
 pub mod mobile;
+#[cfg(not(any(target_os = "ios", feature = "mobile")))]
+pub mod netease;
 pub mod platform;
 #[cfg(not(any(target_os = "ios", feature = "mobile")))]
 pub mod podcast;

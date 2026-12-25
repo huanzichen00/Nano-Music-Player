@@ -1,0 +1,439 @@
+//! One private, in-memory NetEase session per helper. Only this worker talks to
+//! the SDK. Media requests use an independent client without account cookies.
+use crate::library::lyrics::Lyrics;
+use reqwest::{Url, blocking::Client};
+use serde::{Deserialize, Serialize};
+use std::{
+    io::{self, BufRead, BufReader, Read, Write},
+    path::PathBuf,
+    process::{Child, ChildStdin, ChildStdout, Command, Stdio},
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+        mpsc::{self, Receiver, Sender},
+    },
+    thread,
+    time::Duration,
+};
+use tempfile::NamedTempFile;
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Song {
+    pub id: u64,
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub art: String,
+    pub ms: u64,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct Playlist {
+    pub id: u64,
+    pub name: String,
+    #[serde(rename = "trackCount")]
+    pub count: u64,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(tag = "op", rename_all = "lowercase")]
+pub enum Request {
+    Search {
+        query: String,
+        offset: usize,
+    },
+    Playlists {
+        offset: usize,
+    },
+    Tracks {
+        id: u64,
+        offset: usize,
+    },
+    Login,
+    Check,
+    #[serde(rename = "url")]
+    Play {
+        id: u64,
+        #[serde(skip)]
+        art: String,
+    },
+    Lyrics {
+        id: u64,
+    },
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+pub enum Reply {
+    Songs {
+        songs: Vec<Song>,
+        more: bool,
+        offset: Option<usize>,
+    },
+    Playlists {
+        lists: Vec<Playlist>,
+        more: bool,
+    },
+    Qr {
+        qr: Vec<Vec<bool>>,
+    },
+    Login {
+        status: u16,
+        user: Option<String>,
+    },
+    Lyrics {
+        lyrics: String,
+    },
+    Url {
+        url: String,
+    },
+    Error {
+        error: String,
+    },
+}
+
+#[derive(Debug)]
+pub enum Event {
+    Result(Reply),
+    Audio(NamedTempFile),
+    Artwork(Vec<u8>),
+    Lyrics(Lyrics),
+    Failed(&'static str),
+}
+
+const HELPER: &str = "NetEase helper unavailable";
+const API: &str = "NetEase request failed";
+const MEDIA: &str = "Cannot load NetEase audio";
+const UNAVAILABLE: &str = "Full playback unavailable for this account";
+const MAX_AUDIO: u64 = 64 * 1024 * 1024;
+const MAX_ART: u64 = 3 * 1024 * 1024;
+
+struct Bridge {
+    child: Child,
+    input: ChildStdin,
+    output: BufReader<ChildStdout>,
+}
+
+impl Drop for Bridge {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+impl Bridge {
+    fn open(path: PathBuf) -> io::Result<Self> {
+        let mut command = Command::new(path);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x08000000);
+        }
+        let mut child = command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()?;
+        Ok(Self {
+            input: child.stdin.take().unwrap(),
+            output: BufReader::new(child.stdout.take().unwrap()),
+            child,
+        })
+    }
+
+    fn call(&mut self, request: &Request) -> io::Result<Reply> {
+        serde_json::to_writer(&mut self.input, request)?;
+        self.input.write_all(b"\n")?;
+        self.input.flush()?;
+        let mut line = Vec::new();
+        self.output
+            .by_ref()
+            .take(8 * 1024 * 1024)
+            .read_until(b'\n', &mut line)?;
+        if line.last() != Some(&b'\n') {
+            return Err(io::ErrorKind::UnexpectedEof.into());
+        }
+        Ok(serde_json::from_slice(&line)?)
+    }
+}
+
+pub struct Service {
+    work: Sender<(u64, Request)>,
+    events: Receiver<(u64, Event)>,
+    media: Arc<AtomicU64>,
+}
+
+impl Drop for Service {
+    fn drop(&mut self) {
+        self.cancel_media();
+    }
+}
+
+impl Service {
+    pub fn start() -> Self {
+        let (work, requests) = mpsc::channel::<(u64, Request)>();
+        let (send, events) = mpsc::channel();
+        let media = Arc::new(AtomicU64::new(0));
+        let active = media.clone();
+        thread::spawn(move || {
+            let mut bridge = None;
+            while let Ok((token, request)) = requests.recv() {
+                if matches!(request, Request::Play { .. })
+                    && active.load(Ordering::Acquire) != token
+                {
+                    continue;
+                }
+                if bridge.is_none() {
+                    bridge = std::env::current_exe()
+                        .and_then(|path| {
+                            Bridge::open(path.with_file_name(format!(
+                                "nano-netease{}",
+                                std::env::consts::EXE_SUFFIX
+                            )))
+                        })
+                        .ok();
+                }
+                let Some(api) = bridge.as_mut() else {
+                    let _ = send.send((token, Event::Failed(HELPER)));
+                    continue;
+                };
+                let result = match api.call(&request) {
+                    Err(_) => {
+                        bridge = None;
+                        Event::Failed(HELPER)
+                    }
+                    Ok(Reply::Error { error }) => Event::Failed(match error.as_str() {
+                        "expired" => "QR code expired",
+                        "unavailable" => UNAVAILABLE,
+                        "login" => "Sign in again",
+                        _ => API,
+                    }),
+                    Ok(Reply::Url { url }) => {
+                        let Request::Play { id, art } = request else {
+                            continue;
+                        };
+                        if active.load(Ordering::Acquire) != token {
+                            continue;
+                        }
+                        let sender = send.clone();
+                        let current = active.clone();
+                        thread::spawn(move || {
+                            let live = || current.load(Ordering::Acquire) == token;
+                            let result = buffer_audio(&url, live)
+                                .map(Event::Audio)
+                                .unwrap_or(Event::Failed(MEDIA));
+                            if live() {
+                                let _ = sender.send((token, result));
+                            }
+                        });
+                        if !art.is_empty() {
+                            let sender = send.clone();
+                            let current = active.clone();
+                            thread::spawn(move || {
+                                if let Ok(data) = cover(&art)
+                                    && current.load(Ordering::Acquire) == token
+                                {
+                                    let _ = sender.send((token, Event::Artwork(data)));
+                                }
+                            });
+                        }
+                        if let Ok(Reply::Lyrics { lyrics }) = api.call(&Request::Lyrics { id })
+                            && !lyrics.trim().is_empty()
+                            && active.load(Ordering::Acquire) == token
+                        {
+                            let _ = send.send((token, Event::Lyrics(Lyrics::parse(&lyrics))));
+                        }
+                        continue;
+                    }
+                    Ok(reply) => Event::Result(reply),
+                };
+                if send.send((token, result)).is_err() {
+                    break;
+                }
+            }
+        });
+        Self {
+            work,
+            events,
+            media,
+        }
+    }
+
+    pub fn send(&self, token: u64, request: Request) -> Result<(), &'static str> {
+        if matches!(request, Request::Play { .. }) {
+            self.media.store(token, Ordering::Release);
+        }
+        self.work.send((token, request)).map_err(|_| HELPER)
+    }
+
+    pub fn poll(&self) -> Option<(u64, Event)> {
+        self.events.try_recv().ok()
+    }
+
+    pub fn cancel_media(&self) {
+        self.media.store(0, Ordering::Release);
+    }
+}
+
+fn cdn_url(raw: &str) -> Result<Url, ()> {
+    let mut url = Url::parse(raw).map_err(|_| ())?;
+    if !matches!(url.scheme(), "http" | "https")
+        || url.port().is_some()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || !url.host_str().is_some_and(|host| {
+            host.ends_with(".music.126.net") || host.ends_with(".music.163.com")
+        })
+    {
+        return Err(());
+    }
+    url.set_scheme("https").map_err(|_| ())?;
+    Ok(url)
+}
+
+fn fetch(url: Url, seconds: u64) -> Result<reqwest::blocking::Response, ()> {
+    let client = Client::builder()
+        .connect_timeout(Duration::from_secs(6))
+        .timeout(Duration::from_secs(seconds))
+        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() < 4
+                && attempt.url().scheme() == "https"
+                && cdn_url(attempt.url().as_str()).is_ok()
+            {
+                attempt.follow()
+            } else {
+                attempt.stop()
+            }
+        }))
+        .build()
+        .map_err(|_| ())?;
+    let response = client
+        .get(url)
+        .header("Referer", "https://music.163.com/")
+        .send()
+        .map_err(|_| ())?;
+    if response.status() != reqwest::StatusCode::OK {
+        return Err(());
+    }
+    Ok(response)
+}
+
+fn cover(raw: &str) -> Result<Vec<u8>, ()> {
+    let mut url = cdn_url(raw)?;
+    url.query_pairs_mut().append_pair("param", "600y600");
+    let mut data = Vec::new();
+    fetch(url, 10)?
+        .take(MAX_ART + 1)
+        .read_to_end(&mut data)
+        .map_err(|_| ())?;
+    if data.len() as u64 > MAX_ART {
+        return Err(());
+    }
+    let (w, h) = image::ImageReader::new(io::Cursor::new(&data))
+        .with_guessed_format()
+        .map_err(|_| ())?
+        .into_dimensions()
+        .map_err(|_| ())?;
+    if w > 2048 || h > 2048 {
+        return Err(());
+    }
+    Ok(data)
+}
+
+fn buffer_audio(raw: &str, live: impl Fn() -> bool) -> Result<NamedTempFile, ()> {
+    let response = fetch(cdn_url(raw)?, 50)?;
+    if response.content_length().is_some_and(|n| n > MAX_AUDIO) {
+        return Err(());
+    }
+    spool(response, MAX_AUDIO, live)
+}
+
+// The existing decoder requires a seekable file. A failed, cancelled, or
+// superseded request drops the file without adding anything to the library.
+fn spool(mut input: impl Read, limit: u64, live: impl Fn() -> bool) -> Result<NamedTempFile, ()> {
+    let mut file = NamedTempFile::new().map_err(|_| ())?;
+    let mut buf = [0; 32768];
+    let mut bytes = 0;
+    while live() {
+        let n = input.read(&mut buf).map_err(|_| ())?;
+        if n == 0 {
+            return (bytes > 0).then_some(file).ok_or(());
+        }
+        bytes += n as u64;
+        if bytes > limit {
+            return Err(());
+        }
+        file.write_all(&buf[..n]).map_err(|_| ())?;
+    }
+    Err(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cdn_is_https_only_and_host_bounded() {
+        assert_eq!(
+            cdn_url("http://p1.music.126.net/a").unwrap().scheme(),
+            "https"
+        );
+        for url in [
+            "file:///etc/passwd",
+            "http://localhost:8888/x",
+            "https://x.music.126.net.evil.com",
+            "https://a@b.music.126.net/",
+        ] {
+            assert!(cdn_url(url).is_err());
+        }
+    }
+
+    #[test]
+    fn temporary_buffer_is_seekable_bounded_and_removed() {
+        let fixture = include_bytes!("../tests/fixtures/quiet.wav");
+        let file = spool(fixture.as_slice(), fixture.len() as u64, || true).unwrap();
+        let path = file.path().to_owned();
+        let decoder = rodio::Decoder::try_from(std::fs::File::open(&path).unwrap()).unwrap();
+        assert!(decoder.count() > 0);
+        drop(file);
+        assert!(!path.exists());
+        assert!(spool(fixture.as_slice(), 5, || true).is_err());
+        assert!(spool(fixture.as_slice(), u64::MAX, || false).is_err());
+        assert!(spool(io::empty(), 5, || true).is_err());
+    }
+
+    #[test]
+    #[ignore = "requires the built helper and live metadata API"]
+    fn live_search_and_qr_without_signing_in() {
+        let path = std::env::current_exe()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .join("nano-netease");
+        let mut api = Bridge::open(path).unwrap();
+        let Reply::Songs { songs, .. } = api
+            .call(&Request::Search {
+                query: "钢琴".into(),
+                offset: 0,
+            })
+            .unwrap()
+        else {
+            panic!()
+        };
+        assert!(
+            songs
+                .iter()
+                .any(|s| s.ms > 0 && !s.artist.is_empty() && cdn_url(&s.art).is_ok())
+        );
+        let Reply::Qr { qr } = api.call(&Request::Login).unwrap() else {
+            panic!()
+        };
+        assert!(qr.len() > 20 && qr.iter().all(|row| row.len() == qr.len()));
+        assert!(matches!(
+            api.call(&Request::Check).unwrap(),
+            Reply::Login { status: 801, .. }
+        ));
+    }
+}
