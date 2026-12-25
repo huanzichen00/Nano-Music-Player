@@ -49,6 +49,8 @@ Open **NetEase Music** on the first Home page or under **Music**. Select **Searc
 
 Choose **Search artists** or **Search albums** to explore the catalog. An artist page lists popular songs and albums with release dates and track counts. Open an album and select a track to start playback there. Going back restores the previous results and selection.
 
+Press **D** on a selected or playing track, or click **ⓘ** beside a song. Open the artist to browse albums and popular songs, or open the album for its track list. Songs with several credited artists offer a choice. Use **J / K** to select, **Enter** to open and **D** or **Esc** to close. Browsing keeps the current song playing.
+
 Selecting a song snapshots the loaded results as a queue and opens the existing Now Playing view. Track List shows that queue. Pause, skip, seek, shuffle and repeat work as usual. New searches leave the queue intact. For longer lists, use Load more before choosing a song.
 
 Lyrics open automatically. Press **Y** to hide or show them. By default, the line under the original shows a translation when available, otherwise romaji. Click **Trans.** (**T**) or **Romaji** (**R**) under the seek bar to switch. Select the active option again for originals only. **T** and **R** also work in Landscape Lyrics (**Q**). This choice lasts for the NetEase session and leaves local playback settings unchanged.

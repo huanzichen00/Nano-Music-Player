@@ -330,6 +330,12 @@ export component AppWindow inherits Window {
     in property <string> details-title;
     in property <string> details-artist;
     in property <string> details-album;
+    in property <string> details-extra;
+    in property <bool> details-artist-link;
+    in property <bool> details-album-link;
+    in property <int> details-selection: -1;
+    callback netease-details(int);
+    callback details-link(int);
     in property <image> details-artwork;
     out property <length> details-title-offset: track-details.title-offset;
     out property <length> details-artist-offset: track-details.artist-offset;
@@ -449,6 +455,7 @@ export component AppWindow inherits Window {
             MenuItem { title: I18n.tr("Previous Track"); activated => { root.command("previous_track"); } }
             MenuItem { title: I18n.tr("Practice Mode"); enabled: root.screen != 9 && !root.podcast-subscribe-open && !root.deepseek-settings-open && !root.shortcut-editor-open && !root.reference-open; activated => { root.practice-command("open", "", ""); } }
             MenuItem { title: I18n.tr("Now Playing"); activated => { root.command("now_playing"); } }
+            MenuItem { title: I18n.tr("Track Details"); activated => { root.command("track_details"); } }
             MenuItem { title: I18n.tr("Lyrics for Track…"); activated => { root.command("manage_lyrics"); } }
             MenuItem { title: I18n.tr("Translate Lyrics"); enabled: root.has-track && !root.netease-active; activated => { root.command("translate_lyrics"); } }
             MenuItem { title: I18n.tr("Find Lyrics Online"); enabled: root.has-track && !root.netease-active; activated => { root.command("find_online_lyrics"); } }
@@ -724,7 +731,10 @@ export component AppWindow inherits Window {
                 search-text <=> root.search-text; scroll-y <=> root.library-scroll-y;
                 activated(index) => { root.item-clicked(index); if !root.practice-open && !root.playlist-editor-open && !root.podcast-subscribe-open && root.screen != 3 { keyboard.focus(); } }
                 edited(text) => { root.query-changed(text); }
-                details(index) => { root.podcast-details(index); }
+                details(index) => {
+                    if root.rows[index].icon == 12 { root.netease-details(index); }
+                    else { root.podcast-details(index); }
+                }
             }
             if root.screen == 11: Rectangle {
                 y: 64px * root.s; width: parent.width; height: 368px * root.s; background: white;
@@ -903,6 +913,10 @@ export component AppWindow inherits Window {
             height: root.screen == 9 ? video-device.display-height : display.height;
             s: root.s; title: root.details-title; artist: root.details-artist; album: root.details-album;
             artwork: root.details-artwork; text-font-family: root.ui-font-family;
+            extra: root.details-extra;
+            artist-link: root.details-artist-link; album-link: root.details-album-link;
+            selection: root.keyboard-navigation ? root.details-selection : -1;
+            open-link(index) => { root.details-link(index); }
             close => { root.details-close(); keyboard.focus(); }
         }
         if root.native-status-open: DesktopStatusPanel {

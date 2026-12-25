@@ -142,14 +142,16 @@ fn press(ui: &AppWindow, text: &str) {
 }
 
 fn click_annotation(ui: &AppWindow, x: f32) {
+    click_at(ui, x, 26.0 + 56.0 + 60.0 + 21.0);
+}
+
+fn click_at(ui: &AppWindow, x: f32, y: f32) {
     let size = ui.window().size().to_logical(ui.window().scale_factor());
     let scale = ui.get_display_scale();
     let top =
         size.height - ui.get_content_height() + (ui.get_content_height() - 432.0 * scale) / 2.0;
-    let position = slint::LogicalPosition::new(
-        size.width / 2.0 + (x - 120.0) * scale,
-        top + (26.0 + 56.0 + 60.0 + 21.0) * scale,
-    );
+    let position =
+        slint::LogicalPosition::new(size.width / 2.0 + (x - 120.0) * scale, top + y * scale);
     let button = slint::platform::PointerEventButton::Left;
     ui.window()
         .dispatch_event(WindowEvent::PointerPressed { position, button });
@@ -613,4 +615,141 @@ fn home_shortcut_opens_netease_and_back_returns_to_the_same_icon() {
     assert_eq!(ui.get_screen(), 0);
     assert_eq!(ui.get_selected(), 2);
     assert!(rx.try_recv().is_err());
+}
+
+#[test]
+fn details_open_without_playing_and_link_to_album_or_artist() {
+    let (_dir, ui, c, rx) = fixture();
+    search(&ui, &c, &rx);
+    snapshot(&ui, "song-results.png");
+    click_at(&ui, 224., 180.);
+    assert!(ui.get_track_details_open());
+    assert_eq!(ui.get_details_title(), "测试曲 2");
+    assert!(ui.get_details_extra().ends_with("ID 2"));
+    assert!(ui.get_details_artist_link() && ui.get_details_album_link());
+    snapshot(&ui, "details.png");
+    click_at(&ui, 170., 241.);
+    let (token, req) = rx.try_recv().unwrap();
+    assert!(matches!(req, Request::Discography { id: 66, offset: 0 }));
+    assert!(!ui.get_track_details_open());
+    receive(&c, &ui, token, albums(55, false));
+    c.borrow_mut().execute(&ui, Action::Back);
+    assert_eq!(ui.get_selected(), 1);
+    press(&ui, "d");
+    assert!(ui.get_track_details_open());
+    press(&ui, "j");
+    assert_eq!(ui.get_details_selection(), 1);
+    press(
+        &ui,
+        &slint::SharedString::from(slint::platform::Key::Return),
+    );
+    let (token, req) = rx.try_recv().unwrap();
+    assert!(matches!(req, Request::Album { id: 55 }));
+    receive(&c, &ui, token, tracks());
+    assert!(c.borrow().state.current.is_none());
+    press(&ui, "d");
+    assert_eq!(ui.get_details_title(), "测试曲 1");
+    press(&ui, "d");
+    assert!(!ui.get_track_details_open());
+    assert!(rx.try_recv().is_err());
+}
+
+#[test]
+fn details_follow_queue_order_and_can_browse_each_collaborator() {
+    let (_dir, ui, c, rx) = fixture();
+    ui.invoke_item_clicked(0);
+    submit(&ui, "曲");
+    let (token, _) = rx.try_recv().unwrap();
+    let mut duet = song(1);
+    duet.artist.push_str(" / 合作艺人");
+    duet.credits.push(crate::netease::Credit {
+        id: 77,
+        name: "合作艺人".into(),
+    });
+    duet.ms = 204000;
+    receive(
+        &c,
+        &ui,
+        token,
+        Event::Result(Reply::Songs {
+            songs: vec![duet, song(2)],
+            more: false,
+            offset: None,
+        }),
+    );
+    ui.invoke_item_clicked(0);
+    assert!(matches!(
+        rx.try_recv().unwrap().1,
+        Request::Play { id: 1, .. }
+    ));
+    let id = c.borrow().state.current;
+    press(&ui, "d");
+    assert_eq!(ui.get_details_extra(), "3:24  ·  ID 1");
+    snapshot(&ui, "duet-details.png");
+    ui.invoke_details_link(0);
+    assert_eq!(ui.get_rows().row_count(), 2);
+    assert_eq!(ui.get_rows().row_data(1).unwrap().title, "合作艺人");
+    ui.invoke_item_clicked(1);
+    let (token, req) = rx.try_recv().unwrap();
+    assert!(matches!(req, Request::Discography { id: 77, offset: 0 }));
+    receive(&c, &ui, token, albums(77, false));
+    assert_eq!(c.borrow().state.current, id);
+    c.borrow_mut().state.queue.order.reverse();
+    c.borrow_mut().state.queue.position = 1;
+    c.borrow_mut().execute(&ui, Action::TrackList);
+    c.borrow_mut().state.navigation.select(0);
+    press(&ui, "d");
+    assert_eq!(ui.get_details_title(), "测试曲 2");
+    press(
+        &ui,
+        &slint::SharedString::from(slint::platform::Key::Escape),
+    );
+    assert!(!ui.get_track_details_open());
+    assert_eq!(c.borrow().state.current, id);
+    assert!(rx.try_recv().is_err());
+}
+
+#[test]
+#[ignore = "requires the built helper and live artist and album metadata"]
+fn live_artist_to_album_ui_browses_without_playback() {
+    let (_dir, ui, c, _rx) = fixture();
+    c.borrow_mut().netease.service = None;
+    let wait_for_catalog = || {
+        let deadline = Instant::now() + Duration::from_secs(25);
+        loop {
+            {
+                let mut controller = c.borrow_mut();
+                controller.poll_netease(&ui);
+                let list = controller
+                    .state
+                    .navigation
+                    .current()
+                    .catalog
+                    .as_ref()
+                    .unwrap();
+                assert_eq!(list.error, None);
+                if list.pending.is_none() {
+                    controller.sync(&ui);
+                    break;
+                }
+            }
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(25));
+        }
+    };
+    ui.invoke_item_clicked(1);
+    submit(&ui, "坂本龙一");
+    wait_for_catalog();
+    assert!(ui.get_rows().row_data(0).unwrap().chevron);
+    snapshot(&ui, "live-artists.png");
+    ui.invoke_item_clicked(0);
+    wait_for_catalog();
+    assert_eq!(ui.get_rows().row_data(0).unwrap().title, "热门歌曲");
+    assert!(ui.get_rows().row_data(1).unwrap().chevron);
+    snapshot(&ui, "live-discography.png");
+    ui.invoke_item_clicked(1);
+    wait_for_catalog();
+    assert_eq!(ui.get_rows().row_data(0).unwrap().icon, 12);
+    snapshot(&ui, "live-album.png");
+    assert!(c.borrow().state.current.is_none());
 }

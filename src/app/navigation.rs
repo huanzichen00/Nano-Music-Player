@@ -107,6 +107,7 @@ pub enum NetEasePage {
     Search,
     SearchArtists,
     SearchAlbums,
+    Credits(Vec<crate::netease::Credit>),
     Artist { id: u64, name: String },
     Top { id: u64, name: String },
     Album { id: u64, name: String },
@@ -206,6 +207,7 @@ impl Screen {
                 NetEasePage::Search => "Search songs",
                 NetEasePage::SearchArtists => "Search artists",
                 NetEasePage::SearchAlbums => "Search albums",
+                NetEasePage::Credits(_) => "Artists",
                 NetEasePage::Artist { name, .. }
                 | NetEasePage::Album { name, .. }
                 | NetEasePage::Top { name, .. } => name,

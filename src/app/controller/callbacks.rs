@@ -318,6 +318,32 @@ pub fn connect(ui: &AppWindow, controller: &Rc<RefCell<Controller>>) {
     });
     let weak = ui.as_weak();
     let state = controller.clone();
+    ui.on_netease_details(move |index| {
+        if let Some(ui) = weak.upgrade() {
+            let mut controller = state.borrow_mut();
+            if index >= 0
+                && let Some(row) = ui.get_rows().row_data(index as usize)
+                && row.icon == 12
+                && matches!(
+                    controller.state.navigation.current().screen,
+                    Screen::NetEase(_)
+                )
+            {
+                ui.set_keyboard_navigation(false);
+                controller.state.navigation.select(index as usize);
+                controller.execute(&ui, Action::TrackDetails);
+            }
+        }
+    });
+    let weak = ui.as_weak();
+    let state = controller.clone();
+    ui.on_details_link(move |index| {
+        if let Some(ui) = weak.upgrade() {
+            state.borrow_mut().netease_details_link(&ui, index);
+        }
+    });
+    let weak = ui.as_weak();
+    let state = controller.clone();
     ui.on_details_close(move || {
         if let Some(ui) = weak.upgrade() {
             state.borrow_mut().close_track_details(&ui);

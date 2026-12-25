@@ -70,7 +70,7 @@ impl Catalog {
             Page::Artist { id, .. } => Request::Discography { id: *id, offset },
             Page::Top { id, .. } => Request::Top { id: *id },
             Page::Album { id, .. } => Request::Album { id: *id },
-            Page::Home | Page::Queue => return None,
+            Page::Home | Page::Queue | Page::Credits(_) => return None,
         })
     }
 }
@@ -146,6 +146,15 @@ impl State {
         } else {
             mode
         };
+    }
+
+    pub(crate) fn selected_netease_song(&self) -> Option<&Song> {
+        let entry = self.navigation.current();
+        if entry.screen == Screen::NetEase(Page::Queue) {
+            self.netease.song(*self.queue.order.get(entry.selected)?)
+        } else {
+            entry.catalog.as_ref()?.songs.get(entry.selected)
+        }
     }
 
     pub(super) fn play_netease(&mut self, index: usize) -> Vec<Effect> {
@@ -277,6 +286,19 @@ impl State {
                         },
                     ));
                 }
+            }
+            Page::Credits(credits) => {
+                for artist in credits {
+                    rows.push(open(
+                        &artist.name,
+                        "",
+                        Page::Artist {
+                            id: artist.id,
+                            name: artist.name.clone(),
+                        },
+                    ));
+                }
+                return rows;
             }
             Page::SearchArtists => {
                 for artist in &n.artists {

@@ -63,6 +63,11 @@ impl Controller {
 
     pub(super) fn close_track_details(&mut self, ui: &AppWindow) {
         self.details_track = None;
+        self.netease.details = None;
+        ui.set_details_extra("".into());
+        ui.set_details_artist_link(false);
+        ui.set_details_album_link(false);
+        ui.set_details_selection(-1);
         ui.set_track_details_open(false);
     }
 
@@ -98,6 +103,10 @@ impl Controller {
         let id = match &self.state.navigation.current().screen {
             Screen::Lyrics(id) | Screen::LyricsSearch(id) => Some(*id),
             Screen::NowPlaying => self.state.current,
+            Screen::NetEase(_) => self
+                .state
+                .current
+                .filter(|_| !self.state.video_active && self.state.podcasts.active.is_none()),
             _ => {
                 self.state
                     .rows()
@@ -119,16 +128,25 @@ impl Controller {
                     }))
             }
         };
-        let Some((id, track)) = id.and_then(|id| self.state.tracks.get(id).map(|t| (id, t))) else {
+        if let Some(song) = self
+            .state
+            .selected_netease_song()
+            .or_else(|| id.and_then(|id| self.state.netease.song(id)))
+        {
+            self.show_netease_details(ui, song.clone());
+        } else if let Some((id, track)) =
+            id.and_then(|id| self.state.tracks.get(id).map(|t| (id, t)))
+        {
+            self.details_track = Some((id, track.path.clone()));
+            ui.set_details_title(track.title.as_str().into());
+            ui.set_details_artist(track.artist.as_str().into());
+            ui.set_details_album(track.album.as_str().into());
+            ui.set_details_artwork(self.thumbnails.cached(id).unwrap_or_default());
+        } else {
             self.state.notice = "Choose a song first".into();
             self.sync(ui);
             return;
-        };
-        self.details_track = Some((id, track.path.clone()));
-        ui.set_details_title(track.title.as_str().into());
-        ui.set_details_artist(track.artist.as_str().into());
-        ui.set_details_album(track.album.as_str().into());
-        ui.set_details_artwork(self.thumbnails.cached(id).unwrap_or_default());
+        }
         ui.set_native_status_open(false);
         ui.set_track_details_open(true);
         ui.invoke_reset_details_scroll();
@@ -574,6 +592,7 @@ impl Controller {
                     icon: self.podcast_row_icon(&row.target).unwrap_or({
                         match (&row.target, screen) {
                             (Target::PlayVideo(_), _) => 9,
+                            (Target::NetEase(Cloud::Play(_)), _) => 12,
                             (Target::Screen(Screen::NetEase(NetEasePage::SearchArtists)), _)
                             | (Target::NetEase(Cloud::Open(NetEasePage::Artist { .. })), _) => 3,
                             (Target::Screen(Screen::NetEase(NetEasePage::SearchAlbums)), _)

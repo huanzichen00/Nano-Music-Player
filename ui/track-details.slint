@@ -56,6 +56,11 @@ export component TrackDetails inherits Rectangle {
     in property <string> title;
     in property <string> artist;
     in property <string> album;
+    in property <string> extra;
+    in property <bool> artist-link;
+    in property <bool> album-link;
+    in property <int> selection: -1;
+    callback open-link(int);
     in property <image> artwork;
     in property <string> text-font-family;
     in property <bool> enabled: true;
@@ -107,17 +112,40 @@ export component TrackDetails inherits Rectangle {
             x: 84px * root.s; y: 70px * root.s; width: max(0px, parent.width - 96px * root.s); height: 27px * root.s;
             s: root.s; text: root.title; text-font-family: root.text-font-family; emphasis: true; enabled: root.visible && root.enabled;
         }
+        if root.extra != "": SurfaceText {
+            x: 84px * root.s; y: 96px * root.s; width: parent.width - 96px * root.s; height: 15px * root.s;
+            text: root.extra; font-size: 10px * root.s; color: DesktopStyle.secondary; overflow: elide;
+        }
         DesktopCard { x: 8px * root.s; y: 120px * root.s; width: parent.width - 16px * root.s; height: 52px * root.s; s: root.s; border-radius: 9px * root.s; }
         SurfaceText { x: 16px * root.s; y: 126px * root.s; width: parent.width - 32px * root.s; height: 14px * root.s; text: I18n.tr("Artist"); font-size: 10px * root.s; color: DesktopStyle.secondary; }
         artist-line := DetailsMarquee {
-            x: 16px * root.s; y: 142px * root.s; width: max(0px, parent.width - 32px * root.s); height: 24px * root.s;
+            x: 16px * root.s; y: 142px * root.s; width: max(0px, parent.width - (root.artist-link ? 49px : 32px) * root.s); height: 24px * root.s;
             s: root.s; text: root.artist; text-font-family: root.text-font-family; enabled: root.visible && root.enabled;
         }
         DesktopCard { x: 8px * root.s; y: 178px * root.s; width: parent.width - 16px * root.s; height: 52px * root.s; s: root.s; border-radius: 9px * root.s; }
         SurfaceText { x: 16px * root.s; y: 184px * root.s; width: parent.width - 32px * root.s; height: 14px * root.s; text: I18n.tr("Album"); font-size: 10px * root.s; color: DesktopStyle.secondary; }
         album-line := DetailsMarquee {
-            x: 16px * root.s; y: 200px * root.s; width: max(0px, parent.width - 32px * root.s); height: 24px * root.s;
+            x: 16px * root.s; y: 200px * root.s; width: max(0px, parent.width - (root.album-link ? 49px : 32px) * root.s); height: 24px * root.s;
             s: root.s; text: root.album; text-font-family: root.text-font-family; enabled: root.visible && root.enabled;
+        }
+        for available[index] in [root.artist-link,root.album-link]: Rectangle {
+            visible: available;
+            x: 8px * root.s; y: (120px + 58px * index) * root.s;
+            width: parent.width - 16px * root.s; height: 52px * root.s;
+            border-radius: 9px * root.s;
+            border-width: root.selection == index ? 1px * root.s : 0px; border-color: #4788ca;
+            background: jump.pressed ? #2279c62a : jump.has-hover ? #2279c614 : transparent;
+            accessible-role: button;
+            accessible-label: index == 0 ? I18n.tr("Artist") + " " + root.artist : I18n.tr("Album") + " " + root.album;
+            accessible-action-default => { root.open-link(index); }
+            Image {
+                x: parent.width - 18px * root.s; y: 20px * root.s; width: 7px * root.s; height: 12px * root.s;
+                source: @image-url("../assets/icons/chevron-right.svg"); colorize: #4277ab;
+            }
+            jump := TouchArea {
+                mouse-cursor: pointer; enabled: root.enabled && available;
+                clicked => { root.open-link(index); }
+            }
         }
     }
 }

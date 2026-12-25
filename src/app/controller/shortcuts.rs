@@ -217,6 +217,26 @@ impl Controller {
                     self.execute(ui, action);
                     return true;
                 }
+                Dispatch::Action(action)
+                    if ui.get_track_details_open()
+                        && self.netease.details.is_some()
+                        && action.category() == Category::Navigation =>
+                {
+                    ui.set_keyboard_navigation(true);
+                    match action {
+                        Action::SelectPrevious if ui.get_details_artist_link() => {
+                            ui.set_details_selection(0)
+                        }
+                        Action::SelectNext if ui.get_details_album_link() => {
+                            ui.set_details_selection(1)
+                        }
+                        Action::Activate | Action::NavigateRight => {
+                            self.netease_details_link(ui, ui.get_details_selection())
+                        }
+                        _ => {}
+                    }
+                    return true;
+                }
                 Dispatch::Action(action) if action.category() == Category::Navigation => {
                     return true;
                 }

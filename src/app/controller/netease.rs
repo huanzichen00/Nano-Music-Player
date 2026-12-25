@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
     app::{navigation::NetEasePage as Page, netease_state::Command},
-    netease::{Event, Reply, Request, Service},
+    netease::{DetailCovers, Event, Reply, Request, Service, Song},
 };
 use std::time::{Duration, Instant};
 
@@ -9,6 +9,8 @@ use std::time::{Duration, Instant};
 pub(super) struct NetEase {
     service: Option<Service>,
     serial: u64,
+    pub(super) details: Option<Song>,
+    covers: Option<DetailCovers>,
     check_at: Option<Instant>,
     media: Option<u64>,
     file: Option<tempfile::NamedTempFile>,
@@ -29,6 +31,71 @@ impl NetEase {
 }
 
 impl Controller {
+    pub(super) fn show_netease_details(&mut self, ui: &AppWindow, song: Song) {
+        let current = self
+            .state
+            .current
+            .and_then(|id| self.state.netease.song(id));
+        let artwork = if current.is_some_and(|s| s.id == song.id) {
+            ui.get_artwork()
+        } else {
+            slint::Image::default()
+        };
+        if artwork.size().width == 0 && !song.art.is_empty() {
+            self.netease
+                .covers
+                .get_or_insert_with(DetailCovers::default)
+                .request(&song);
+        }
+        self.details_track = None;
+        ui.set_details_title(song.title.as_str().into());
+        ui.set_details_artist(song.artist.as_str().into());
+        ui.set_details_album(song.album.as_str().into());
+        ui.set_details_artwork(artwork);
+        let seconds = song.ms / 1000;
+        ui.set_details_extra(
+            format!("{}:{:02}  ·  ID {}", seconds / 60, seconds % 60, song.id).into(),
+        );
+        ui.set_details_artist_link(!song.credits.is_empty());
+        ui.set_details_album_link(song.album_id > 0 && !song.album.is_empty());
+        ui.set_details_selection(if ui.get_details_artist_link() {
+            0
+        } else if ui.get_details_album_link() {
+            1
+        } else {
+            -1
+        });
+        self.netease.details = Some(song);
+    }
+
+    pub(super) fn netease_details_link(&mut self, ui: &AppWindow, index: i32) {
+        let Some(song) = &self.netease.details else {
+            return;
+        };
+        if !ui.get_track_details_open() {
+            return;
+        }
+        let page = match index {
+            0 => match song.credits.as_slice() {
+                [] => return,
+                [a] => Page::Artist {
+                    id: a.id,
+                    name: a.name.clone(),
+                },
+                many => Page::Credits(many.to_vec()),
+            },
+            1 if song.album_id > 0 && !song.album.is_empty() => Page::Album {
+                id: song.album_id,
+                name: song.album.clone(),
+            },
+            _ => return,
+        };
+        self.close_track_details(ui);
+        self.netease_command(ui, Command::Open(page));
+        self.sync(ui);
+        ui.invoke_focus_screen();
+    }
+
     pub(super) fn netease_edit(&mut self, query: String) {
         if let Some(list) = self.state.navigation.catalog_mut() {
             *list = Default::default();
@@ -216,6 +283,16 @@ impl Controller {
     }
 
     pub(super) fn poll_netease(&mut self, ui: &AppWindow) {
+        if let Some(covers) = &self.netease.covers
+            && let Some(pixels) = covers.poll(self.netease.details.as_ref().map(|s| s.id))
+        {
+            let buffer = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::clone_from_slice(
+                pixels.as_raw(),
+                pixels.width(),
+                pixels.height(),
+            );
+            ui.set_details_artwork(slint::Image::from_rgba8(buffer));
+        }
         while let Some((token, event)) = self.netease.service.as_ref().and_then(Service::poll) {
             self.netease_event(ui, token, event);
         }

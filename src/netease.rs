@@ -1,13 +1,14 @@
 //! One private, in-memory NetEase session per helper. Only this worker talks to
 //! the SDK. Media requests use an independent client without account cookies.
+mod covers;
 mod lyrics;
 use crate::library::lyrics::Lyrics;
+pub(crate) use covers::DetailCovers;
 pub use lyrics::Annotations;
 use reqwest::{Url, blocking::Client};
 use serde::{Deserialize, Serialize};
 use std::{
     io::{self, BufRead, BufReader, Read, Write},
-    path::PathBuf,
     process::{Child, ChildStdin, ChildStdout, Command, Stdio},
     sync::{
         Arc,
@@ -186,7 +187,12 @@ impl Drop for Bridge {
 }
 
 impl Bridge {
-    fn open(path: PathBuf) -> io::Result<Self> {
+    fn open() -> io::Result<Self> {
+        let exe = std::env::current_exe()?;
+        // Cargo places unit test executables in the profile's deps/ directory.
+        #[cfg(test)]
+        let exe = exe.parent().ok_or(io::ErrorKind::NotFound)?;
+        let path = exe.with_file_name(format!("nano-netease{}", std::env::consts::EXE_SUFFIX));
         let mut command = Command::new(path);
         #[cfg(windows)]
         {
@@ -262,14 +268,7 @@ impl Service {
                     continue;
                 }
                 if bridge.is_none() {
-                    bridge = std::env::current_exe()
-                        .and_then(|path| {
-                            Bridge::open(path.with_file_name(format!(
-                                "nano-netease{}",
-                                std::env::consts::EXE_SUFFIX
-                            )))
-                        })
-                        .ok();
+                    bridge = Bridge::open().ok();
                 }
                 let Some(api) = bridge.as_mut() else {
                     let _ = send.send((token, Event::Failed(HELPER)));
@@ -512,14 +511,7 @@ mod tests {
     #[test]
     #[ignore = "requires the built helper and live text-only lyric API"]
     fn live_line_tracks_are_aligned() {
-        let path = std::env::current_exe()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .join("nano-netease");
-        let mut api = Bridge::open(path).unwrap();
+        let mut api = Bridge::open().unwrap();
         let Reply::Lyrics {
             lyrics,
             translation,
@@ -550,15 +542,7 @@ mod tests {
     #[test]
     #[ignore = "requires the built helper and live metadata API"]
     fn live_catalog_routes_return_linked_metadata() {
-        let path = std::env::current_exe().unwrap();
-        let mut api = Bridge::open(
-            path.parent()
-                .unwrap()
-                .parent()
-                .unwrap()
-                .join("nano-netease"),
-        )
-        .unwrap();
+        let mut api = Bridge::open().unwrap();
         let query = "坂本龙一".to_owned();
         let Reply::Artists { artists, .. } = api
             .call(&Request::Artists {
@@ -609,14 +593,7 @@ mod tests {
     #[test]
     #[ignore = "requires the built helper and live metadata API"]
     fn live_search_and_qr_without_signing_in() {
-        let path = std::env::current_exe()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .join("nano-netease");
-        let mut api = Bridge::open(path).unwrap();
+        let mut api = Bridge::open().unwrap();
         let Reply::Songs { songs, .. } = api
             .call(&Request::Search {
                 query: "钢琴".into(),

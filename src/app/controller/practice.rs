@@ -299,7 +299,7 @@ impl Controller {
         match command {
             "open" => {
                 self.prepare_portrait_dialog(ui);
-                ui.set_track_details_open(false);
+                self.close_track_details(ui);
                 ui.set_native_status_open(false);
                 ui.set_practice_open(true);
                 ui.invoke_focus_screen();
