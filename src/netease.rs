@@ -1,6 +1,8 @@
 //! One private, in-memory NetEase session per helper. Only this worker talks to
 //! the SDK. Media requests use an independent client without account cookies.
+mod lyrics;
 use crate::library::lyrics::Lyrics;
+pub use lyrics::Annotations;
 use reqwest::{Url, blocking::Client};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -83,6 +85,10 @@ pub enum Reply {
     },
     Lyrics {
         lyrics: String,
+        #[serde(default)]
+        translation: String,
+        #[serde(default)]
+        romaji: String,
     },
     Url {
         url: String,
@@ -97,7 +103,10 @@ pub enum Event {
     Result(Reply),
     Audio(NamedTempFile),
     Artwork(Vec<u8>),
-    Lyrics(Lyrics),
+    Lyrics {
+        original: Lyrics,
+        annotations: Annotations,
+    },
     Failed(&'static str),
 }
 
@@ -251,11 +260,17 @@ impl Service {
                                 }
                             });
                         }
-                        if let Ok(Reply::Lyrics { lyrics }) = api.call(&Request::Lyrics { id })
-                            && !lyrics.trim().is_empty()
-                            && active.load(Ordering::Acquire) == token
-                        {
-                            let _ = send.send((token, Event::Lyrics(Lyrics::parse(&lyrics))));
+                        let response = api.call(&Request::Lyrics { id });
+                        if active.load(Ordering::Acquire) == token {
+                            let event = match response {
+                                Ok(Reply::Lyrics {
+                                    lyrics,
+                                    translation,
+                                    romaji,
+                                }) => lyric_event(&lyrics, &translation, &romaji),
+                                _ => lyric_event("", "", ""),
+                            };
+                            let _ = send.send((token, event));
                         }
                         continue;
                     }
@@ -286,6 +301,15 @@ impl Service {
 
     pub fn cancel_media(&self) {
         self.media.store(0, Ordering::Release);
+    }
+}
+
+fn lyric_event(text: &str, translation: &str, romaji: &str) -> Event {
+    let original = lyrics::parse(text);
+    let annotations = Annotations::aligned(&original, translation, romaji);
+    Event::Lyrics {
+        original,
+        annotations,
     }
 }
 
@@ -414,6 +438,58 @@ mod tests {
         assert!(spool(fixture.as_slice(), 5, || true).is_err());
         assert!(spool(fixture.as_slice(), u64::MAX, || false).is_err());
         assert!(spool(io::empty(), 5, || true).is_err());
+    }
+
+    #[test]
+    fn original_only_replies_from_older_helpers_remain_readable() {
+        let Reply::Lyrics {
+            lyrics,
+            translation,
+            romaji,
+        } = serde_json::from_str(r#"{"lyrics":"[00:00]A"}"#).unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(lyrics, "[00:00]A");
+        assert!(translation.is_empty() && romaji.is_empty());
+    }
+
+    #[test]
+    #[ignore = "requires the built helper and live text-only lyric API"]
+    fn live_line_tracks_are_aligned() {
+        let path = std::env::current_exe()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .join("nano-netease");
+        let mut api = Bridge::open(path).unwrap();
+        let Reply::Lyrics {
+            lyrics,
+            translation,
+            romaji,
+        } = api.call(&Request::Lyrics { id: 632579 }).unwrap()
+        else {
+            panic!()
+        };
+        let Event::Lyrics {
+            original,
+            annotations,
+        } = lyric_event(&lyrics, &translation, &romaji)
+        else {
+            panic!()
+        };
+        let count = original
+            .timed
+            .iter()
+            .filter(|line| !line.text.trim().is_empty())
+            .count();
+        assert!(count > 0);
+        for lines in [&annotations.translation, &annotations.romaji] {
+            assert_eq!(lines.len(), original.timed.len());
+            assert_eq!(lines.iter().filter(|line| !line.is_empty()).count(), count);
+        }
     }
 
     #[test]

@@ -155,7 +155,10 @@ fn desktop_search_queue_and_late_media_respect_the_selected_song() {
         &c,
         &ui,
         active,
-        Event::Lyrics(Lyrics::parse("[00:00.00]同步歌词")),
+        Event::Lyrics {
+            original: Lyrics::parse("[00:00.00]同步歌词"),
+            annotations: Default::default(),
+        },
     );
     assert_eq!(ui.get_lyric_lines().row_data(0).unwrap(), "同步歌词");
     let mut art = std::io::Cursor::new(Vec::new());

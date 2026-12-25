@@ -38,6 +38,7 @@ pub struct NetEaseState {
     pub message: &'static str,
     queue: Vec<Song>,
     pub playing: Option<Track>,
+    pub annotations: Option<crate::netease::Annotations>,
 }
 
 impl NetEaseState {
@@ -102,6 +103,7 @@ impl State {
             artwork: Vec::new(),
             lyrics: Default::default(),
         });
+        self.netease.annotations = None;
         self.video_active = false;
         self.current = Some(id);
         self.position = 0.0;

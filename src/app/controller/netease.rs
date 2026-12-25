@@ -221,9 +221,13 @@ impl Controller {
                     self.media_marker = None;
                 }
             }
-            Event::Lyrics(lyrics) => {
+            Event::Lyrics {
+                original,
+                annotations,
+            } => {
                 if let Some(track) = &mut self.state.netease.playing {
-                    track.lyrics = lyrics;
+                    track.lyrics = original;
+                    self.state.netease.annotations = Some(annotations);
                     self.lyrics_dirty = true;
                 }
             }
