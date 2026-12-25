@@ -16,6 +16,7 @@ const FIRST: usize = 1 << (usize::BITS - 1);
 #[derive(Clone, Debug)]
 pub enum Command {
     Search,
+    Restore,
     SignIn,
     SignOut,
     Open(Page),
@@ -78,6 +79,8 @@ impl Catalog {
 #[derive(Default)]
 pub struct NetEaseState {
     pub user: Option<String>,
+    pub account_busy: bool,
+    pub restore_failed: bool,
     queue: Vec<Song>,
     pub playing: Option<Track>,
     pub annotations: Option<crate::netease::Annotations>,
@@ -259,7 +262,12 @@ impl State {
                 ] {
                     rows.push(row(label, "", Target::Screen(Screen::NetEase(page))));
                 }
-                if let Some(user) = &self.netease.user {
+                if self.netease.account_busy {
+                    rows.push(row("Loading…", "", Target::None));
+                } else if self.netease.restore_failed {
+                    rows.push(command("Retry sign-in", Command::Restore));
+                    rows.push(command("Sign out", Command::SignOut));
+                } else if let Some(user) = &self.netease.user {
                     rows.push(open("My playlists", user, Page::Playlists));
                     rows.push(command("Sign out", Command::SignOut));
                 } else {

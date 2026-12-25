@@ -42,6 +42,18 @@ fn fixture() -> (
         .position(|r| r.title == "网易云音乐")
         .unwrap();
     ui.invoke_item_clicked(index as i32);
+    let (token, req) = rx.try_recv().unwrap();
+    assert!(matches!(req, Request::Restore));
+    receive(
+        &c,
+        &ui,
+        token,
+        Event::Result(Reply::Login {
+            status: 0,
+            user: None,
+            remembered: false,
+        }),
+    );
     (dir, ui, c, rx)
 }
 
@@ -397,6 +409,7 @@ fn qr_confirmation_playlists_and_signout() {
             token,
             Event::Result(Reply::Login {
                 status,
+                remembered: true,
                 user: (status == 803).then(|| "test".into()),
             }),
         );
@@ -434,10 +447,27 @@ fn qr_confirmation_playlists_and_signout() {
     );
     assert_eq!(ui.get_screen_title(), "Home");
     ui.invoke_item_clicked(0);
+    assert!(matches!(
+        rx.try_recv().unwrap().1,
+        Request::Play { id: 1, .. }
+    ));
     for _ in 0..3 {
         c.borrow_mut().execute(&ui, Action::Back);
     }
     ui.invoke_item_clicked(4);
+    let (token, req) = rx.try_recv().unwrap();
+    assert!(matches!(req, Request::Logout));
+    assert!(c.borrow().state.netease.user.is_some());
+    receive(
+        &c,
+        &ui,
+        token,
+        Event::Result(Reply::Login {
+            status: 0,
+            user: None,
+            remembered: false,
+        }),
+    );
     assert!(c.borrow().netease.service.is_none());
     assert!(c.borrow().state.current.is_none());
     assert_eq!(ui.get_rows().row_data(3).unwrap().title, "扫码登录");
@@ -752,4 +782,32 @@ fn live_artist_to_album_ui_browses_without_playback() {
     assert_eq!(ui.get_rows().row_data(0).unwrap().icon, 12);
     snapshot(&ui, "live-album.png");
     assert!(c.borrow().state.current.is_none());
+}
+
+#[test]
+fn saved_login_retries_and_keeps_the_account_until_logout_succeeds() {
+    let (_dir, ui, c, rx) = fixture();
+    c.borrow_mut().netease_command(&ui, Command::Restore);
+    let (token, _) = rx.try_recv().unwrap();
+    receive(&c, &ui, token, Event::Failed("NetEase request failed"));
+    assert_eq!(ui.get_rows().row_data(3).unwrap().title, "重试恢复登录");
+    ui.invoke_item_clicked(3);
+    let (token, req) = rx.try_recv().unwrap();
+    assert!(matches!(req, Request::Restore));
+    receive(
+        &c,
+        &ui,
+        token,
+        Event::Result(Reply::Login {
+            status: 803,
+            user: Some("User".into()),
+            remembered: true,
+        }),
+    );
+    assert_eq!(ui.get_rows().row_data(3).unwrap().subtitle, "User");
+    ui.invoke_item_clicked(4);
+    let (token, req) = rx.try_recv().unwrap();
+    assert!(matches!(req, Request::Logout));
+    receive(&c, &ui, token, Event::Failed("Cannot remove saved login"));
+    assert_eq!(c.borrow().state.netease.user.as_deref(), Some("User"));
 }

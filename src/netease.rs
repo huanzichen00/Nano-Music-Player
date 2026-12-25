@@ -1,4 +1,4 @@
-//! One private, in-memory NetEase session per helper. Only this worker talks to
+//! One private NetEase session per helper. Only this worker talks to
 //! the SDK. Media requests use an independent client without account cookies.
 mod covers;
 mod lyrics;
@@ -97,6 +97,8 @@ pub enum Request {
         id: u64,
         offset: usize,
     },
+    Restore,
+    Logout,
     Login,
     Check,
     #[serde(rename = "url")]
@@ -137,6 +139,8 @@ pub enum Reply {
     },
     Login {
         status: u16,
+        #[serde(default)]
+        remembered: bool,
         user: Option<String>,
     },
     Lyrics {
@@ -283,6 +287,8 @@ impl Service {
                         "expired" => "QR code expired",
                         "unavailable" => UNAVAILABLE,
                         "login" => "Sign in again",
+                        "keychain" => "Cannot read saved login",
+                        "forget" => "Cannot remove saved login",
                         _ => API,
                     }),
                     Ok(Reply::Url { url }) => {

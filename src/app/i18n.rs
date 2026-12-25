@@ -82,9 +82,9 @@ const CATALOG: &[(&str, &str, &str)] = &[
         "NetEase アプリでスキャン",
     ),
     (
-        "Signed out when you quit",
-        "退出播放器后需重新登录",
-        "終了するとログアウトします",
+        "macOS saves login in Keychain",
+        "macOS 会将登录凭据存入钥匙串",
+        "macOS ではキーチェーンに保存",
     ),
     ("Getting QR code…", "正在获取二维码…", "QR コードを取得中…"),
     ("Refresh QR code", "刷新二维码", "QR コードを更新"),
@@ -102,6 +102,22 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ("Play Queue", "播放队列", "再生キュー"),
     ("Sign out", "退出登录", "ログアウト"),
     ("Signed out", "已退出登录", "ログアウトしました"),
+    (
+        "Signed in for this session",
+        "仅本次登录有效",
+        "今回のみログインしました",
+    ),
+    ("Retry sign-in", "重试恢复登录", "ログインを再試行"),
+    (
+        "Cannot read saved login",
+        "无法读取登录凭据",
+        "ログイン情報を読み込めません",
+    ),
+    (
+        "Cannot remove saved login",
+        "无法删除登录凭据，请重试",
+        "ログイン情報を削除できません",
+    ),
     ("Signed in", "登录成功", "ログインしました"),
     (
         "Sign in again",

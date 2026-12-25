@@ -9,6 +9,8 @@ use std::time::{Duration, Instant};
 pub(super) struct NetEase {
     service: Option<Service>,
     serial: u64,
+    checked: bool,
+    account: Option<(u64, bool)>,
     pub(super) details: Option<Song>,
     covers: Option<DetailCovers>,
     check_at: Option<Instant>,
@@ -131,27 +133,23 @@ impl Controller {
                 ui.set_netease_qr(Default::default());
                 self.netease.check_at = None;
             }
-            SignOut => {
-                if self.state.netease_active() {
-                    if !self.state.video_active && self.state.podcasts.active.is_none() {
-                        self.handoff += 1;
-                        self.pending_media = None;
-                        self.pending_seek = None;
-                        let _ = self.engine.send(AudioCommand::Stop {
-                            handoff: self.handoff,
-                        });
-                    }
-                    self.state.current = None;
-                    self.state.status = PlaybackStatus::Stopped;
-                    self.state.position = 0.0;
-                    self.state.queue = Default::default();
-                    self.state.lyrics_visible = false;
-                    self.media_marker = None;
+            SignOut | Restore => {
+                if self.state.netease.account_busy {
+                    return;
                 }
-                self.netease = Default::default();
-                self.state.netease = Default::default();
-                self.state.navigation.select(0);
-                self.state.notice = "Signed out".into();
+                let logout = matches!(command, SignOut);
+                self.netease.checked = true;
+                match self.netease.send(if logout {
+                    Request::Logout
+                } else {
+                    Request::Restore
+                }) {
+                    Ok(token) => {
+                        self.netease.account = Some((token, logout));
+                        self.state.netease.account_busy = true;
+                    }
+                    Err(error) => self.state.notice = error.into(),
+                }
                 self.rows_dirty = true;
                 return;
             }
@@ -170,6 +168,33 @@ impl Controller {
         {
             self.request_netease(request);
         }
+    }
+
+    fn signed_out(&mut self) {
+        if self.state.netease_active() {
+            if !self.state.video_active && self.state.podcasts.active.is_none() {
+                self.handoff += 1;
+                self.pending_media = None;
+                self.pending_seek = None;
+                let _ = self.engine.send(AudioCommand::Stop {
+                    handoff: self.handoff,
+                });
+            }
+            self.state.current = None;
+            self.state.status = PlaybackStatus::Stopped;
+            self.state.position = 0.0;
+            self.state.queue = Default::default();
+            self.state.lyrics_visible = false;
+            self.media_marker = None;
+        }
+        self.netease = NetEase {
+            checked: true,
+            ..Default::default()
+        };
+        self.state.netease = Default::default();
+        self.state.navigation.select(0);
+        self.state.notice = "Signed out".into();
+        self.rows_dirty = true;
     }
 
     fn request_netease(&mut self, request: Request) {
@@ -313,6 +338,33 @@ impl Controller {
             self.netease_media(event);
             return;
         }
+        if let Some((pending, logout)) = self.netease.account
+            && pending == token
+        {
+            self.netease.account = None;
+            self.state.netease.account_busy = false;
+            self.state.netease.restore_failed = false;
+            self.rows_dirty = true;
+            match event {
+                Event::Result(Reply::Login { status: 0, .. }) if logout => self.signed_out(),
+                Event::Result(Reply::Login { status: 0, .. }) => self.state.notice.clear(),
+                Event::Result(Reply::Login {
+                    status: 803,
+                    user: Some(name),
+                    ..
+                }) if !logout => {
+                    self.state.netease.user = Some(name);
+                    self.state.notice.clear();
+                }
+                Event::Failed(error) => {
+                    self.state.netease.restore_failed = !logout && error != "Sign in again"
+                        || logout && self.state.netease.user.is_none();
+                    self.state.notice = error.into();
+                }
+                _ => self.state.notice = "NetEase request failed".into(),
+            }
+            return;
+        }
         let nav = &mut self.state.navigation;
         let visible = nav
             .current()
@@ -323,6 +375,7 @@ impl Controller {
         if let Event::Result(Reply::Login {
             status: 803,
             user: Some(user),
+            remembered,
         }) = event
         {
             self.state.netease.user = Some(user);
@@ -330,7 +383,12 @@ impl Controller {
                 nav.back();
             }
             self.rows_dirty = true;
-            self.state.notice = "Signed in".into();
+            self.state.notice = if remembered {
+                "Signed in"
+            } else {
+                "Signed in for this session"
+            }
+            .into();
             return;
         }
         let Some(n) = nav.catalog_response(token) else {
@@ -410,8 +468,16 @@ impl Controller {
                 }
             } else if *screen == Screen::Search {
                 ui.set_search_text(self.state.query.as_str().into());
-            } else if *screen == Screen::NetEase(Page::Home) && self.state.notice != "Signed in" {
-                self.state.notice.clear();
+            } else if *screen == Screen::NetEase(Page::Home) {
+                if !matches!(
+                    self.state.notice.as_str(),
+                    "Signed in" | "Signed in for this session"
+                ) {
+                    self.state.notice.clear();
+                }
+                if !self.netease.checked {
+                    self.netease_command(ui, Command::Restore);
+                }
             }
             if *screen != Screen::NetEase(Page::Login) {
                 self.netease.check_at = None;
