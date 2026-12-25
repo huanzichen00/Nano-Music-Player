@@ -1,0 +1,102 @@
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/cookiejar"
+	"net/url"
+
+	"github.com/go-musicfox/netease-music/util"
+)
+
+// An absent entry is (nil, true). A denied Keychain read must not be
+// mistaken for an expired login and silently replaced.
+type credentialStore interface {
+	read() ([]byte, bool)
+	write([]byte) bool
+	remove() bool
+}
+
+var origin = &url.URL{Scheme: "https", Host: "music.163.com", Path: "/"}
+var savedNames = []string{"MUSIC_U", "__csrf", "sDeviceId", "NMTID", "MUSIC_R_T"}
+
+func (s *session) reset() {
+	s.uid, s.login = 0, nil
+	jar, _ := cookiejar.New(nil)
+	util.SetGlobalCookieJar(jar)
+	util.AddCookiesToJar(jar, map[string]string{"sDeviceId": util.GenerateSDeviceId()}, origin.String())
+}
+
+func (s *session) save() bool {
+	if s.store == nil {
+		return false
+	}
+	cookies := util.GetGlobalCookieJar().Cookies(origin)
+	values := map[string]string{}
+	for _, name := range savedNames {
+		if v := util.CookieValueByName(cookies, name, ""); v != "" {
+			values[name] = v
+		}
+	}
+	if values["MUSIC_U"] == "" {
+		return false
+	}
+	data, err := json.Marshal(values)
+	return err == nil && s.store.write(data)
+}
+
+func (s *session) restore(info func() (float64, []byte)) reply {
+	if s.store == nil {
+		return reply{"status": 0}
+	}
+	data, ok := s.store.read()
+	if !ok {
+		return failure("keychain")
+	}
+	if len(data) == 0 {
+		return reply{"status": 0}
+	}
+	var values map[string]string
+	if json.Unmarshal(data, &values) != nil || values["MUSIC_U"] == "" {
+		return failure("keychain")
+	}
+	s.reset()
+	var cookies []*http.Cookie
+	for _, name := range savedNames {
+		if v := values[name]; v != "" {
+			cookies = append(cookies, &http.Cookie{Name: name, Value: v, Domain: "music.163.com", Path: "/", Secure: true, HttpOnly: true})
+		}
+	}
+	util.GetGlobalCookieJar().SetCookies(origin, cookies)
+	return s.account(true, info)
+}
+
+func (s *session) account(restored bool, info func() (float64, []byte)) reply {
+	code, data := info()
+	var account struct {
+		Profile struct {
+			UserID   int64
+			Nickname string
+		}
+	}
+	if decode(code, data, &account) && account.Profile.UserID > 0 {
+		s.uid = account.Profile.UserID
+		return reply{"status": 803, "user": account.Profile.Nickname, "remembered": restored || s.save()}
+	}
+	s.reset()
+	if restored && (code == 301 || code == 200 && string(accountProfile(data)) == "null") {
+		if !s.store.remove() {
+			return failure("forget")
+		}
+		return failure("login")
+	}
+	return failure("api")
+}
+
+func accountProfile(data []byte) json.RawMessage {
+	var response struct{ Profile json.RawMessage }
+	if json.Unmarshal(data, &response) != nil {
+		return nil
+	}
+	return response.Profile
+}

@@ -1,5 +1,5 @@
 // nano-netease speaks one JSON request/response per line over private pipes.
-// The SDK's cookie jar and QR key live only in this process.
+// Neither SDK cookies nor QR keys are sent over the pipe.
 package main
 
 import (
@@ -26,6 +26,7 @@ type request struct {
 type session struct {
 	login *service.LoginQRService
 	uid   int64
+	store credentialStore
 }
 
 type playlist struct {
@@ -80,18 +81,16 @@ func (s *session) execute(r request) reply {
 			return reply{"status": int(code)}
 		case 803:
 			s.login = nil
-			code, data := (&service.UserAccountService{}).AccountInfo()
-			var account struct {
-				Profile struct {
-					UserID   int64
-					Nickname string
-				}
-			}
-			if decode(code, data, &account) && account.Profile.UserID > 0 {
-				s.uid = account.Profile.UserID
-				return reply{"status": 803, "user": account.Profile.Nickname}
-			}
+			return s.account(false, (&service.UserAccountService{}).AccountInfo)
 		}
+	case "restore":
+		return s.restore((&service.UserAccountService{}).AccountInfo)
+	case "logout":
+		if s.store != nil && !s.store.remove() {
+			return failure("forget")
+		}
+		s.reset()
+		return reply{"status": 0}
 	case "search", "artists", "albums", "discography", "album", "top":
 		return catalog(r)
 	case "playlists":
@@ -218,7 +217,7 @@ func main() {
 	util.HTTPClientTimeout = 12 * time.Second
 	util.UNMSwitch = false
 	in, out := json.NewDecoder(os.Stdin), json.NewEncoder(os.Stdout)
-	var s session
+	s := session{store: systemStore()}
 	for {
 		var r request
 		if in.Decode(&r) != nil || out.Encode(s.execute(r)) != nil {
