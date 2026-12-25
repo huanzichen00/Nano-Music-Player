@@ -21,7 +21,7 @@ var origin = &url.URL{Scheme: "https", Host: "music.163.com", Path: "/"}
 var savedNames = []string{"MUSIC_U", "__csrf", "sDeviceId", "NMTID", "MUSIC_R_T"}
 
 func (s *session) reset() {
-	s.uid, s.login = 0, nil
+	s.uid, s.login, s.editable = 0, nil, nil
 	jar, _ := cookiejar.New(nil)
 	util.SetGlobalCookieJar(jar)
 	util.AddCookiesToJar(jar, map[string]string{"sDeviceId": util.GenerateSDeviceId()}, origin.String())

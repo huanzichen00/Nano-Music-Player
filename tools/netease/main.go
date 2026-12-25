@@ -17,33 +17,42 @@ import (
 )
 
 type request struct {
-	Op     string
-	Query  string
-	ID     int64
-	Offset int
+	Op       string
+	Query    string
+	ID       int64
+	Offset   int
+	Enabled  *bool
+	Playlist int64
 }
 
 type session struct {
-	login *service.LoginQRService
-	uid   int64
-	store credentialStore
+	login    *service.LoginQRService
+	uid      int64
+	store    credentialStore
+	editable map[int64]bool
 }
 
 type playlist struct {
-	ID    int64  `json:"id"`
-	Name  string `json:"name"`
-	Count int    `json:"trackCount"`
+	ID       int64  `json:"id"`
+	Name     string `json:"name"`
+	Count    int    `json:"trackCount"`
+	Editable bool   `json:"editable"`
+}
+
+type songAlbum struct {
+	ID           int64
+	Name, PicURL string
 }
 
 type song struct {
-	ID       int64    `json:"id"`
-	Title    string   `json:"name"`
-	Duration int64    `json:"dt"`
-	Artists  []credit `json:"ar"`
-	Album    struct {
-		ID           int64
-		Name, PicURL string
-	} `json:"al"`
+	ID             int64     `json:"id"`
+	Title          string    `json:"name"`
+	Duration       int64     `json:"dt"`
+	Artists        []credit  `json:"ar"`
+	Album          songAlbum `json:"al"`
+	LegacyAlbum    songAlbum `json:"album"`
+	LegacyArtists  []credit  `json:"artists"`
+	LegacyDuration int64     `json:"duration"`
 }
 
 type reply map[string]any
@@ -56,7 +65,7 @@ func decode(code float64, body []byte, dest any) bool {
 
 func (s *session) execute(r request) reply {
 	id := strconv.FormatInt(r.ID, 10)
-	offset := strconv.Itoa(r.Offset)
+
 	switch r.Op {
 	case "login":
 		s.login = &service.LoginQRService{}
@@ -93,18 +102,8 @@ func (s *session) execute(r request) reply {
 		return reply{"status": 0}
 	case "search", "artists", "albums", "discography", "album", "top":
 		return catalog(r)
-	case "playlists":
-		if s.uid == 0 {
-			return failure("login")
-		}
-		code, data := (&service.UserPlaylistService{Uid: strconv.FormatInt(s.uid, 10), Limit: "100", Offset: offset}).UserPlaylist()
-		var result struct {
-			Playlist []playlist
-			More     bool
-		}
-		if decode(code, data, &result) {
-			return reply{"lists": append([]playlist{}, result.Playlist...), "more": result.More}
-		}
+	case "playlists", "daily", "recommended", "recent", "fm", "likes", "liked", "like", "edit", "similar":
+		return s.personal(r)
 	case "tracks":
 		code, data := (&service.PlaylistDetailService{Id: id}).PlaylistDetail()
 		var result struct {
@@ -182,6 +181,15 @@ func songsReply(songs []song, more bool) reply {
 	for _, t := range songs {
 		if t.ID <= 0 || t.Title == "" {
 			continue
+		}
+		if len(t.Artists) == 0 {
+			t.Artists = t.LegacyArtists
+		}
+		if t.Album.ID == 0 && t.LegacyAlbum.ID > 0 {
+			t.Album = t.LegacyAlbum
+		}
+		if t.Duration <= 0 {
+			t.Duration = t.LegacyDuration
 		}
 		var artists []string
 		for _, a := range t.Artists {
