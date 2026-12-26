@@ -49,6 +49,8 @@ Open **NetEase Music** on the first Home page or under **Music**. Select **Searc
 
 Sign in to browse **Liked Songs**, **Daily songs**, **Daily playlists** and your NetEase **Recently Played** history. Select a song in **Personal FM** to start a queue that fetches more songs as you approach the end. You can also request more from Play Queue.
 
+Use **Search playlists** for public playlists. **Discover music** opens charts, popular playlists by category, popular artists and new releases by region. These pages work without signing in. Open a result to browse it, then select a song to play.
+
 Choose **Search artists** or **Search albums** to explore the catalog. An artist page lists popular songs and albums with release dates and track counts. Open an album and select a track to start playback there. Going back restores the previous results and selection.
 
 Press **D** on a selected or playing track, or click **ⓘ** beside a song. Open the artist to browse albums and popular songs, or open the album for its track list. Songs with several credited artists offer a choice. Use **J / K** to select, **Enter** to open and **D** or **Esc** to close. Browsing keeps the current song playing.

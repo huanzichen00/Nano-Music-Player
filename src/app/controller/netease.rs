@@ -513,10 +513,16 @@ impl Controller {
                     n.message = "No matching songs"
                 }
             }
-            Event::Result(Reply::Playlists { lists, more }) => {
-                let count = lists.len();
+            Event::Result(Reply::Tags { tags }) => n.tags = tags,
+            Event::Result(Reply::Playlists {
+                lists,
+                more,
+                offset,
+            }) => {
                 n.playlists.extend(lists);
-                n.more = (more && count > 0).then_some(n.playlists.len());
+                let next = offset.unwrap_or(n.playlists.len());
+                n.more = (more && next > n.more.unwrap_or(0)).then_some(next);
+                n.message = "No playlists found";
             }
             Event::Failed(error) => {
                 if visible {

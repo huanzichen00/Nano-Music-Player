@@ -379,7 +379,8 @@ impl Controller {
         ui.set_screen_title(match screen {
             Screen::Artist(_)
             | Screen::NetEase(
-                NetEasePage::Actions { .. }
+                NetEasePage::Popular { tag: Some(_) }
+                | NetEasePage::Actions { .. }
                 | NetEasePage::Tracks { .. }
                 | NetEasePage::Album { .. }
                 | NetEasePage::Artist { .. }
@@ -618,6 +619,15 @@ impl Controller {
                                 ),
                                 _,
                             ) => 18,
+                            (Target::NetEase(Cloud::Open(NetEasePage::Discover)), _) => 21,
+                            (Target::NetEase(Cloud::Open(NetEasePage::Charts)), _) => 22,
+                            (Target::NetEase(Cloud::Open(NetEasePage::TopArtists)), _) => 3,
+                            (
+                                Target::NetEase(Cloud::Open(
+                                    NetEasePage::Regions | NetEasePage::Releases { .. },
+                                )),
+                                _,
+                            ) => 4,
                             (Target::NetEase(Cloud::Details), _) => 19,
                             (Target::NetEase(Cloud::CopyLink), _) => 20,
                             (Target::NetEase(Cloud::Open(NetEasePage::Daily)), _) => 14,
@@ -627,10 +637,17 @@ impl Controller {
                             | (Target::NetEase(Cloud::Open(NetEasePage::Artist { .. })), _) => 3,
                             (Target::Screen(Screen::NetEase(NetEasePage::SearchAlbums)), _)
                             | (Target::NetEase(Cloud::Open(NetEasePage::Album { .. })), _) => 4,
-                            (Target::Screen(Screen::NetEase(NetEasePage::Queue)), _)
+                            (
+                                Target::Screen(Screen::NetEase(
+                                    NetEasePage::Queue | NetEasePage::SearchPlaylists,
+                                )),
+                                _,
+                            )
                             | (
                                 Target::NetEase(Cloud::Open(
                                     NetEasePage::Playlists
+                                    | NetEasePage::Popular { .. }
+                                    | NetEasePage::Tags
                                     | NetEasePage::Recommended
                                     | NetEasePage::Tracks { .. },
                                 )),
@@ -669,7 +686,8 @@ impl Controller {
                             Cloud::Play(_)
                                 | Cloud::Edit { enabled: true, .. }
                                 | Cloud::Open(
-                                    NetEasePage::Artist { .. }
+                                    NetEasePage::Popular { tag: Some(_) }
+                                        | NetEasePage::Artist { .. }
                                         | NetEasePage::Album { .. }
                                         | NetEasePage::Tracks { .. }
                                 )

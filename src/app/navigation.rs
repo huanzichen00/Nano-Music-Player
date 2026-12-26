@@ -107,6 +107,19 @@ pub enum NetEasePage {
     Search,
     SearchArtists,
     SearchAlbums,
+    SearchPlaylists,
+    Discover,
+    Charts,
+    Tags,
+    Popular {
+        tag: Option<String>,
+    },
+    TopArtists,
+    Regions,
+    Releases {
+        area: &'static str,
+        label: &'static str,
+    },
     Credits(Vec<crate::netease::Credit>),
     Artist {
         id: u64,
@@ -240,6 +253,14 @@ impl Screen {
                 NetEasePage::Search => "Search songs",
                 NetEasePage::SearchArtists => "Search artists",
                 NetEasePage::SearchAlbums => "Search albums",
+                NetEasePage::SearchPlaylists => "Search playlists",
+                NetEasePage::Discover => "Discover music",
+                NetEasePage::Charts => "Charts",
+                NetEasePage::Tags => "Popular playlists",
+                NetEasePage::Popular { tag } => tag.as_deref().unwrap_or("All playlists"),
+                NetEasePage::TopArtists => "Popular artists",
+                NetEasePage::Regions => "New releases",
+                NetEasePage::Releases { label, .. } => label,
                 NetEasePage::Credits(_) => "Artists",
                 NetEasePage::Artist { name, .. }
                 | NetEasePage::Album { name, .. }
@@ -310,7 +331,10 @@ impl Screen {
         matches!(
             self,
             Self::NetEase(
-                NetEasePage::Search | NetEasePage::SearchArtists | NetEasePage::SearchAlbums
+                NetEasePage::Search
+                    | NetEasePage::SearchArtists
+                    | NetEasePage::SearchAlbums
+                    | NetEasePage::SearchPlaylists
             )
         )
     }

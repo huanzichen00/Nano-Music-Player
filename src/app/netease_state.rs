@@ -50,6 +50,7 @@ pub(crate) struct Catalog {
     pub source_playlist: Option<(u64, String)>,
     pub query: String,
     pub playlists: Vec<Playlist>,
+    pub tags: Vec<String>,
     pub artists: Vec<Artist>,
     pub albums: Vec<Album>,
     pub songs: Vec<Song>,
@@ -76,6 +77,22 @@ impl Catalog {
             Page::Tracks { id, .. } => Request::Tracks { id: *id, offset },
             Page::Search => Request::Search {
                 query: query(),
+                offset,
+            },
+            Page::SearchPlaylists => Request::SearchPlaylists {
+                query: query(),
+                offset,
+            },
+            Page::Discover | Page::Regions => return None,
+            Page::Charts => Request::Charts,
+            Page::Tags => Request::Tags,
+            Page::Popular { tag } => Request::Popular {
+                query: tag.clone().unwrap_or_default(),
+                offset,
+            },
+            Page::TopArtists => Request::TopArtists { offset },
+            Page::Releases { area, .. } => Request::Releases {
+                query: (*area).into(),
                 offset,
             },
             Page::SearchArtists => Request::Artists {
@@ -327,9 +344,11 @@ impl State {
                     ("Search songs", Page::Search),
                     ("Search artists", Page::SearchArtists),
                     ("Search albums", Page::SearchAlbums),
+                    ("Search playlists", Page::SearchPlaylists),
                 ] {
                     rows.push(row(label, "", Target::Screen(Screen::NetEase(page))));
                 }
+                rows.push(open("Discover music", "", Page::Discover));
                 if self.netease.account_busy {
                     rows.push(row("Loading…", "", Target::None));
                 } else if self.netease.restore_failed {
@@ -358,6 +377,38 @@ impl State {
                     ));
                 }
                 return rows;
+            }
+            Page::Discover => {
+                return vec![
+                    open("Charts", "", Page::Charts),
+                    open("Popular playlists", "", Page::Tags),
+                    open("Popular artists", "", Page::TopArtists),
+                    open("New releases", "", Page::Regions),
+                ];
+            }
+            Page::Regions => {
+                return [
+                    ("ALL", "All regions"),
+                    ("ZH", "Chinese releases"),
+                    ("EA", "Western releases"),
+                    ("JP", "Japanese releases"),
+                    ("KR", "Korean releases"),
+                ]
+                .into_iter()
+                .map(|(area, label)| open(label, "", Page::Releases { area, label }))
+                .collect();
+            }
+            Page::Tags => {
+                rows.push(open("All playlists", "", Page::Popular { tag: None }));
+                for tag in &n.tags {
+                    rows.push(open(
+                        tag,
+                        "",
+                        Page::Popular {
+                            tag: Some(tag.clone()),
+                        },
+                    ));
+                }
             }
             Page::Actions { id, .. } => {
                 if self.netease.user.is_some() {
@@ -436,11 +487,15 @@ impl State {
                 }
             }
             Page::Login => return vec![command("Refresh QR code", Command::SignIn)],
-            Page::Playlists | Page::Recommended => {
+            Page::Playlists
+            | Page::Recommended
+            | Page::SearchPlaylists
+            | Page::Charts
+            | Page::Popular { .. } => {
                 for p in &n.playlists {
                     rows.push(open(
                         &p.name,
-                        &count("{0} tracks", p.count as usize),
+                        &joined(&[&count("{0} tracks", p.count as usize), &p.info]),
                         Page::Tracks {
                             editable: p.editable,
                             id: p.id,
@@ -462,7 +517,7 @@ impl State {
                 }
                 return rows;
             }
-            Page::SearchArtists => {
+            Page::SearchArtists | Page::TopArtists => {
                 for artist in &n.artists {
                     let subtitle = joined(&[&count("{0} albums", artist.albums), &artist.alias]);
                     rows.push(open(
@@ -475,7 +530,7 @@ impl State {
                     ));
                 }
             }
-            Page::SearchAlbums | Page::Artist { .. } => {
+            Page::SearchAlbums | Page::Releases { .. } | Page::Artist { .. } => {
                 if let Page::Artist { id, name } = page {
                     rows.push(open(
                         "Popular songs",
@@ -487,7 +542,7 @@ impl State {
                     ));
                 }
                 for album in &n.albums {
-                    let artist = if matches!(page, Page::SearchAlbums) {
+                    let artist = if !matches!(page, Page::Artist { .. }) {
                         album.artist.as_str()
                     } else {
                         ""
@@ -542,6 +597,7 @@ impl State {
                 match page {
                     Page::SearchArtists => "Enter an artist name",
                     Page::SearchAlbums => "Enter an album name",
+                    Page::SearchPlaylists => "Enter a playlist name",
                     _ => "Enter a song or artist",
                 }
             } else if n.message.is_empty() {

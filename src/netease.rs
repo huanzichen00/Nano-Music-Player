@@ -60,6 +60,8 @@ pub struct Song {
 #[derive(Debug, Deserialize)]
 pub struct Playlist {
     #[serde(default)]
+    pub info: String,
+    #[serde(default)]
     pub editable: bool,
     pub id: u64,
     pub name: String,
@@ -79,6 +81,23 @@ pub enum Request {
         offset: usize,
     },
     Albums {
+        query: String,
+        offset: usize,
+    },
+    SearchPlaylists {
+        query: String,
+        offset: usize,
+    },
+    Charts,
+    Tags,
+    Popular {
+        query: String,
+        offset: usize,
+    },
+    TopArtists {
+        offset: usize,
+    },
+    Releases {
         query: String,
         offset: usize,
     },
@@ -152,8 +171,12 @@ pub enum Reply {
         more: bool,
         offset: Option<usize>,
     },
+    Tags {
+        tags: Vec<String>,
+    },
     Playlists {
         lists: Vec<Playlist>,
+        offset: Option<usize>,
         more: bool,
     },
     Likes {

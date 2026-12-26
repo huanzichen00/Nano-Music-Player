@@ -389,7 +389,7 @@ fn desktop_search_queue_and_late_media_respect_the_selected_song() {
 #[test]
 fn qr_confirmation_playlists_and_signout() {
     let (_dir, ui, c, rx) = fixture();
-    ui.invoke_item_clicked(3);
+    click_row(&ui, "扫码登录");
     let (token, req) = rx.try_recv().unwrap();
     assert!(matches!(req, Request::Login));
     let matrix = (0..57)
@@ -415,8 +415,7 @@ fn qr_confirmation_playlists_and_signout() {
         );
     }
     assert_eq!(ui.get_netease_qr().size().width, 0);
-    assert_eq!(ui.get_rows().row_data(3).unwrap().title, "我的歌单");
-    ui.invoke_item_clicked(3);
+    click_row(&ui, "我的歌单");
     let (token, req) = rx.try_recv().unwrap();
     assert!(matches!(req, Request::Playlists { offset: 0 }));
     receive(
@@ -424,7 +423,9 @@ fn qr_confirmation_playlists_and_signout() {
         &ui,
         token,
         Event::Result(Reply::Playlists {
+            offset: None,
             lists: vec![Playlist {
+                info: String::new(),
                 editable: false,
                 id: 42,
                 name: "Home".into(),
@@ -471,7 +472,7 @@ fn qr_confirmation_playlists_and_signout() {
     );
     assert!(c.borrow().netease.service.is_none());
     assert!(c.borrow().state.current.is_none());
-    assert_eq!(ui.get_rows().row_data(3).unwrap().title, "扫码登录");
+    assert!(ui.get_rows().iter().any(|r| r.title == "扫码登录"));
 }
 
 #[test]
@@ -791,8 +792,7 @@ fn saved_login_retries_and_keeps_the_account_until_logout_succeeds() {
     c.borrow_mut().netease_command(&ui, Command::Restore);
     let (token, _) = rx.try_recv().unwrap();
     receive(&c, &ui, token, Event::Failed("NetEase request failed"));
-    assert_eq!(ui.get_rows().row_data(3).unwrap().title, "重试恢复登录");
-    ui.invoke_item_clicked(3);
+    click_row(&ui, "重试恢复登录");
     let (token, req) = rx.try_recv().unwrap();
     assert!(matches!(req, Request::Restore));
     receive(
@@ -805,7 +805,14 @@ fn saved_login_retries_and_keeps_the_account_until_logout_succeeds() {
             remembered: true,
         }),
     );
-    assert_eq!(ui.get_rows().row_data(3).unwrap().subtitle, "User");
+    assert_eq!(
+        ui.get_rows()
+            .iter()
+            .find(|r| r.title == "我的歌单")
+            .unwrap()
+            .subtitle,
+        "User"
+    );
     click_row(&ui, "退出登录");
     let (token, req) = rx.try_recv().unwrap();
     assert!(matches!(req, Request::Logout));
@@ -849,7 +856,9 @@ fn personal_lists_and_fm_keep_requests_bound_to_their_queue() {
                 &ui,
                 token,
                 Event::Result(Reply::Playlists {
+                    offset: None,
                     lists: vec![Playlist {
+                        info: String::new(),
                         editable: false,
                         id: 555,
                         name: "推荐清单".into(),
@@ -1040,20 +1049,24 @@ fn owned_playlist_picker_and_explicit_removal_do_not_edit_subscriptions() {
     signed_in(&c, &ui);
     let playlists = || {
         Event::Result(Reply::Playlists {
+            offset: None,
             lists: vec![
                 Playlist {
+                    info: String::new(),
                     id: 7,
                     name: "我的收藏".into(),
                     count: 2,
                     editable: true,
                 },
                 Playlist {
+                    info: String::new(),
                     id: 8,
                     name: "订阅".into(),
                     count: 33,
                     editable: false,
                 },
                 Playlist {
+                    info: String::new(),
                     id: 9,
                     name: "另一歌单".into(),
                     count: 42,
@@ -1166,4 +1179,106 @@ fn owned_playlist_picker_and_explicit_removal_do_not_edit_subscriptions() {
     press(&ui, "a");
     assert!(!ui.get_rows().iter().any(|r| r.title == "从歌单移除"));
     assert!(rx.try_recv().is_err());
+}
+
+fn public_lists(id: u64, name: &str, more: bool) -> Event {
+    Event::Result(
+        serde_json::from_value(serde_json::json!({
+            "lists":[{"id":id,"name":name,"trackCount":42,"info":"示例用户"}],
+            "more":more,"offset":50
+        }))
+        .unwrap(),
+    )
+}
+
+#[test]
+fn public_playlist_search_preserves_paging_query_and_selection() {
+    let (_dir, ui, c, rx) = fixture();
+    snapshot(&ui, "discover-home.png");
+    click_row(&ui, "搜索歌单");
+    assert!(ui.get_search_focused());
+    assert_eq!(ui.get_rows().row_data(0).unwrap().title, "输入歌单名");
+    submit(&ui, "爵士");
+    let (token, req) = rx.try_recv().unwrap();
+    assert!(matches!(req,Request::SearchPlaylists{query,offset:0} if query=="爵士"));
+    receive(&c, &ui, token, public_lists(8, "爵士乐", true));
+    assert!(
+        ui.get_rows()
+            .row_data(0)
+            .unwrap()
+            .subtitle
+            .contains("示例用户")
+    );
+    click_row(&ui, "加载更多");
+    let (token, req) = rx.try_recv().unwrap();
+    assert!(matches!(req, Request::SearchPlaylists { offset: 50, .. }));
+    receive(&c, &ui, token, public_lists(9, "晚间爵士", false));
+    click_row(&ui, "晚间爵士");
+    let (token, req) = rx.try_recv().unwrap();
+    assert!(matches!(req, Request::Tracks { id: 9, offset: 0 }));
+    receive(&c, &ui, token, tracks());
+    c.borrow_mut().execute(&ui, Action::Back);
+    assert_eq!(ui.get_search_text(), "爵士");
+    assert_eq!(ui.get_selected(), 1);
+    assert_eq!(ui.get_rows().row_count(), 2);
+    assert!(c.borrow().state.current.is_none());
+}
+
+#[test]
+fn discovery_browses_charts_categories_artists_and_regional_releases() {
+    let (_dir, ui, c, rx) = fixture();
+    let back = || c.borrow_mut().execute(&ui, Action::Back);
+    click_row(&ui, "发现音乐");
+    snapshot(&ui, "discover.png");
+    click_row(&ui, "排行榜");
+    let (token, req) = rx.try_recv().unwrap();
+    assert!(matches!(req, Request::Charts));
+    receive(&c, &ui, token, public_lists(10, "飙升榜", false));
+    click_row(&ui, "飙升榜");
+    let (token, req) = rx.try_recv().unwrap();
+    assert!(matches!(req, Request::Tracks { id: 10, .. }));
+    receive(&c, &ui, token, tracks());
+    back();
+    back();
+    click_row(&ui, "热门歌单");
+    let (token, req) = rx.try_recv().unwrap();
+    assert!(matches!(req, Request::Tags));
+    receive(
+        &c,
+        &ui,
+        token,
+        Event::Result(Reply::Tags {
+            tags: vec!["轻音乐".into()],
+        }),
+    );
+    click_row(&ui, "轻音乐");
+    let (token, req) = rx.try_recv().unwrap();
+    assert!(matches!(req,Request::Popular{query,offset:0} if query=="轻音乐"));
+    receive(&c, &ui, token, public_lists(8, "轻音乐合集", true));
+    assert_eq!(ui.get_screen_title(), "轻音乐");
+    back();
+    back();
+    click_row(&ui, "热门艺人");
+    let (late, req) = rx.try_recv().unwrap();
+    assert!(matches!(req, Request::TopArtists { offset: 0 }));
+    back();
+    click_row(&ui, "新碟上架");
+    click_row(&ui, "日本新碟");
+    let (token, req) = rx.try_recv().unwrap();
+    assert!(matches!(req,Request::Releases{query,offset:0} if query=="JP"));
+    receive(&c, &ui, late, Event::Failed("NetEase request failed"));
+    receive(&c, &ui, token, albums(55, false));
+    assert!(
+        ui.get_rows()
+            .row_data(0)
+            .unwrap()
+            .subtitle
+            .contains("示例乐队")
+    );
+    click_row(&ui, "练习曲 55");
+    assert!(matches!(
+        rx.try_recv().unwrap().1,
+        Request::Album { id: 55 }
+    ));
+    assert!(c.borrow().state.current.is_none());
 }
