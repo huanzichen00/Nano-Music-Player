@@ -1,3 +1,4 @@
+import { DesktopStyle } from "desktop-surfaces.slint";
 import { ElasticFlickable } from "overscroll.slint";
 
 export struct CommentData {
@@ -14,7 +15,7 @@ export component CommentReader inherits Rectangle {
         root.scroll-y = clamp(root.scroll-y - direction * 80px * root.s, view.height - view.content-height, 0px);
     }
 
-    background: white;
+    background: DesktopStyle.page;
     view := ElasticFlickable {
         width: parent.width; height: parent.height;
         s: root.s; enabled: root.enabled; back-enabled: true;
@@ -24,27 +25,27 @@ export component CommentReader inherits Rectangle {
 
         Text {
             x: 12px * root.s; y: 12px * root.s; width: root.width - 24px * root.s; height: 20px * root.s;
-            text: root.data.author; font-size: 15px * root.s; font-weight: 700; color: #234d77; overflow: elide;
+            text: root.data.author; font-size: 15px * root.s; font-weight: 700; color: DesktopStyle.ink(#234d77); overflow: elide;
         }
         Text {
             x: 12px * root.s; y: 35px * root.s; width: root.width - 24px * root.s; height: 16px * root.s;
-            text: root.data.meta; font-size: 11px * root.s; color: #626e7b; overflow: elide;
+            text: root.data.meta; font-size: 11px * root.s; color: DesktopStyle.muted(#626e7b); overflow: elide;
         }
         body := Text {
             x: 12px * root.s; y: 62px * root.s; width: root.width - 24px * root.s; height: self.preferred-height;
-            text: root.data.text; wrap: word-wrap; font-size: 14px * root.s; color: #222c37;
+            text: root.data.text; wrap: word-wrap; font-size: 14px * root.s; color: DesktopStyle.ink(#222c37);
         }
         quoted := Rectangle {
             x: 12px * root.s; y: body.y + body.height + 14px * root.s; width: root.width - 24px * root.s;
             visible: root.data.quote != ""; height: self.visible ? original.y + original.height + 10px * root.s : 0px;
-            background: #eef3f8; border-radius: 6px * root.s;
+            background: DesktopStyle.panel(#eef3f8); border-radius: 6px * root.s;
             Text {
                 x: 10px * root.s; y: 8px * root.s; width: parent.width - 20px * root.s; height: 16px * root.s;
-                text: root.data.quoted-author; font-size: 12px * root.s; font-weight: 600; color: #3b5772; overflow: elide;
+                text: root.data.quoted-author; font-size: 12px * root.s; font-weight: 600; color: DesktopStyle.ink(#3b5772); overflow: elide;
             }
             original := Text {
                 x: 10px * root.s; y: 29px * root.s; width: parent.width - 20px * root.s; height: self.preferred-height;
-                text: root.data.quote; wrap: word-wrap; font-size: 12px * root.s; color: #45586b;
+                text: root.data.quote; wrap: word-wrap; font-size: 12px * root.s; color: DesktopStyle.muted(#45586b);
             }
         }
     }

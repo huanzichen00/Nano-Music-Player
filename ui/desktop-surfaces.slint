@@ -1,12 +1,44 @@
-// Shared materials for added desktop tools. Classic nano controls opt out by default.
+// The global belongs to this window. Shared mobile components keep the
+// original palette because only the desktop AppWindow enables black mode.
 export global DesktopStyle {
-    out property <color> surface: #edf1f6fa;
-    out property <color> card: #ffffffe0;
-    out property <color> text: #1d1d1f;
-    out property <color> secondary: #737985;
-    out property <color> accent: #007aff;
-    out property <color> separator: #dce2e9;
-    out property <color> selection: #e0edff;
+    in-out property <bool> black-mode: false;
+    out property <color> page: black-mode ? black : white;
+    out property <color> surface: black-mode ? #101114 : #edf1f6fa;
+    out property <color> card: black-mode ? #1c1d21 : #ffffffe0;
+    out property <color> field: black-mode ? #24262b : white;
+    out property <color> text: black-mode ? #f4f5f7 : #1d1d1f;
+    out property <color> secondary: black-mode ? #b5bac4 : #737985;
+    out property <color> accent: black-mode ? #78bcff : #007aff;
+    out property <color> separator: black-mode ? #33353a : #dce2e9;
+    out property <color> selection: black-mode ? #193650 : #e0edff;
+
+    // Classic controls have distinct default hues.
+    public pure function ink(classic: color) -> color { return self.black-mode ? self.text : classic; }
+    public pure function muted(classic: color) -> color { return self.black-mode ? self.secondary : classic; }
+    public pure function panel(classic: color) -> color { return self.black-mode ? self.card : classic; }
+    public pure function rule(classic: color) -> color { return self.black-mode ? self.separator : classic; }
+}
+
+export component BlackShell inherits Rectangle {
+    in property <float> s;
+    in property <bool> landscape;
+    border-radius: 15px * root.s;
+    border-width: 1px * root.s; border-color: #53565b;
+    background: #303237;
+    // Keep the specular edges clear of the rounded corners on software renderers.
+    for side in 2: Rectangle {
+        x: root.landscape ? 15px * root.s : side * (root.width - self.width);
+        y: root.landscape ? side * (root.height - self.height) : 15px * root.s;
+        width: root.landscape ? root.width - 30px * root.s : 13px * root.s;
+        height: root.landscape ? 13px * root.s : root.height - 30px * root.s;
+        background: @linear-gradient((root.landscape ? 180deg : 90deg) + side * 180deg, #202125, #53565b 34%, #303237);
+    }
+    Rectangle {
+        x: 14px * root.s; y: 14px * root.s;
+        width: parent.width - 28px * root.s; height: parent.height - 28px * root.s;
+        border-radius: 10px * root.s; border-width: 1px * root.s; border-color: #424348;
+        background: #101114;
+    }
 }
 
 export component SurfaceText inherits Text {
@@ -20,7 +52,7 @@ export component DesktopSurface inherits Rectangle {
     background: root.dark ? #252a32fa : DesktopStyle.surface;
     border-radius: 20px * root.s;
     border-width: 1px * root.s;
-    border-color: root.dark ? #ffffff30 : #ffffffb0;
+    border-color: root.dark || DesktopStyle.black-mode ? #ffffff30 : #ffffffb0;
     drop-shadow-blur: 12px * root.s;
     drop-shadow-offset-y: 4px * root.s;
     drop-shadow-color: #0004;

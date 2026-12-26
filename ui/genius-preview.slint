@@ -17,7 +17,7 @@ export component GeniusPreview inherits Rectangle {
     in-out property <int> variation;
     callback command(string);
     background: root.touch-mode ? #f4f5f6 : #20252b;
-    if !root.touch-mode: DesktopSurface { x: 4px * root.s; y: 4px * root.s; width: root.width - 8px * root.s; height: root.height - 8px * root.s; s: root.s; background: #edf1f6; }
+    if !root.touch-mode: DesktopSurface { x: 4px * root.s; y: 4px * root.s; width: root.width - 8px * root.s; height: root.height - 8px * root.s; s: root.s; background: DesktopStyle.black-mode ? black : #edf1f6; }
     TouchArea {}
     Rectangle {
         x: 0px; y: 0px; width: root.width; height: 32px * root.s;
@@ -43,7 +43,7 @@ export component GeniusPreview inherits Rectangle {
         x: 16px * root.s; y: (root.touch-mode ? 133px : 151px) * root.s; width: parent.width - 32px * root.s;
         height: max(0px, parent.height - self.y - (root.touch-mode ? 82px : 90px) * root.s);
         text: root.seed-available ? I18n.tr("Create a playlist based on this song.") : I18n.tr("Choose a song from Music");
-        color: #6c7885; font-size: 12px * root.s; wrap: word-wrap; vertical-alignment: center; horizontal-alignment: center;
+        color: DesktopStyle.muted(#6c7885); font-size: 12px * root.s; wrap: word-wrap; vertical-alignment: center; horizontal-alignment: center;
     }
     if root.stage > 0: ElasticFlickable {
         s: root.s; enabled: root.visible;

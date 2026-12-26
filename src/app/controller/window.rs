@@ -16,6 +16,7 @@ impl Controller {
             self.state.zoom = scale.clamp(0.75, 3.0);
         }
         self.resize(ui);
+        ui.set_black_mode(self.settings.black_mode);
         self.refresh_shortcuts(ui);
         self.sync(ui);
     }
@@ -192,6 +193,7 @@ impl Controller {
             language: self.state.language,
             font: self.state.font,
             always_on_top: self.state.always_on_top,
+            black_mode: self.settings.black_mode,
             cover_wallpaper: self.state.cover_wallpaper,
             smooth_slides: self.state.smooth_slides,
             romaji_visible: self.state.romaji_visible,

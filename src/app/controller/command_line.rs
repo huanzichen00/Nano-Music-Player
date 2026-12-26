@@ -33,6 +33,8 @@ impl Controller {
             row("Esc", "Cancel command or close help"),
             row("", "Commands"),
             row(":help", "User manual"),
+            row(":black", "Black mode"),
+            row(":light", "Classic colors"),
             row(":q", "Close help or go back"),
         ];
         rows.extend(
@@ -48,6 +50,13 @@ impl Controller {
         match name.as_str() {
             "" => ui.invoke_close_command(),
             "help" => ui.invoke_show_manual(),
+            "black" | "light" => {
+                ui.invoke_close_command();
+                self.settings.black_mode = name == "black";
+                ui.set_black_mode(self.settings.black_mode);
+                self.save_settings(ui);
+                self.sync(ui);
+            }
             "q" if ui.get_manual_open() => ui.invoke_close_manual(),
             name => {
                 let name = if name == "q" { "back" } else { name };

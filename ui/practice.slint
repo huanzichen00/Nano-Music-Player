@@ -73,7 +73,7 @@ export component PracticePanel inherits Rectangle {
     }
     Rectangle {
         x: parent.width - 36px * root.s; y: 9px * root.s; width: 25px * root.s; height: self.width;
-        border-radius: self.width / 2; background: #dfe5ec;
+        border-radius: self.width / 2; background: DesktopStyle.panel(#dfe5ec);
         SurfaceText { text: "×"; color: DesktopStyle.secondary; font-size: 20px * root.s; horizontal-alignment: center; vertical-alignment: center; }
         TouchArea { mouse-cursor: pointer; accessible-role: button; accessible-label: I18n.tr("Close"); clicked => { root.command("close", "", ""); } }
     }
@@ -98,7 +98,7 @@ export component PracticePanel inherits Rectangle {
         }
         Rectangle {
             x: 10px * root.s; y: 103px * root.s; width: parent.width - 20px * root.s; height: 47px * root.s;
-            border-radius: 9px * root.s; background: root.pending ? #dcecff : #e8edf3;
+            border-radius: 9px * root.s; background: root.pending ? (DesktopStyle.black-mode ? DesktopStyle.selection : #dcecff) : DesktopStyle.panel(#e8edf3);
             SurfaceText { x: 9px * root.s; y: 3px * root.s; width: parent.width - (root.pending ? 66px : 18px) * root.s; height: 18px * root.s; text: I18n.tr(root.pending ? (root.countdown > 0 ? "Get ready" : "Preparing audio…") : root.enabled ? "Practice ready" : "Enable practice to start."); font-size: 10px * root.s; color: DesktopStyle.secondary; vertical-alignment: center; overflow: elide; }
             SurfaceText { x: 9px * root.s; y: 20px * root.s; width: parent.width - (root.pending ? 66px : 18px) * root.s; height: 23px * root.s; text: root.countdown > 0 ? "" + root.countdown : root.position; font-size: (root.countdown > 0 ? 21px : 14px) * root.s; font-weight: 700; color: DesktopStyle.accent; vertical-alignment: center; }
             NanoActionButton { visible: root.pending; x: parent.width - 58px * root.s; y: 9px * root.s; width: 51px * root.s; height: 29px * root.s; modern: true; s: root.s; text-size: 10px * root.s; label: "Cancel"; clicked => { root.command("cancel", "", ""); } }
@@ -136,14 +136,14 @@ export component PracticePanel inherits Rectangle {
         visible: root.editing-point; x: 12px * root.s; y: 72px * root.s; width: root.width - 24px * root.s; height: root.height - self.y;
         SurfaceText { x: 0px; y: 0px; width: parent.width; height: 25px * root.s; text: I18n.tr("Time (mm:ss.mmm)"); font-size: 12px * root.s; color: DesktopStyle.secondary; vertical-alignment: center; }
         Rectangle {
-            y: 30px * root.s; height: 35px * root.s; background: white; border-radius: 8px * root.s; border-width: 1px * root.s; border-color: time-input.has-focus ? DesktopStyle.accent : #bdc8d4;
+            y: 30px * root.s; height: 35px * root.s; background: DesktopStyle.field; border-radius: 8px * root.s; border-width: 1px * root.s; border-color: time-input.has-focus ? DesktopStyle.accent : DesktopStyle.rule(#bdc8d4);
             time-input := VimInput {
                 normal => { root.dismiss-editor(); }
                 x: 9px * root.s; width: parent.width - 18px * root.s; height: parent.height; enabled: root.open && root.editing-point; text <=> root.edit-time; font-size: 13px * root.s; color: DesktopStyle.text; single-line: true; vertical-alignment: center; accepted => { name-input.focus(); } }
         }
         SurfaceText { x: 0px; y: 81px * root.s; width: parent.width; height: 25px * root.s; text: I18n.tr("Point name"); font-size: 12px * root.s; color: DesktopStyle.secondary; vertical-alignment: center; }
         Rectangle {
-            y: 111px * root.s; height: 35px * root.s; background: white; border-radius: 8px * root.s; border-width: 1px * root.s; border-color: name-input.has-focus ? DesktopStyle.accent : #bdc8d4;
+            y: 111px * root.s; height: 35px * root.s; background: DesktopStyle.field; border-radius: 8px * root.s; border-width: 1px * root.s; border-color: name-input.has-focus ? DesktopStyle.accent : DesktopStyle.rule(#bdc8d4);
             name-input := VimInput {
                 normal => { root.dismiss-editor(); }
                 x: 9px * root.s; width: parent.width - 18px * root.s; height: parent.height; enabled: root.open && root.editing-point; text <=> root.edit-name; font-size: 13px * root.s; color: DesktopStyle.text; single-line: true; vertical-alignment: center; accepted => { root.save-editor(); } }

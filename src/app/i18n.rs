@@ -41,6 +41,8 @@ impl Language {
 // Keep English source strings as stable catalog keys so call sites can pass the
 // existing UI text directly. Runtime metadata and user-provided text stay untouched.
 const CATALOG: &[(&str, &str, &str)] = &[
+    ("Black mode", "黑色模式", "ブラックモード"),
+    ("Classic colors", "恢复经典配色", "標準の配色に戻す"),
     ("User manual", "使用手册", "使い方"),
     ("Default navigation", "默认导航键", "基本操作"),
     (

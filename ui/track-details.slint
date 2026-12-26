@@ -91,8 +91,8 @@ export component TrackDetails inherits Rectangle {
         }
         Rectangle {
             x: parent.width - 35px * root.s; y: 8px * root.s; width: 25px * root.s; height: self.width;
-            border-radius: self.width / 2; background: close-touch.pressed ? #d3dce8 : #dde4ed;
-            SurfaceText { text: "×"; font-size: 20px * root.s; color: #607080; horizontal-alignment: center; vertical-alignment: center; }
+            border-radius: self.width / 2; background: close-touch.pressed ? DesktopStyle.panel(#d3dce8) : DesktopStyle.panel(#dde4ed);
+            SurfaceText { text: "×"; font-size: 20px * root.s; color: DesktopStyle.muted(#607080); horizontal-alignment: center; vertical-alignment: center; }
             close-touch := TouchArea {
                 enabled: root.enabled; mouse-cursor: pointer;
                 accessible-role: button; accessible-label: I18n.tr("Close");
@@ -131,12 +131,12 @@ export component TrackDetails inherits Rectangle {
         if root.extra != "": Rectangle {
             x: 8px * root.s; y: 236px * root.s; width: parent.width - 16px * root.s; height: 35px * root.s;
             border-radius: 9px * root.s; border-color: #4788ca; border-width: root.selection == 2 ? 1px * root.s : 0px;
-            background: actions.pressed ? #c7dcf4 : actions.has-hover ? #d6e7fa : #e0ecf9;
+            background: DesktopStyle.black-mode ? DesktopStyle.selection : actions.pressed ? #c7dcf4 : actions.has-hover ? #d6e7fa : #e0ecf9;
             accessible-role: button; accessible-label: I18n.tr("Song actions");
             accessible-action-default => { root.open-link(2); }
             SurfaceText {
                 width: parent.width; height: parent.height; text: I18n.tr("Song actions");
-                color: #165693; font-size: 12px * root.s; font-weight: 600;
+                color: DesktopStyle.ink(#165693); font-size: 12px * root.s; font-weight: 600;
                 horizontal-alignment: center; vertical-alignment: center;
             }
             Image {

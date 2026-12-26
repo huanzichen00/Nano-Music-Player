@@ -1,3 +1,4 @@
+import { DesktopStyle } from "desktop-surfaces.slint";
 import { BackScroll } from "back-scroll.slint";
 import { AppIcon } from "components.slint";
 import { I18n } from "i18n.slint";
@@ -84,10 +85,10 @@ export component HomeView inherits Rectangle {
     changed width => { root.cancel-page-transition(); }
     changed navigation-enabled => { root.cancel-page-transition(); }
     changed smooth-slides => { if !root.smooth-slides { root.cancel-page-transition(); } }
-    background: @linear-gradient(155deg, #779487, #334d45 70%, #253a37);
+    background: DesktopStyle.black-mode ? black : @linear-gradient(155deg, #779487, #334d45 70%, #253a37);
     clip: true;
 
-    Rectangle {
+    if !DesktopStyle.black-mode: Rectangle {
         x: -80px * root.s; y: 170px * root.s; width: 350px * root.s; height: 360px * root.s;
         border-radius: 175px * root.s;
         background: @linear-gradient(180deg, #76948445, #16372b00);

@@ -1,3 +1,4 @@
+import { DesktopStyle } from "desktop-surfaces.slint";
 import { ElasticFlickable } from "overscroll.slint";
 import { I18n } from "i18n.slint";
 
@@ -45,7 +46,7 @@ export component PresentationView inherits Rectangle {
     changed width => { root.refresh-follow(); }
     changed height => { root.refresh-follow(); }
     changed pending => { if !root.pending { root.follow-line(); } }
-    background: #080f1a;
+    background: DesktopStyle.black-mode ? black : #080f1a;
     border-radius: 18px * root.s;
     border-width: 1px * root.s; border-color: #203047;
     clip: true;

@@ -75,7 +75,7 @@ export component PlaylistEditor inherits Rectangle {
         }
     }
     visible: root.open; background: root.touch-mode ? #f4f5f6 : #20252b;
-    if !root.touch-mode: DesktopSurface { x: 4px * root.s; y: 4px * root.s; width: root.width - 8px * root.s; height: root.height - 8px * root.s; s: root.s; background: #edf1f6; }
+    if !root.touch-mode: DesktopSurface { x: 4px * root.s; y: 4px * root.s; width: root.width - 8px * root.s; height: root.height - 8px * root.s; s: root.s; background: DesktopStyle.black-mode ? black : #edf1f6; }
     focus-sink := FocusScope { x: 0px; y: 0px; width: 0px; height: 0px; }
     TouchArea {}
     Rectangle {
@@ -88,10 +88,10 @@ export component PlaylistEditor inherits Rectangle {
     Rectangle {
         visible: !root.review;
         x: 0px; y: root.title-height; width: root.width; height: 101px * root.s;
-        SurfaceText { modern: !root.touch-mode; x: 10px * root.s; y: 9px * root.s; width: parent.width - 20px * root.s; height: 18px * root.s; text: I18n.tr("Playlist Name"); color: #647181; font-size: 11px * root.s; }
+        SurfaceText { modern: !root.touch-mode; x: 10px * root.s; y: 9px * root.s; width: parent.width - 20px * root.s; height: 18px * root.s; text: I18n.tr("Playlist Name"); color: DesktopStyle.muted(#647181); font-size: 11px * root.s; }
         Rectangle {
             x: 10px * root.s; y: 33px * root.s; width: parent.width - 20px * root.s; height: root.touch-mode ? max(32px * root.s, 44px) : 32px * root.s;
-            background: white; border-color: name-input.has-focus ? #4b96da : #b6bbc0; border-width: 1px * root.s; border-radius: (root.touch-mode ? 4px : 10px) * root.s;
+            background: DesktopStyle.field; border-color: name-input.has-focus ? #4b96da : DesktopStyle.rule(#b6bbc0); border-width: 1px * root.s; border-radius: (root.touch-mode ? 4px : 10px) * root.s;
             if root.name == "": SurfaceText { modern: !root.touch-mode; x: 8px * root.s; width: parent.width - 16px * root.s; text: I18n.tr("Name (optional)"); font-size: 12px * root.s; color: #8793a0; vertical-alignment: center; }
             // Keep padding clickable without covering TextInput's selection.
             TouchArea { enabled: root.open && !root.review && !root.saving; clicked => { name-input.focus(); } }

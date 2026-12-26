@@ -29,11 +29,11 @@ export component PodcastSubscription inherits Rectangle {
         SurfaceText { x: 12px * root.s; y: 49px * root.s; width: parent.width - 24px * root.s; height: 32px * root.s; text: I18n.tr("Paste the show's RSS feed URL"); font-size: 12px * root.s; wrap: word-wrap; color: DesktopStyle.secondary; }
         Rectangle {
             x: 12px * root.s; y: 88px * root.s; width: parent.width - 24px * root.s; height: 34px * root.s;
-            border-width: 1px * root.s; border-color: url-input.has-focus ? #007aff : #d2dae4; border-radius: 10px * root.s; background: white;
+            border-width: 1px * root.s; border-color: url-input.has-focus ? #007aff : DesktopStyle.rule(#d2dae4); border-radius: 10px * root.s; background: DesktopStyle.field;
             url-input := VimInput {
                 normal => { root.dismiss-editor(); }
                 x: 7px * root.s; width: parent.width - 14px * root.s; height: parent.height;
-                text <=> root.url; single-line: true; font-size: 12px * root.s; color: #222; vertical-alignment: center;
+                text <=> root.url; single-line: true; font-size: 12px * root.s; color: DesktopStyle.ink(#222); vertical-alignment: center;
                 committed => { root.command("changed"); }
                 accepted => { root.command(root.ready ? "subscribe" : "preview"); }
             }

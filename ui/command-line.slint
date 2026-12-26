@@ -69,7 +69,7 @@ export component CommandLine inherits Rectangle {
     private property <length> line: 32px * root.s;
     Rectangle {
         visible: root.manual;
-        background: #edf1f6;
+        background: DesktopStyle.black-mode ? black : #edf1f6;
         TouchArea { scroll-event(event) => { accept } }
         SurfaceText {
             x: 12px * root.s; y: 0px; width: parent.width - 58px * root.s; height: 42px * root.s;
@@ -86,7 +86,7 @@ export component CommandLine inherits Rectangle {
             content-height: max(self.height, root.rows.length * root.line);
             for row[index] in root.rows: Rectangle {
                 y: index * root.line; height: root.line;
-                background: row.keys == "" ? DesktopStyle.selection : DesktopStyle.card;
+                background: row.keys == "" ? DesktopStyle.selection : DesktopStyle.page;
                 Text {
                     x: 12px * root.s; width: 69px * root.s; height: parent.height;
                     text: row.keys; font-family: "JetBrains Mono"; font-weight: 600;
@@ -115,7 +115,7 @@ export component CommandLine inherits Rectangle {
     Rectangle {
         visible: root.editing;
         height: 40px * root.s; y: parent.height - self.height;
-        background: #14181e;
+        background: DesktopStyle.black-mode ? black : #14181e;
         Rectangle { y: 0px; height: 2px * root.s; background: root.invalid ? #ff8579 : #73d5ca; }
         if root.invalid: Rectangle {
             y: -26px * root.s; height: 26px * root.s; background: #401d20;

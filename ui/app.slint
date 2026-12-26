@@ -1,6 +1,6 @@
 import { CommandLine, ManualRow } from "command-line.slint";
 export { ManualRow }
-import { DesktopStyle, DesktopSurface, SurfaceText } from "desktop-surfaces.slint";
+import { BlackShell, DesktopStyle, DesktopSurface, SurfaceText } from "desktop-surfaces.slint";
 import { DesktopBattery, DesktopStatusPanel } from "desktop-status.slint";
 import { BackScroll } from "back-scroll.slint";
 export { BackScroll }
@@ -50,7 +50,7 @@ export component AppWindow inherits Window {
     max-height: root.base-height * 3;
     no-frame: root.presentation-mode || root.device-mode;
     resize-border-width: root.presentation-mode || root.device-mode ? 5px : 0px;
-    background: root.presentation-mode || root.device-mode ? transparent : #fff;
+    background: root.presentation-mode || root.device-mode ? transparent : DesktopStyle.page;
     always-on-top: root.keep-on-top;
     in-out property <bool> podcast-subscribe-open;
     in-out property <string> podcast-url;
@@ -78,6 +78,7 @@ export component AppWindow inherits Window {
     in property <bool> keep-on-top: true;
     default-font-family: root.ui-font-family;
     in property <string> ui-font-family: "Helvetica Neue";
+    in-out property <bool> black-mode <=> DesktopStyle.black-mode;
     in property <bool> device-mode: true;
     in property <bool> presentation-mode: false;
     out property <length> presentation-scroll-y: presentation-view.scroll-y;
@@ -603,15 +604,16 @@ export component AppWindow inherits Window {
             x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
             width: 296px * root.s; height: (296px * 76.5 / 39.6) * root.s;
             // SVG keeps gradient curves consistent in native and software renderers.
-            Image { source: @image-url("icons/device-shell.svg"); width: parent.width; height: parent.height; image-fit: contain; }
+            if root.black-mode: BlackShell { s: root.s; }
+            if !root.black-mode: Image { source: @image-url("icons/device-shell.svg"); width: parent.width; height: parent.height; image-fit: contain; }
             // Native dragging from the narrow bezel, without touching display gestures.
             WindowMoveArea {}
             Rectangle {
                 x: (parent.width - self.width) / 2; y: parent.height - 92px * root.s;
                 width: 68px * root.s; height: self.width; border-radius: self.width / 2;
-                background: home-touch.pressed ? #deddd5 : #eeede5;
-                border-width: 1px * root.s; border-color: #b9bdc2;
-                Rectangle { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: 30px * root.s; height: self.width; border-radius: self.width / 2; border-width: 1.5px * root.s; border-color: #a7adb5; background: transparent; }
+                background: DesktopStyle.black-mode ? (home-touch.pressed ? #303237 : #191a1e) : home-touch.pressed ? #deddd5 : #eeede5;
+                border-width: 1px * root.s; border-color: DesktopStyle.rule(#b9bdc2);
+                Rectangle { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: 30px * root.s; height: self.width; border-radius: self.width / 2; border-width: 1.5px * root.s; border-color: DesktopStyle.black-mode ? #71747d : #a7adb5; background: transparent; }
                 home-touch := TouchArea { clicked => { root.command("home"); keyboard.focus(); } }
             }
         }
@@ -619,7 +621,7 @@ export component AppWindow inherits Window {
             visible: root.screen != 9;
             x: (parent.width - self.width) / 2;
             y: root.device-mode ? (parent.height - (296px * 76.5 / 39.6) * root.s) / 2 + 36px * root.s : (parent.height - self.height) / 2;
-            width: 240px * root.s; height: 432px * root.s; clip: true; background: #fff;
+            width: 240px * root.s; height: 432px * root.s; clip: true; background: DesktopStyle.page;
             border-width: 1px * root.s; border-color: #101010;
             Rectangle {
                 visible: root.transition-active;
@@ -634,29 +636,29 @@ export component AppWindow inherits Window {
             }
             Rectangle {
                 x: 0px; y: 0px; height: 26px * root.s;
-                background: root.previous-rating-visible ? black : root.previous-screen == 0 || root.previous-screen == 2 ? @linear-gradient(180deg, #50515d, #32343e) : @linear-gradient(180deg, #f8f8f8, #b4b7bb);
-                if !root.previous-artwork-list && !root.previous-playlist-list && !root.previous-playlist-content && !root.previous-music-list: Text { x: 5px * root.s; width: parent.width - 10px * root.s; text: root.clock-text; font-size: 13px * root.s; font-weight: 700; color: root.previous-rating-visible || root.previous-screen == 0 || root.previous-screen == 2 ? white : #333; horizontal-alignment: center; }
+                background: root.black-mode || root.previous-rating-visible ? black : root.previous-screen == 0 || root.previous-screen == 2 ? @linear-gradient(180deg, #50515d, #32343e) : @linear-gradient(180deg, #f8f8f8, #b4b7bb);
+                if !root.previous-artwork-list && !root.previous-playlist-list && !root.previous-playlist-content && !root.previous-music-list: Text { x: 5px * root.s; width: parent.width - 10px * root.s; text: root.clock-text; font-size: 13px * root.s; font-weight: 700; color: root.black-mode || root.previous-rating-visible || root.previous-screen == 0 || root.previous-screen == 2 ? white : #333; horizontal-alignment: center; }
                 if root.previous-screen == 2: Rectangle {
                     x: 0px; y: 0px; width: 65px * root.s; height: parent.height;
                     Image { x: 6px * root.s; y: 7px * root.s; width: 7px * root.s; height: 12px * root.s; source: @image-url("../assets/icons/chevron-left.svg"); colorize: white; }
                     Text { x: 17px * root.s; width: parent.width - self.x; text: I18n.tr("Back"); font-size: 11px * root.s; color: white; vertical-alignment: center; overflow: elide; }
                     TouchArea { enabled: false; clicked => { root.command("back"); keyboard.focus(); } }
                 }
-                if root.previous-artwork-list || root.previous-playlist-list || root.previous-playlist-content || root.previous-music-list: Text { x: 6px * root.s; width: 164px * root.s; text: root.previous-screen-title; font-size: 16px * root.s; font-weight: 700; color: #222; overflow: elide; }
+                if root.previous-artwork-list || root.previous-playlist-list || root.previous-playlist-content || root.previous-music-list: Text { x: 6px * root.s; width: 164px * root.s; text: root.previous-screen-title; font-size: 16px * root.s; font-weight: 700; color: DesktopStyle.ink(#222); overflow: elide; }
                 if root.previous-artwork-list || root.previous-playlist-list || root.previous-playlist-content || root.previous-music-list: TouchArea { x: 0px; y: 0px; width: 184px * root.s; clicked => { root.command("back"); keyboard.focus(); } }
-                if root.playing: Image { x: 191px * root.s; y: 8px * root.s; width: 8px * root.s; height: 8px * root.s; source: @image-url("../assets/icons/play.svg"); colorize: root.previous-screen == 0 || root.previous-screen == 2 ? #eee : #2a73be; }
-                if root.audio-output-headphones: Image { x: 176px * root.s; y: 7px * root.s; width: 11px * root.s; height: 11px * root.s; source: @image-url("../assets/icons/headphones.svg"); colorize: root.previous-rating-visible || root.previous-screen == 0 || root.previous-screen == 2 ? #eee : #496b8b; }
-                DesktopBattery { x: 212px * root.s; y: 8px * root.s; s: root.s; level: root.battery-level; charging: root.battery-charging; dark: root.previous-rating-visible || root.previous-screen == 0 || root.previous-screen == 2; }
+                if root.playing: Image { x: 191px * root.s; y: 8px * root.s; width: 8px * root.s; height: 8px * root.s; source: @image-url("../assets/icons/play.svg"); colorize: root.black-mode || root.previous-screen == 0 || root.previous-screen == 2 ? #eee : #2a73be; }
+                if root.audio-output-headphones: Image { x: 176px * root.s; y: 7px * root.s; width: 11px * root.s; height: 11px * root.s; source: @image-url("../assets/icons/headphones.svg"); colorize: root.black-mode || root.previous-rating-visible || root.previous-screen == 0 || root.previous-screen == 2 ? #eee : #496b8b; }
+                DesktopBattery { x: 212px * root.s; y: 8px * root.s; s: root.s; level: root.battery-level; charging: root.battery-charging; dark: root.black-mode || root.previous-rating-visible || root.previous-screen == 0 || root.previous-screen == 2; }
                 TouchArea { x: 206px * root.s; width: 34px * root.s; height: parent.height; clicked => { root.native-status-open = !root.native-status-open; keyboard.focus(); } }
             }
             Rectangle {
                 visible: root.previous-screen != 0 && root.previous-screen != 2 && !root.previous-artwork-list && !root.previous-playlist-list && !root.previous-playlist-content && !root.previous-music-list;
                 y: 26px * root.s; height: 38px * root.s;
-                background: root.previous-rating-visible ? black : @linear-gradient(180deg, #f1f2f3, #aeb3b8); border-width: 1px * root.s; border-color: root.previous-rating-visible ? black : #969ca1;
-                Text { x: 51px * root.s; width: parent.width - 102px * root.s; text: root.previous-screen-title; font-size: 16px * root.s; font-weight: 700; color: root.previous-rating-visible ? white : #252a30; horizontal-alignment: center; overflow: elide; }
+                background: root.black-mode || root.previous-rating-visible ? black : @linear-gradient(180deg, #f1f2f3, #aeb3b8); border-width: 1px * root.s; border-color: root.black-mode || root.previous-rating-visible ? black : #969ca1;
+                Text { x: 51px * root.s; width: parent.width - 102px * root.s; text: root.previous-screen-title; font-size: 16px * root.s; font-weight: 700; color: root.black-mode || root.previous-rating-visible ? white : #252a30; horizontal-alignment: center; overflow: elide; }
                 Rectangle {
                     x: 5px * root.s; y: 6px * root.s; width: 39px * root.s; height: 26px * root.s;
-                    border-radius: 5px * root.s; border-width: 1px * root.s; border-color: #808891; background: root.previous-rating-visible ? #222 : @linear-gradient(180deg, #d9e0e5, #99a3af);
+                    border-radius: 5px * root.s; border-width: 1px * root.s; border-color: #808891; background: root.black-mode || root.previous-rating-visible ? #222 : @linear-gradient(180deg, #d9e0e5, #99a3af);
                     Image { source: @image-url("../assets/icons/chevron-left.svg"); colorize: #fff; x: 14px * root.s; y: 6px * root.s; width: 10px * root.s; height: 14px * root.s; }
                     TouchArea { clicked => { root.command("back"); keyboard.focus(); } }
                 }
@@ -686,7 +688,7 @@ export component AppWindow inherits Window {
                 y: 64px * root.s; height: 368px * root.s; width: parent.width;
                 s: root.s; enabled: false; data: root.comment-data; scroll-y: root.previous-comment-scroll;
             }
-            if root.previous-screen == 4: Text { y: 100px * root.s; height: 250px * root.s; text: root.previous-screen-title + "\n\n" + I18n.tr("This app is not available yet.") + "\n" + I18n.tr("Press Shift + H to return Home."); font-size: 14px * root.s; color: #666; horizontal-alignment: center; vertical-alignment: center; }
+            if root.previous-screen == 4: Text { y: 100px * root.s; height: 250px * root.s; text: root.previous-screen-title + "\n\n" + I18n.tr("This app is not available yet.") + "\n" + I18n.tr("Press Shift + H to return Home."); font-size: 14px * root.s; color: DesktopStyle.muted(#666); horizontal-alignment: center; vertical-alignment: center; }
             previous-now-playing := NowPlayingView {
                 netease-mode: root.netease-active;
                 visible: root.previous-screen == 2; y: 26px * root.s; height: 406px * root.s; s: root.s;
@@ -722,29 +724,29 @@ export component AppWindow inherits Window {
             }
             Rectangle {
                 x: 0px; y: 0px; height: 26px * root.s;
-                background: root.rating-visible ? black : (root.screen == 0 || root.screen == 2 || root.screen == 10) ? @linear-gradient(180deg, #50515d, #32343e) : @linear-gradient(180deg, #f8f8f8, #b4b7bb);
-                if !root.artwork-list && !root.playlist-list && !root.playlist-content && !root.music-list: Text { x: 5px * root.s; width: parent.width - 10px * root.s; text: root.clock-text; font-size: 13px * root.s; font-weight: 700; color: root.rating-visible || (root.screen == 0 || root.screen == 2 || root.screen == 10) ? white : #333; horizontal-alignment: center; }
+                background: root.black-mode || root.rating-visible ? black : (root.screen == 0 || root.screen == 2 || root.screen == 10) ? @linear-gradient(180deg, #50515d, #32343e) : @linear-gradient(180deg, #f8f8f8, #b4b7bb);
+                if !root.artwork-list && !root.playlist-list && !root.playlist-content && !root.music-list: Text { x: 5px * root.s; width: parent.width - 10px * root.s; text: root.clock-text; font-size: 13px * root.s; font-weight: 700; color: root.black-mode || root.rating-visible || (root.screen == 0 || root.screen == 2 || root.screen == 10) ? white : #333; horizontal-alignment: center; }
                 if root.screen == 2 || root.screen == 10: Rectangle {
                     x: 0px; y: 0px; width: 65px * root.s; height: parent.height;
                     Image { x: 6px * root.s; y: 7px * root.s; width: 7px * root.s; height: 12px * root.s; source: @image-url("../assets/icons/chevron-left.svg"); colorize: white; }
                     Text { x: 17px * root.s; width: parent.width - self.x; text: I18n.tr("Back"); font-size: 11px * root.s; color: white; vertical-alignment: center; overflow: elide; }
                     TouchArea { enabled: root.screen == 10 ? podcast-player.navigation-enabled : now-playing.navigation-enabled; clicked => { root.command("back"); keyboard.focus(); } }
                 }
-                if root.artwork-list || root.playlist-list || root.playlist-content || root.music-list: Text { x: 6px * root.s; width: 164px * root.s; text: root.screen-title; font-size: 16px * root.s; font-weight: 700; color: #222; overflow: elide; }
+                if root.artwork-list || root.playlist-list || root.playlist-content || root.music-list: Text { x: 6px * root.s; width: 164px * root.s; text: root.screen-title; font-size: 16px * root.s; font-weight: 700; color: DesktopStyle.ink(#222); overflow: elide; }
                 if root.artwork-list || root.playlist-list || root.playlist-content || root.music-list: TouchArea { x: 0px; y: 0px; width: 184px * root.s; clicked => { root.command("back"); keyboard.focus(); } }
-                if root.playing: Image { x: 191px * root.s; y: 8px * root.s; width: 8px * root.s; height: 8px * root.s; source: @image-url("../assets/icons/play.svg"); colorize: (root.screen == 0 || root.screen == 2 || root.screen == 10) ? #eee : #2a73be; }
-                if root.audio-output-headphones: Image { x: 176px * root.s; y: 7px * root.s; width: 11px * root.s; height: 11px * root.s; source: @image-url("../assets/icons/headphones.svg"); colorize: root.rating-visible || root.screen == 0 || root.screen == 2 || root.screen == 10 ? #eee : #496b8b; }
-                DesktopBattery { x: 212px * root.s; y: 8px * root.s; s: root.s; level: root.battery-level; charging: root.battery-charging; dark: root.rating-visible || root.screen == 0 || root.screen == 2 || root.screen == 10; }
+                if root.playing: Image { x: 191px * root.s; y: 8px * root.s; width: 8px * root.s; height: 8px * root.s; source: @image-url("../assets/icons/play.svg"); colorize: root.black-mode || (root.screen == 0 || root.screen == 2 || root.screen == 10) ? #eee : #2a73be; }
+                if root.audio-output-headphones: Image { x: 176px * root.s; y: 7px * root.s; width: 11px * root.s; height: 11px * root.s; source: @image-url("../assets/icons/headphones.svg"); colorize: root.black-mode || root.rating-visible || root.screen == 0 || root.screen == 2 || root.screen == 10 ? #eee : #496b8b; }
+                DesktopBattery { x: 212px * root.s; y: 8px * root.s; s: root.s; level: root.battery-level; charging: root.battery-charging; dark: root.black-mode || root.rating-visible || root.screen == 0 || root.screen == 2 || root.screen == 10; }
                 TouchArea { x: 206px * root.s; width: 34px * root.s; height: parent.height; clicked => { root.native-status-open = !root.native-status-open; keyboard.focus(); } }
             }
             Rectangle {
                 visible: root.screen != 0 && root.screen != 2 && root.screen != 10 && !root.artwork-list && !root.playlist-list && !root.playlist-content && !root.music-list;
                 y: 26px * root.s; height: 38px * root.s;
-                background: root.rating-visible ? black : @linear-gradient(180deg, #f1f2f3, #aeb3b8); border-width: 1px * root.s; border-color: root.rating-visible ? black : #969ca1;
-                Text { x: 51px * root.s; width: parent.width - 102px * root.s; text: root.screen-title; font-size: 16px * root.s; font-weight: 700; color: root.rating-visible ? white : #252a30; horizontal-alignment: center; overflow: elide; }
+                background: root.black-mode || root.rating-visible ? black : @linear-gradient(180deg, #f1f2f3, #aeb3b8); border-width: 1px * root.s; border-color: root.black-mode || root.rating-visible ? black : #969ca1;
+                Text { x: 51px * root.s; width: parent.width - 102px * root.s; text: root.screen-title; font-size: 16px * root.s; font-weight: 700; color: root.black-mode || root.rating-visible ? white : #252a30; horizontal-alignment: center; overflow: elide; }
                 Rectangle {
                     x: 5px * root.s; y: 6px * root.s; width: 39px * root.s; height: 26px * root.s;
-                    border-radius: 5px * root.s; border-width: 1px * root.s; border-color: #808891; background: root.rating-visible ? #222 : @linear-gradient(180deg, #d9e0e5, #99a3af);
+                    border-radius: 5px * root.s; border-width: 1px * root.s; border-color: #808891; background: root.black-mode || root.rating-visible ? #222 : @linear-gradient(180deg, #d9e0e5, #99a3af);
                     Image { source: @image-url("../assets/icons/chevron-left.svg"); colorize: #fff; x: 14px * root.s; y: 6px * root.s; width: 10px * root.s; height: 14px * root.s; }
                     TouchArea { clicked => { root.command("back"); keyboard.focus(); } }
                 }
@@ -799,13 +801,13 @@ export component AppWindow inherits Window {
                 back => { root.command("back"); keyboard.focus(); }
             }
             if root.screen == 11: Rectangle {
-                y: 64px * root.s; width: parent.width; height: 368px * root.s; background: white;
+                y: 64px * root.s; width: parent.width; height: 368px * root.s; background: DesktopStyle.page;
                 Text {
                     x: 10px * root.s; width: parent.width - 20px * root.s;
                     y: (root.netease-qr.width > 0 ? 16px : 122px) * root.s;
                     height: (root.netease-qr.width > 0 ? 42px : 94px) * root.s;
                     text: root.netease-message; wrap: word-wrap; horizontal-alignment: center; vertical-alignment: center;
-                    color: #252a30; font-size: 13px * root.s; font-weight: 600;
+                    color: DesktopStyle.ink(#252a30); font-size: 13px * root.s; font-weight: 600;
                 }
                 Image {
                     width: 202px * root.s; height: self.width; x: (parent.width - self.width) / 2; y: 62px * root.s;
@@ -813,7 +815,7 @@ export component AppWindow inherits Window {
                 }
                 Text {
                     y: 268px * root.s; height: 32px * root.s; width: parent.width; horizontal-alignment: center;
-                    text: I18n.tr("macOS saves login in Keychain"); color: #686c73; font-size: 11px * root.s;
+                    text: I18n.tr("macOS saves login in Keychain"); color: DesktopStyle.muted(#686c73); font-size: 11px * root.s;
                 }
                 Rectangle {
                     x: 40px * root.s; y: 304px * root.s; width: 160px * root.s; height: 34px * root.s;
@@ -823,13 +825,13 @@ export component AppWindow inherits Window {
                     refresh-qr := TouchArea { clicked => { root.item-clicked(0); keyboard.focus(); } }
                 }
             }
-            if root.screen == 4: Text { y: 100px * root.s; height: 250px * root.s; text: root.screen-title + "\n\n" + I18n.tr("This app is not available yet.") + "\n" + I18n.tr("Press Shift + H to return Home."); font-size: 14px * root.s; color: #666; horizontal-alignment: center; vertical-alignment: center; }
+            if root.screen == 4: Text { y: 100px * root.s; height: 250px * root.s; text: root.screen-title + "\n\n" + I18n.tr("This app is not available yet.") + "\n" + I18n.tr("Press Shift + H to return Home."); font-size: 14px * root.s; color: DesktopStyle.muted(#666); horizontal-alignment: center; vertical-alignment: center; }
             if root.podcast-detail: Rectangle {
-                y: library.y + library.height; height: 432px * root.s - self.y; background: #f8f5fa;
+                y: library.y + library.height; height: 432px * root.s - self.y; background: DesktopStyle.panel(#f8f5fa);
                 Flickable {
                     x: 10px * root.s; y: 8px * root.s; width: parent.width - 20px * root.s; height: parent.height - 16px * root.s;
                     content-height: description-text.preferred-height;
-                    description-text := Text { width: parent.width; text: root.podcast-description; wrap: word-wrap; font-size: 12px * root.s; color: #51465a; }
+                    description-text := Text { width: parent.width; text: root.podcast-description; wrap: word-wrap; font-size: 12px * root.s; color: DesktopStyle.muted(#51465a); }
                 }
             }
             podcast-player := NowPlayingView {
@@ -1041,7 +1043,7 @@ export component AppWindow inherits Window {
                 TouchArea { }
                 SurfaceText { x: 12px * root.s; y: 12px * root.s; width: parent.width - 48px * root.s; height: 25px * root.s; text: I18n.tr("Keyboard Shortcuts"); font-size: 14px * root.s; font-weight: 600; color: DesktopStyle.text; overflow: elide; }
                 Rectangle {
-                    x: parent.width - 34px * root.s; y: 12px * root.s; width: 24px * root.s; height: self.width; border-radius: self.width / 2; background: #dfe4eb;
+                    x: parent.width - 34px * root.s; y: 12px * root.s; width: 24px * root.s; height: self.width; border-radius: self.width / 2; background: DesktopStyle.panel(#dfe4eb);
                     SurfaceText { text: "×"; font-size: 20px * root.s; color: DesktopStyle.secondary; horizontal-alignment: center; vertical-alignment: center; }
                     TouchArea { mouse-cursor: pointer; clicked => { root.command("close_shortcuts"); } }
                 }

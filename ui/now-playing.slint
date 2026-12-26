@@ -1,3 +1,4 @@
+import { DesktopStyle } from "desktop-surfaces.slint";
 import { ElasticFlickable } from "overscroll.slint";
 import { BackScroll } from "back-scroll.slint";
 import { IconButton, NanoSlider } from "components.slint";
@@ -109,7 +110,7 @@ export component NowPlayingView inherits Rectangle {
     changed navigation-enabled => { if root.navigation-enabled { root.lyric-following = true; root.follow-lyric(); } }
     changed overlay-visible => { if root.overlay-visible { root.lyric-following = true; root.follow-lyric(); } }
     changed lyrics-visible => { if root.lyrics-visible { root.lyric-following = true; root.follow-lyric(); } }
-    background: #13141a;
+    background: DesktopStyle.black-mode ? black : #13141a;
 
     // The title strip, full-width cover and transport follow the seventh-generation nano.
     PlaybackBackArea {
@@ -117,7 +118,7 @@ export component NowPlayingView inherits Rectangle {
         s: root.s; enabled: root.navigation-enabled;
         back => { root.back(); }
         Rectangle {
-            background: @linear-gradient(180deg, #454650, #292b34 50%, #181a23);
+            background: DesktopStyle.black-mode ? black : @linear-gradient(180deg, #454650, #292b34 50%, #181a23);
             Rectangle { x: 0px; y: 0px; width: parent.width; height: 1px * root.s; background: #ffffff15; }
             // Reserve equal gutters so the trailing Practice button never shifts the artist.
             Text { x: (root.practice-available && !root.spoken-mode ? 56px : 10px) * root.s; y: 3px * root.s; width: parent.width - 2 * self.x; height: 15px * root.s; text: root.has-track ? root.artist : "iPod nano"; color: #e7e8ee; horizontal-alignment: center; font-size: 12px * root.s; font-weight: 600; overflow: elide; }
@@ -133,7 +134,7 @@ export component NowPlayingView inherits Rectangle {
     }
     art := Rectangle {
         y: 56px * root.s; width: root.width; height: root.height - 56px * root.s - 110px * root.s; clip: true;
-        background: @linear-gradient(180deg, #30333d, #161820);
+        background: DesktopStyle.black-mode ? black : @linear-gradient(180deg, #30333d, #161820);
         if root.artwork.width > 0: Image { x: 0px; y: 0px; width: parent.width; height: parent.height; source: root.artwork; image-fit: contain; }
         if root.artwork.width == 0: Image {
             x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
@@ -146,7 +147,7 @@ export component NowPlayingView inherits Rectangle {
             TouchArea { clicked => { root.toggle-overlay(); } }
         }
         if root.overlay-visible || (root.selection-visible && root.selected >= 4): Rectangle {
-            background: !root.lyrics-visible ? transparent : root.netease-mode ? #0b1426b8 : #151b2e88;
+            background: !root.lyrics-visible ? transparent : DesktopStyle.black-mode ? #000b : root.netease-mode ? #0b1426b8 : #151b2e88;
             // Playback position sits over the cover, above the secondary controls.
             Rectangle {
                 x: 0px; y: 0px; width: parent.width; height: 60px * root.s; background: @linear-gradient(180deg, #d7daed88, #8a92b655);
@@ -315,7 +316,7 @@ export component NowPlayingView inherits Rectangle {
     }
     Rectangle {
         y: art.y + art.height; height: root.height - self.y;
-        background: @linear-gradient(180deg, #444650 0%, #262936 48%, #131620 51%, #080b13 100%);
+        background: DesktopStyle.black-mode ? black : @linear-gradient(180deg, #444650 0%, #262936 48%, #131620 51%, #080b13 100%);
         Rectangle { x: 0px; y: 0px; width: parent.width; height: 1px * root.s; background: #d3d9f466; }
         for separator in 2: Rectangle { x: (separator + 1) * 80px * root.s; y: 7px * root.s; width: 1px * root.s; height: 61px * root.s; background: @linear-gradient(180deg, #ffffff22, #ffffff08); }
         for icon[index] in [@image-url("../assets/icons/previous.svg"), root.playing ? @image-url("../assets/icons/pause.svg") : @image-url("../assets/icons/play.svg"), @image-url("../assets/icons/next.svg")]: IconButton {

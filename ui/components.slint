@@ -1,3 +1,4 @@
+import { DesktopStyle } from "desktop-surfaces.slint";
 // NanoSlider's drag mapping is adapted from Slint's MIT-licensed fancy_demo Slider.
 // Copyright © SixtyFPS GmbH <info@slint.dev>. See licenses/slint-examples-MIT.txt.
 import { I18n } from "i18n.slint";
@@ -13,8 +14,8 @@ export component NanoActionButton inherits Rectangle {
     height: 32px * root.s;
     border-radius: (root.modern ? 10px : 5px) * root.s; border-width: (root.modern ? 0px : 1px) * root.s;
     border-color: root.primary ? #255e99 : #9ba3ab;
-    background: root.modern ? (!root.enabled ? #e2e6ec : root.primary ? (touch.pressed ? #0061d0 : #007aff) : (touch.pressed ? #d7e6fc : #ffffffe0)) : (!root.enabled ? #d9dee3 : (touch.pressed ? #8795a4 : (root.primary ? @linear-gradient(180deg, #619ed7, #2b6caf) : @linear-gradient(180deg, #fff, #d7dce2))));
-    Text { text: I18n.tr(root.label); font-family: root.modern ? "Helvetica Neue" : ""; font-size: root.text-size; font-weight: 600; color: !root.enabled ? #88929d : root.modern ? (root.primary ? white : #007aff) : (root.primary ? white : #263441); horizontal-alignment: center; vertical-alignment: center; }
+    background: root.modern ? (!root.enabled ? DesktopStyle.panel(#e2e6ec) : root.primary ? (touch.pressed ? #0061d0 : #007aff) : (touch.pressed ? DesktopStyle.panel(#d7e6fc) : DesktopStyle.card)) : (!root.enabled ? #d9dee3 : (touch.pressed ? #8795a4 : (root.primary ? @linear-gradient(180deg, #619ed7, #2b6caf) : @linear-gradient(180deg, #fff, #d7dce2))));
+    Text { text: I18n.tr(root.label); font-family: root.modern ? "Helvetica Neue" : ""; font-size: root.text-size; font-weight: 600; color: !root.enabled ? #88929d : root.modern ? (root.primary ? white : DesktopStyle.accent) : (root.primary ? white : #263441); horizontal-alignment: center; vertical-alignment: center; }
     touch := TouchArea { enabled: root.enabled; mouse-cursor: root.modern ? pointer : default; clicked => { root.clicked(); } }
 }
 

@@ -169,4 +169,57 @@ fn desktop_vim_modes() {
         controller.borrow().state.navigation.current().screen,
         Screen::Home
     );
+
+    tick(350);
+    assert!(!ui.get_black_mode());
+    command(&ui, "black");
+    assert!(ui.get_black_mode());
+    snapshot(&ui, "black-home");
+    command(&ui, "settings");
+    tick(350);
+    snapshot(&ui, "black-settings");
+    command(&ui, "search");
+    assert!(ui.get_search_focused());
+    snapshot(&ui, "black-search");
+    type_keys(&ui, "jk");
+    command(&ui, "help");
+    assert!(ui.get_manual_open());
+    snapshot(&ui, "black-help");
+    let settings_path = directory.path().join("settings.json");
+    assert!(
+        nano_music_player::app::config::Settings::load(&settings_path)
+            .unwrap()
+            .black_mode
+    );
+    command(&ui, "light");
+    assert!(!ui.get_black_mode());
+    assert!(ui.get_manual_open());
+    assert!(
+        !nano_music_player::app::config::Settings::load(&settings_path)
+            .unwrap()
+            .black_mode
+    );
+    key(&ui, "h");
+    assert_eq!(ui.get_search_text(), text);
+    command(&ui, "home");
+    tick(350);
+    controller.borrow_mut().state.language =
+        nano_music_player::app::i18n::Language::SimplifiedChinese;
+    controller.borrow_mut().initialize(&ui);
+    controller.borrow_mut().execute(&ui, Action::ScreenMode);
+    command(&ui, "black");
+    command(&ui, "help");
+    assert!(ui.get_manual_open());
+    snapshot(&ui, "black-zh");
+    key(&ui, Key::End);
+    snapshot(&ui, "black-zh-end");
+
+    // A new controller and window must pick up the saved preference.
+    ui.hide().unwrap();
+    drop(ui);
+    drop(controller);
+    let restored = AppWindow::new().unwrap();
+    let mut player = Controller::new(directory.path().to_owned());
+    player.initialize(&restored);
+    assert!(restored.get_black_mode());
 }
