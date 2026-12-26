@@ -120,13 +120,6 @@ impl Dispatcher {
             {
                 FindOnlineLyrics
             }
-            // Plain R uses the existing repeat binding outside the song interface.
-            // Customized bindings still win, and a remapped Repeat key stays Repeat.
-            (CycleRepeat, Surface::NowPlaying | Surface::NowPlayingVolume)
-                if press.key == Key::Letter('r') && press.modifiers == Modifiers::default() =>
-            {
-                ToggleRomaji
-            }
             (ToggleRomaji, Surface::Home | Surface::Library | Surface::Placeholder) => {
                 return Dispatch::Consumed;
             }
@@ -137,10 +130,14 @@ impl Dispatcher {
             (NavigateRight, _) => Activate,
             (Left, Surface::Library | Surface::Placeholder | Surface::SubtitleMenu) => Back,
             (Right, Surface::Library | Surface::SubtitleMenu) => Activate,
-            (Left, Surface::NowPlaying | Surface::VideoPlaying) => SeekBackward,
-            (Right, Surface::NowPlaying | Surface::VideoPlaying) => SeekForward,
-            (Left, Surface::NowPlayingVolume | Surface::VideoPlayingVolume) => VolumeDown,
-            (Right, Surface::NowPlayingVolume | Surface::VideoPlayingVolume) => VolumeUp,
+            (Left, Surface::NowPlaying | Surface::NowPlayingVolume | Surface::VideoPlaying) => {
+                SeekBackward
+            }
+            (Right, Surface::NowPlaying | Surface::NowPlayingVolume | Surface::VideoPlaying) => {
+                SeekForward
+            }
+            (Left, Surface::VideoPlayingVolume) => VolumeDown,
+            (Right, Surface::VideoPlayingVolume) => VolumeUp,
             (Right, Surface::Placeholder) => return Dispatch::Consumed,
             (action, _) => action,
         };

@@ -16,6 +16,7 @@ pub enum Action {
     TogglePlay,
     NextTrack,
     PreviousTrack,
+    SkipToPrevious,
     VolumeUp,
     VolumeDown,
     ToggleMute,
@@ -55,6 +56,8 @@ pub enum Action {
     ShowShortcuts,
     CloseShortcuts,
     FinishSearchEditing,
+    SeekBackwardOne,
+    SeekForwardTen,
     SeekBackward,
     SeekForward,
     ToggleLyrics,
@@ -107,6 +110,7 @@ impl Action {
             Self::TogglePlay
             | Self::NextTrack
             | Self::PreviousTrack
+            | Self::SkipToPrevious
             | Self::VolumeUp
             | Self::VolumeDown
             | Self::ToggleMute
@@ -115,6 +119,8 @@ impl Action {
             | Self::ShuffleAll
             | Self::CycleRepeat
             | Self::NowPlaying
+            | Self::SeekBackwardOne
+            | Self::SeekForwardTen
             | Self::SeekBackward
             | Self::SeekForward
             | Self::ToggleLyrics => Category::Playback,
@@ -177,6 +183,8 @@ impl Action {
                 | Self::NavigateRight
                 | Self::VolumeUp
                 | Self::VolumeDown
+                | Self::SeekBackwardOne
+                | Self::SeekForwardTen
                 | Self::SeekBackward
                 | Self::SeekForward
                 | Self::ZoomIn
@@ -197,6 +205,7 @@ impl Action {
             Self::NavigateRight => "Right / open item",
             Self::TogglePlay => "Play / Pause",
             Self::NextTrack => "Next track",
+            Self::SkipToPrevious => "Go directly to previous track",
             Self::PreviousTrack => "Previous track",
             Self::VolumeUp => "Increase volume (hold to repeat)",
             Self::VolumeDown => "Decrease volume (hold to repeat)",
@@ -243,6 +252,8 @@ impl Action {
             Self::ShowShortcuts => "Keyboard shortcuts",
             Self::CloseShortcuts => "Close keyboard shortcuts",
             Self::FinishSearchEditing => "Browse search results",
+            Self::SeekBackwardOne => "Seek back 1 second",
+            Self::SeekForwardTen => "Seek forward 10 seconds",
             Self::SeekBackward => "Seek back 5 seconds",
             Self::SeekForward => "Seek forward 5 seconds",
             Self::ToggleLyrics => "Show / hide lyrics",
@@ -280,6 +291,7 @@ impl Action {
         Self::TogglePlay,
         Self::NextTrack,
         Self::PreviousTrack,
+        Self::SkipToPrevious,
         Self::VolumeUp,
         Self::VolumeDown,
         Self::ToggleMute,
@@ -305,6 +317,8 @@ impl Action {
         Self::ToggleLyrics,
         Self::ToggleOverlay,
         Self::TrackList,
+        Self::SeekBackwardOne,
+        Self::SeekForwardTen,
         Self::SeekBackward,
         Self::SeekForward,
         Self::ImportFolder,

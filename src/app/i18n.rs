@@ -1456,6 +1456,11 @@ const CATALOG: &[(&str, &str, &str)] = &[
         "見つからないビデオを削除しました",
     ),
     ("Next track", "下一首", "次の曲"),
+    (
+        "Go directly to previous track",
+        "直接切到上一首",
+        "すぐに前の曲へ",
+    ),
     ("Previous track", "上一首", "前の曲"),
     (
         "Use lowercase ASCII letters, digits, punctuation or F1–F24",
@@ -2596,6 +2601,8 @@ const CATALOG: &[(&str, &str, &str)] = &[
         "キーボードショートカットを閉じる",
     ),
     ("Browse search results", "浏览搜索结果", "検索結果を表示"),
+    ("Seek back 1 second", "后退 1 秒", "1 秒戻る"),
+    ("Seek forward 10 seconds", "前进 10 秒", "10 秒進む"),
     ("Seek back 5 seconds", "后退 5 秒", "5 秒戻る"),
     ("Seek forward 5 seconds", "前进 5 秒", "5 秒進む"),
     (

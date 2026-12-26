@@ -109,6 +109,56 @@ pub struct Keymap {
 
 impl Default for Keymap {
     fn default() -> Self {
+        let mut map = Self::v9_defaults();
+        map.add_playback_keys();
+        map
+    }
+}
+
+impl Keymap {
+    fn add_playback_keys(&mut self) {
+        use Action::*;
+        use Key::*;
+        let old = Self::v9_defaults();
+        for (key, shift, action) in [
+            (Character('['), false, SkipToPrevious),
+            (Character(']'), false, NextTrack),
+            (Minus, false, VolumeDown),
+            (Equals, false, VolumeUp),
+            (Letter('x'), false, SeekBackwardOne),
+            (Letter('x'), true, SeekBackward),
+            (Letter('v'), false, SeekForward),
+            (Letter('v'), true, SeekForwardTen),
+            (Letter('r'), true, ToggleRomaji),
+        ] {
+            // Preserve custom aliases and explicit removal of existing transport bindings.
+            let same_action = |binding: &&Binding| {
+                binding.action == action
+                    || (action == SkipToPrevious && binding.action == PreviousTrack)
+            };
+            let modifiers = Modifiers {
+                shift,
+                ..Default::default()
+            };
+            if self
+                .bindings
+                .iter()
+                .filter(same_action)
+                .eq(old.bindings.iter().filter(same_action))
+                && !self.bindings.iter().any(|b| b.matches(&key, modifiers))
+            {
+                self.bindings.push(Binding {
+                    key,
+                    action,
+                    modifiers,
+                    optional_shift: false,
+                });
+            }
+        }
+        self.version = 10;
+    }
+
+    fn v9_defaults() -> Self {
         use Action::{
             Activate, Back, CycleRepeat, DeviceMode, Home, ImportFolder, JumpToLetter, NextTrack,
             NowPlaying, PreviousTrack, ScreenMode, Search, SelectNext, SelectPrevious,
@@ -227,7 +277,7 @@ impl Default for Keymap {
 
 impl Keymap {
     pub fn validate(&self) -> Result<(), String> {
-        if !matches!(self.version, 1..=9) {
+        if !matches!(self.version, 1..=10) {
             return Err(format!(
                 "Unsupported shortcut file version: {}",
                 self.version
@@ -275,14 +325,14 @@ impl Keymap {
             // An explicitly empty map disables every shortcut, including in
             // files predating per-action defaults and the v8/v9 additions.
             if map.bindings.is_empty() {
-                if map.version < 9 {
-                    map.version = 9;
+                if map.version < 10 {
+                    map.version = 10;
                     map.save(path)?;
                 }
                 return Ok(map);
             }
             // Upgrade only exact shipped defaults. User-edited maps are preserved.
-            let mut v4 = Self::default();
+            let mut v4 = Self::v9_defaults();
             v4.bindings.retain(|b| {
                 !Action::PRACTICE.contains(&b.action) && b.action != Action::PresentationMode
             });
@@ -463,6 +513,10 @@ impl Keymap {
                 map.version = 9;
                 map.save(path)?;
             }
+            if map.version < 10 {
+                map.add_playback_keys();
+                map.save(path)?;
+            }
             Ok(map)
         } else {
             let map = Self::default();
@@ -492,7 +546,7 @@ impl Keymap {
         replace: bool,
     ) -> Result<Self, String> {
         let mut map = self.clone();
-        map.version = 9;
+        map.version = 10;
         if replace {
             map.bindings.retain(|b| b.action != action);
         }
@@ -569,8 +623,10 @@ impl Key {
             match c {
                 ' ' => Self::Space,
                 '+' => Self::Plus,
-                '=' => Self::Equals,
-                '-' => Self::Minus,
+                '【' | '［' => Self::Character('['),
+                '】' | '］' => Self::Character(']'),
+                '=' | '＝' => Self::Equals,
+                '-' | '−' => Self::Minus,
                 c if c.is_ascii_alphabetic() => Self::Letter(c.to_ascii_lowercase()),
                 c if c.is_ascii_digit() => Self::Digit(c),
                 c if c.is_ascii_punctuation() => Self::Character(c),
@@ -614,10 +670,40 @@ mod tests {
         }
     }
 
+    #[test]
+    fn playback_migration_respects_used_keys_custom_actions_and_removals() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("shortcuts.json");
+        let mut old = Keymap::v9_defaults();
+        old.bindings.retain(|b| b.action != Action::VolumeDown);
+        old.bindings.push(binding(Action::NextTrack, 'u'));
+        let mut taken = binding(Action::RefreshLibrary, 'x');
+        taken.optional_shift = true;
+        old.bindings.push(taken);
+        old.save(&path).unwrap();
+        let map = Keymap::load_or_create(&path).unwrap();
+        assert!(map.bindings.starts_with(&old.bindings));
+        assert!(
+            !map.bindings
+                .iter()
+                .any(|b| matches!(b.key, Key::Minus | Key::Character(']')) && !b.modifiers.primary)
+        );
+        assert!(
+            !map.bindings
+                .iter()
+                .any(|b| matches!(b.action, Action::SeekBackwardOne | Action::SeekBackward))
+        );
+        assert!(map.bindings.contains(&binding(Action::SeekForward, 'v')));
+        assert_eq!(
+            Keymap::load_or_create(&path).unwrap().bindings,
+            map.bindings
+        );
+    }
+
     fn v8_defaults() -> Keymap {
         let mut map = Keymap {
             version: 8,
-            ..Keymap::default()
+            ..Keymap::v9_defaults()
         };
         map.bindings
             .retain(|binding| binding.action != Action::PresentationMode);
@@ -644,12 +730,20 @@ mod tests {
         map
     }
 
-    fn without_practice_or_presentation(map: &Keymap) -> Vec<Binding> {
+    fn before_playback_and_practice_additions(map: &Keymap) -> Vec<Binding> {
         map.bindings
             .iter()
             .filter(|binding| {
                 !Action::PRACTICE.contains(&binding.action)
                     && binding.action != Action::PresentationMode
+                    && !matches!(
+                        binding.action,
+                        Action::SeekBackwardOne
+                            | Action::SeekBackward
+                            | Action::SeekForward
+                            | Action::SeekForwardTen
+                            | Action::ToggleRomaji
+                    )
             })
             .cloned()
             .collect()
@@ -751,7 +845,7 @@ mod tests {
         assert_eq!(&migrated.bindings[..old.bindings.len()], old.bindings);
         assert_eq!(
             migrated.bindings.len(),
-            old.bindings.len() + Action::PRACTICE.len() + 1
+            old.bindings.len() + Action::PRACTICE.len() + 1 + 9
         );
         assert_eq!(migrated.bindings, Keymap::default().bindings);
         assert_eq!(
@@ -791,7 +885,7 @@ mod tests {
                 .collect::<Vec<_>>(),
             [&custom]
         );
-        assert_eq!(migrated.bindings.len(), old.bindings.len() + 4);
+        assert_eq!(migrated.bindings.len(), old.bindings.len() + 4 + 8);
         migrated.validate().unwrap();
     }
 
@@ -862,7 +956,7 @@ mod tests {
         let old = v8_defaults();
         old.save(&path).unwrap();
         let migrated = Keymap::load_or_create(&path).unwrap();
-        assert_eq!(migrated.version, 9);
+        assert_eq!(migrated.version, 10);
         assert_eq!(migrated.bindings, Keymap::default().bindings);
         let bytes = std::fs::read(&path).unwrap();
         assert_eq!(
@@ -1125,7 +1219,7 @@ mod tests {
         let migrated = Keymap::load_or_create(&path).unwrap();
         assert_eq!(migrated.version, Keymap::default().version);
         assert_eq!(&migrated.bindings[..old.bindings.len()], old.bindings);
-        assert_eq!(migrated.bindings.len(), old.bindings.len() + 8);
+        assert_eq!(migrated.bindings.len(), old.bindings.len() + 8 + 9);
         for (key, action) in [
             ('b', Action::DeviceInformation),
             ('d', Action::TrackDetails),
@@ -1153,7 +1247,7 @@ mod tests {
         .unwrap();
         let migrated = Keymap::load_or_create(&path).unwrap();
         assert_eq!(migrated.version, Keymap::default().version);
-        assert_eq!(without_practice_or_presentation(&migrated), original);
+        assert_eq!(before_playback_and_practice_additions(&migrated), original);
     }
 
     #[test]
@@ -1181,7 +1275,7 @@ mod tests {
                 .any(|binding| binding.action == Action::DeviceInformation)
         );
         assert_eq!(
-            without_practice_or_presentation(&migrated).last(),
+            before_playback_and_practice_additions(&migrated).last(),
             Some(&binding(Action::TrackDetails, 'd'))
         );
     }
@@ -1190,7 +1284,7 @@ mod tests {
     fn explicit_empty_maps_and_unassigned_actions_stay_disabled() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("shortcuts.json");
-        for version in 1..=9 {
+        for version in 1..=10 {
             Keymap {
                 version,
                 bindings: Vec::new(),
@@ -1245,6 +1339,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("shortcuts.json");
         let mut legacy = v6_defaults();
+
         legacy.version = 1;
         legacy.bindings.retain(|binding| {
             !matches!(
@@ -1280,7 +1375,7 @@ mod tests {
         );
         assert_eq!(
             dispatcher.dispatch(&press('r', false), context(Surface::NowPlaying)),
-            Dispatch::Action(Action::ToggleRomaji)
+            Dispatch::Action(Action::CycleRepeat)
         );
         let remapped = dispatcher
             .keymap

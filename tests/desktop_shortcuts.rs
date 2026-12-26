@@ -31,10 +31,14 @@ fn key(ui: &AppWindow, text: impl Into<slint::SharedString>) {
 }
 
 fn home_key(ui: &AppWindow) {
+    shifted_key(ui, "H");
+}
+
+fn shifted_key(ui: &AppWindow, letter: &str) {
     ui.window().dispatch_event(WindowEvent::KeyPressed {
         text: Key::Shift.into(),
     });
-    key(ui, "H");
+    key(ui, letter);
     ui.window().dispatch_event(WindowEvent::KeyReleased {
         text: Key::Shift.into(),
     });
@@ -267,7 +271,7 @@ fn information_shortcuts_and_romaji_follow_controller_selection_and_modal_priori
     key(&ui, Key::Escape);
     assert!(!ui.get_shortcut_editor_open());
 
-    // A deterministic local validation error proves R requests missing/stale
+    // A deterministic local validation error proves Shift+R requests missing/stale
     // annotations, without relying on credentials or sending provider traffic.
     std::fs::write(
         directory.path().join("deepseek.json"),
@@ -277,7 +281,7 @@ fn information_shortcuts_and_romaji_follow_controller_selection_and_modal_priori
     controller.borrow_mut().state.current = Some(0);
     open(&ui, &controller, Screen::NowPlaying, 0);
     let original = controller.borrow().state.tracks[0].lyrics.clone();
-    key(&ui, "r");
+    shifted_key(&ui, "R");
     assert_eq!(
         controller.borrow().state.notice,
         "Invalid DeepSeek model name"
@@ -296,9 +300,9 @@ fn information_shortcuts_and_romaji_follow_controller_selection_and_modal_priori
         .state
         .romaji
         .insert(path.clone(), cached);
-    key(&ui, "r");
+    shifted_key(&ui, "R");
     assert!(controller.borrow().state.romaji_visible);
-    key(&ui, "r");
+    shifted_key(&ui, "R");
     assert!(!controller.borrow().state.romaji_visible);
     assert!(controller.borrow().state.romaji_generating.is_none());
     assert_eq!(controller.borrow().state.tracks[0].lyrics, original);
@@ -309,14 +313,14 @@ fn information_shortcuts_and_romaji_follow_controller_selection_and_modal_priori
     );
 
     controller.borrow_mut().state.tracks[0].lyrics = Lyrics::parse("[00:01]新しい歌詞");
-    key(&ui, "r");
+    shifted_key(&ui, "R");
     assert_eq!(
         controller.borrow().state.notice,
         "Invalid DeepSeek model name"
     );
     assert!(!controller.borrow().state.romaji_visible);
     controller.borrow_mut().state.romaji_generating = Some(directory.path().join("other.mp3"));
-    key(&ui, "r");
+    shifted_key(&ui, "R");
     assert!(
         !controller.borrow().state.romaji_visible,
         "a different song's request must not enable this song"

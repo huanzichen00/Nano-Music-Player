@@ -60,7 +60,7 @@ fn romaji_actions_target_the_selected_song_and_pin_the_lyrics_screen() {
 }
 
 #[test]
-fn plain_r_toggles_romaji_only_on_the_song_interface_and_respects_guards_and_customization() {
+fn shift_r_toggles_romaji_only_on_the_song_interface_and_respects_guards_and_customization() {
     let mut dispatcher = Dispatcher::new(Keymap::default());
     let mut press = KeyPress {
         key: Key::Letter('r'),
@@ -81,15 +81,18 @@ fn plain_r_toggles_romaji_only_on_the_song_interface_and_respects_guards_and_cus
         Surface::NowPlayingVolume,
     ] {
         context.surface = surface;
-        let action = if matches!(surface, Surface::NowPlaying | Surface::NowPlayingVolume) {
-            Action::ToggleRomaji
-        } else {
-            Action::CycleRepeat
-        };
+        press.modifiers.shift = false;
         assert_eq!(
             dispatcher.dispatch(&press, context),
-            Dispatch::Action(action)
+            Dispatch::Action(Action::CycleRepeat)
         );
+        press.modifiers.shift = true;
+        let expected = if matches!(surface, Surface::NowPlaying | Surface::NowPlayingVolume) {
+            Dispatch::Action(Action::ToggleRomaji)
+        } else {
+            Dispatch::Consumed
+        };
+        assert_eq!(dispatcher.dispatch(&press, context), expected);
     }
     context.surface = Surface::NowPlaying;
     press.repeat = true;
@@ -104,6 +107,7 @@ fn plain_r_toggles_romaji_only_on_the_song_interface_and_respects_guards_and_cus
     context.reference_open = true;
     assert_eq!(dispatcher.dispatch(&press, context), Dispatch::Consumed);
     context.reference_open = false;
+    press.modifiers.shift = false;
     dispatcher
         .keymap
         .bindings

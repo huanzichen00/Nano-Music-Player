@@ -154,6 +154,16 @@ fn press(ui: &AppWindow, text: &str) {
         .dispatch_event(WindowEvent::KeyReleased { text: text.into() });
 }
 
+fn romaji_key(ui: &AppWindow) {
+    ui.window().dispatch_event(WindowEvent::KeyPressed {
+        text: slint::platform::Key::Shift.into(),
+    });
+    press(ui, "R");
+    ui.window().dispatch_event(WindowEvent::KeyReleased {
+        text: slint::platform::Key::Shift.into(),
+    });
+}
+
 fn click_annotation(ui: &AppWindow, x: f32) {
     click_at(ui, x, 26.0 + 56.0 + 60.0 + 21.0);
 }
@@ -202,18 +212,18 @@ fn provider_buttons_keys_and_presentation_leave_local_preferences_alone() {
     assert!(ui.get_translation_visible());
     press(&ui, "t");
     assert!(!ui.get_translation_visible() && !ui.get_romaji_displayed());
-    press(&ui, "r");
+    romaji_key(&ui);
     assert!(ui.get_romaji_displayed());
     press(&ui, "y");
     assert!(!ui.get_lyrics_visible());
-    press(&ui, "r");
+    romaji_key(&ui);
     assert!(ui.get_lyrics_visible() && ui.get_romaji_displayed());
     press(&ui, "q");
     assert!(ui.get_presentation_mode());
     ui.window().set_size(slint::LogicalSize::new(1080., 360.));
     snapshot(&ui, "presentation-romaji.png");
     let double_height = ui.get_presentation_lyric_content_height();
-    press(&ui, "r");
+    romaji_key(&ui);
     snapshot(&ui, "presentation-plain.png");
     assert!(ui.get_presentation_lyric_content_height() < double_height);
     press(&ui, "t");

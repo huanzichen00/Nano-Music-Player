@@ -249,6 +249,14 @@ impl State {
                     self.podcasts.paused,
                 ))])
             }
+            SeekBackwardOne | SeekForwardTen => Some(vec![self.seek(
+                self.podcasts.position
+                    + if action == SeekBackwardOne {
+                        -1.0
+                    } else {
+                        10.0
+                    },
+            )]),
             SeekBackward | SeekForward => {
                 Some(vec![self.seek(
                     self.podcasts.position + if action == SeekBackward { -30.0 } else { 30.0 },
@@ -259,7 +267,7 @@ impl State {
                 self.navigation.select(1);
                 Some(vec![Effect::FocusScreen])
             }
-            NextTrack | PreviousTrack => {
+            NextTrack | PreviousTrack | SkipToPrevious => {
                 if action == PreviousTrack && self.podcasts.position > 3.0 {
                     return Some(vec![self.seek(0.0)]);
                 }

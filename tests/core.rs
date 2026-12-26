@@ -263,6 +263,8 @@ fn slint_key_text_is_normalized_without_accepting_unknown_or_multiple_characters
         ("m", Key::Letter('m')),
         ("1", Key::Digit('1')),
         ("+", Key::Plus),
+        ("【", Key::Character('[')),
+        ("】", Key::Character(']')),
         ("=", Key::Equals),
         ("-", Key::Minus),
         (" ", Key::Space),
@@ -332,6 +334,8 @@ fn native_primary_modifier_and_other_modifiers_match_exactly() {
             ),
             if mask == 1 || mask == 9 {
                 Dispatch::Action(Action::ZoomIn)
+            } else if mask == 0 {
+                Dispatch::Action(Action::VolumeUp)
             } else {
                 Dispatch::Ignored
             },
@@ -387,12 +391,12 @@ fn held_keys_repeat_movement_volume_and_seek_but_consume_toggle_and_activation_r
         (
             Surface::NowPlayingVolume,
             Key::Left,
-            Dispatch::Action(Action::VolumeDown),
+            Dispatch::Action(Action::SeekBackward),
         ),
         (
             Surface::NowPlayingVolume,
             Key::Right,
-            Dispatch::Action(Action::VolumeUp),
+            Dispatch::Action(Action::SeekForward),
         ),
     ] {
         assert_eq!(dispatch(key, Modifiers::default(), true, surface), expected);
@@ -424,8 +428,8 @@ fn left_and_right_follow_the_current_surface_without_remapping_track_shortcuts()
         ),
         (
             Surface::NowPlayingVolume,
-            Dispatch::Action(Action::VolumeDown),
-            Dispatch::Action(Action::VolumeUp),
+            Dispatch::Action(Action::SeekBackward),
+            Dispatch::Action(Action::SeekForward),
         ),
     ] {
         assert_eq!(
@@ -1029,6 +1033,56 @@ fn activation_builds_a_queue_from_visible_results_and_back_restores_selection() 
 }
 
 #[test]
+fn playback_keys_seek_by_step_and_allow_holding_only_continuous_controls() {
+    let mut state = music_state();
+    state.start(0);
+    state.position = 10.0;
+    for (key, shift, position) in [
+        ('x', false, 9.0),
+        ('x', true, 4.0),
+        ('v', false, 9.0),
+        ('v', true, 19.0),
+    ] {
+        let Dispatch::Action(action) = dispatch(
+            Key::Letter(key),
+            Modifiers {
+                shift,
+                ..Default::default()
+            },
+            true,
+            Surface::NowPlayingVolume,
+        ) else {
+            panic!("seek key ignored")
+        };
+        assert_seek_effect(&state.apply(action), position);
+    }
+    for (key, action) in [
+        (Key::Character('['), Action::SkipToPrevious),
+        (Key::Character(']'), Action::NextTrack),
+        (Key::Minus, Action::VolumeDown),
+        (Key::Equals, Action::VolumeUp),
+    ] {
+        assert_eq!(
+            dispatch(
+                key.clone(),
+                Modifiers::default(),
+                false,
+                Surface::NowPlaying
+            ),
+            Dispatch::Action(action)
+        );
+        assert_eq!(
+            dispatch(key, Modifiers::default(), true, Surface::NowPlaying),
+            if matches!(action, Action::SkipToPrevious | Action::NextTrack) {
+                Dispatch::Consumed
+            } else {
+                Dispatch::Action(action)
+            }
+        );
+    }
+}
+
+#[test]
 fn context_shortcuts_apply_to_seek_and_volume_while_preserving_navigation() {
     let mut state = music_state();
     state.start(0);
@@ -1053,7 +1107,7 @@ fn context_shortcuts_apply_to_seek_and_volume_while_preserving_navigation() {
             &press(Key::Right, Modifiers::default(), true),
             context(state.surface())
         ),
-        Dispatch::Action(Action::VolumeUp)
+        Dispatch::Action(Action::SeekForward)
     );
     assert_volume_effect(&state.apply(Action::VolumeUp), 0.55);
     assert_eq!(state.position, 10.0);
@@ -1182,6 +1236,11 @@ fn seek_and_previous_track_respect_duration_and_restart_threshold() {
     assert_seek_effect(&state.apply(Action::SeekForward), 120.0);
     assert_seek_effect(&state.apply(Action::PreviousTrack), 0.0);
     assert_eq!(state.current, Some(1));
+    state.position = 45.0;
+    state.apply(Action::SkipToPrevious);
+    assert_eq!(state.current, Some(0));
+    state.queue.set(vec![0, 1, 2], 1, false);
+    state.start(1);
     state.position = 3.0;
     assert!(matches!(
         state.apply(Action::PreviousTrack).as_slice(),

@@ -707,7 +707,7 @@ impl State {
                     }
                     return Vec::new();
                 }
-                PreviousTrack => {
+                PreviousTrack | SkipToPrevious => {
                     if self.video_position >= 5.0 {
                         let effect = self.seek(0.0);
                         return vec![effect];
@@ -826,8 +826,8 @@ impl State {
                 }
             }
             NextTrack => return self.advance(true),
-            PreviousTrack => {
-                if self.position > 3.0 {
+            PreviousTrack | SkipToPrevious => {
+                if action == PreviousTrack && self.position > 3.0 {
                     let effect = self.seek(0.0);
                     return vec![effect];
                 }
@@ -1099,7 +1099,7 @@ impl State {
             }
             // The desktop controller owns the subtitle menu.
             ToggleSubtitles => {}
-            SeekBackward | SeekForward => {
+            SeekBackwardOne | SeekBackward | SeekForward | SeekForwardTen => {
                 let has_media = if self.video_active {
                     self.video_current.is_some()
                 } else {
@@ -1107,7 +1107,13 @@ impl State {
                 };
                 if has_media {
                     let effect = self.seek(
-                        self.active_position() + if action == SeekBackward { -5.0 } else { 5.0 },
+                        self.active_position()
+                            + match action {
+                                SeekBackwardOne => -1.0,
+                                SeekBackward => -5.0,
+                                SeekForwardTen => 10.0,
+                                _ => 5.0,
+                            },
                     );
                     return vec![effect];
                 }

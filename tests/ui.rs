@@ -20,6 +20,16 @@ fn tap(ui: &AppWindow, key: impl Into<slint::SharedString>) {
         .dispatch_event(WindowEvent::KeyReleased { text: key });
 }
 
+fn romaji_key(ui: &AppWindow) {
+    ui.window().dispatch_event(WindowEvent::KeyPressed {
+        text: slint::platform::Key::Shift.into(),
+    });
+    tap(ui, "R");
+    ui.window().dispatch_event(WindowEvent::KeyReleased {
+        text: slint::platform::Key::Shift.into(),
+    });
+}
+
 fn primary(ui: &AppWindow, key: impl Into<slint::SharedString>) {
     // Platform events are already normalized by the Slint native backend.
     ui.window().dispatch_event(WindowEvent::KeyPressed {
@@ -656,16 +666,19 @@ fn actual_slint_key_capture_search_focus_scroll_and_display_modes() {
     assert!(ui.get_shortcut_message().contains("already assigned"));
     assert_eq!(controller.borrow().dispatcher.keymap.bindings, before);
     tap(&ui, "x");
+    assert!(ui.get_shortcut_recording());
+    assert!(ui.get_shortcut_message().contains("already assigned"));
+    tap(&ui, "u");
     assert!(!ui.get_shortcut_recording());
-    assert_eq!(ui.get_shortcut_keys(), "X");
+    assert_eq!(ui.get_shortcut_keys(), "U");
     click(&ui, 173.0, 256.0);
     assert!(ui.get_shortcut_recording());
     tap(&ui, "d");
     assert!(ui.get_shortcut_recording());
     assert!(ui.get_shortcut_message().contains("already assigned"));
     assert!(!ui.get_track_details_open());
-    tap(&ui, "v");
-    assert_eq!(ui.get_shortcut_keys(), "X / V");
+    tap(&ui, "w");
+    assert_eq!(ui.get_shortcut_keys(), "U / W");
     snapshot(&ui, "shortcut-saved");
     ui.invoke_shortcut_command("done".into());
     let saved =
@@ -675,16 +688,16 @@ fn actual_slint_key_capture_search_focus_scroll_and_display_modes() {
         saved.bindings,
         controller.borrow().dispatcher.keymap.bindings
     );
-    assert_eq!(saved.labels(Action::SelectNext), "X / V");
+    assert_eq!(saved.labels(Action::SelectNext), "U / W");
     tap(&ui, "j");
     assert_eq!(
         ui.get_selected(),
         1,
         "replaced aliases stop working immediately"
     );
-    tap(&ui, "x");
+    tap(&ui, "u");
     assert_eq!(ui.get_selected(), 2);
-    tap(&ui, "v");
+    tap(&ui, "w");
     assert_eq!(ui.get_selected(), 3);
     tap(&ui, "k");
     tap(&ui, "k");
@@ -1087,19 +1100,19 @@ fn actual_slint_key_capture_search_focus_scroll_and_display_modes() {
         let cached = Romaji::new(track.lyrics.clone(), lines, "fixture".into()).unwrap();
         c.state.romaji.insert(path, cached);
     }
-    // R is contextual: only the song interface toggles romaji; inputs keep their letters.
+    // Shift+R is contextual: only the song interface toggles romaji; inputs keep their letters.
     controller.borrow_mut().execute(&ui, Action::NowPlaying);
     let romaji_before = controller.borrow().state.romaji_visible;
     let repeat_before = controller.borrow().state.repeat;
-    tap(&ui, "r");
+    romaji_key(&ui);
     assert_eq!(controller.borrow().state.romaji_visible, !romaji_before);
     assert_eq!(controller.borrow().state.repeat, repeat_before);
-    tap(&ui, "r");
+    romaji_key(&ui);
     assert_eq!(controller.borrow().state.romaji_visible, romaji_before);
     controller.borrow_mut().state.navigation.select(3); // Now Playing volume context.
-    tap(&ui, "r");
+    romaji_key(&ui);
     assert_eq!(controller.borrow().state.romaji_visible, !romaji_before);
-    tap(&ui, "r");
+    romaji_key(&ui);
     ui.invoke_command("home".into());
     tap(&ui, "r");
     assert_eq!(controller.borrow().state.romaji_visible, romaji_before);
