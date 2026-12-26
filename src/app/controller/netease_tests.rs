@@ -1356,3 +1356,35 @@ fn song_comments_preserve_context_and_page_without_touching_the_queue() {
     assert_eq!(c.borrow().state.current, current);
     assert!(rx.try_recv().is_err());
 }
+
+#[test]
+fn qr_challenge_stops_polling_until_manual_refresh() {
+    let (_dir, ui, c, rx) = fixture();
+    click_row(&ui, "扫码登录");
+    let (token, _) = rx.try_recv().unwrap();
+    receive(
+        &c,
+        &ui,
+        token,
+        Event::Result(Reply::Qr {
+            qr: vec![vec![false; 25]; 25],
+        }),
+    );
+    c.borrow_mut().netease.check_at = Some(Instant::now());
+    c.borrow_mut().poll_netease(&ui);
+    let (token, req) = rx.try_recv().unwrap();
+    assert!(matches!(req, Request::Check));
+    receive(
+        &c,
+        &ui,
+        token,
+        Event::Failed("NetEase requires verification. Refresh the QR code later."),
+    );
+    assert!(ui.get_netease_message().contains("额外验证"));
+    assert_eq!(ui.get_netease_qr().size().width, 0);
+    assert!(c.borrow().netease.check_at.is_none());
+    assert!(rx.try_recv().is_err());
+    snapshot(&ui, "verification.png");
+    ui.invoke_item_clicked(0);
+    assert!(matches!(rx.try_recv().unwrap().1, Request::Login));
+}

@@ -363,6 +363,9 @@ impl Service {
                     }
                     Ok(Reply::Error { error }) => Event::Failed(match error.as_str() {
                         "expired" => "QR code expired",
+                        "verification" => {
+                            "NetEase requires verification. Refresh the QR code later."
+                        }
                         "unavailable" => UNAVAILABLE,
                         "login" => "Sign in again",
                         "keychain" => "Cannot read saved login",

@@ -116,6 +116,11 @@ const CATALOG: &[(&str, &str, &str)] = &[
         "macOS ではキーチェーンに保存",
     ),
     ("Getting QR code…", "正在获取二维码…", "QR コードを取得中…"),
+    (
+        "NetEase requires verification. Refresh the QR code later.",
+        "网易云要求额外验证\n请稍后刷新二维码",
+        "追加認証が必要です。しばらくしてから QR コードを更新してください。",
+    ),
     ("Refresh QR code", "刷新二维码", "QR コードを更新"),
     (
         "QR code expired",

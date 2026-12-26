@@ -70,6 +70,9 @@ func (s *session) execute(r request) reply {
 	case "login":
 		s.login = &service.LoginQRService{}
 		code, _, link, err := s.login.GetKey()
+		if code == -462 {
+			return s.verificationRequired()
+		}
 		if code == 200 && err == nil && link != "" && s.login.UniKey != "" {
 			if qr, err := qrcode.New(link, qrcode.Medium); err == nil {
 				return reply{"qr": qr.Bitmap()}
@@ -80,18 +83,7 @@ func (s *session) execute(r request) reply {
 			return failure("expired")
 		}
 		code, _, err := s.login.CheckQR()
-		if err != nil {
-			break
-		}
-		switch code {
-		case 800:
-			return failure("expired")
-		case 801, 802:
-			return reply{"status": int(code)}
-		case 803:
-			s.login = nil
-			return s.account(false, (&service.UserAccountService{}).AccountInfo)
-		}
+		return s.qrStatus(code, err)
 	case "restore":
 		return s.restore((&service.UserAccountService{}).AccountInfo)
 	case "logout":

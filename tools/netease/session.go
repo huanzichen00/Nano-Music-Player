@@ -6,6 +6,7 @@ import (
 	"net/http/cookiejar"
 	"net/url"
 
+	"github.com/go-musicfox/netease-music/service"
 	"github.com/go-musicfox/netease-music/util"
 )
 
@@ -99,4 +100,31 @@ func accountProfile(data []byte) json.RawMessage {
 		return nil
 	}
 	return response.Profile
+}
+
+// A verification challenge ends this QR attempt. The user can request a new
+// code later. Keep the service's response body out of the UI and logs.
+func (s *session) verificationRequired() reply {
+	s.login = nil
+	return failure("verification")
+}
+
+func (s *session) qrStatus(code float64, err error) reply {
+	if code == -462 {
+		return s.verificationRequired()
+	}
+	if err != nil {
+		return failure("api")
+	}
+	switch code {
+	case 800:
+		s.login = nil
+		return failure("expired")
+	case 801, 802:
+		return reply{"status": int(code)}
+	case 803:
+		s.login = nil
+		return s.account(false, (&service.UserAccountService{}).AccountInfo)
+	}
+	return failure("api")
 }

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/go-musicfox/netease-music/service"
 	"github.com/go-musicfox/netease-music/util"
 )
 
@@ -66,5 +67,18 @@ func TestRestoreFailure(t *testing.T) {
 	}
 	if s.restore(func() (float64, []byte) { return 301, nil })["error"] != "login" || m.data != nil {
 		t.Fatal("expired")
+	}
+}
+
+func TestQRChallengeEndsAttempt(t *testing.T) {
+	s := session{login: &service.LoginQRService{}}
+	if s.qrStatus(801, nil)["status"] != 801 || s.login == nil {
+		t.Fatal("pending")
+	}
+	if s.qrStatus(-462, nil)["error"] != "verification" || s.login != nil || s.uid != 0 {
+		t.Fatal("challenge")
+	}
+	if s.execute(request{Op: "check"})["error"] != "expired" {
+		t.Fatal("should require a new QR code")
 	}
 }
