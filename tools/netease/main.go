@@ -92,6 +92,8 @@ func (s *session) execute(r request) reply {
 		}
 		s.reset()
 		return reply{"status": 0}
+	case "createplaylist", "renameplaylist", "deleteplaylist":
+		return s.manage(r, sendPlaylistChange)
 	case "savedartists", "savedalbums", "favorite":
 		return s.collection(r)
 	case "comments", "hotcomments":
