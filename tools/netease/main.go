@@ -100,7 +100,9 @@ func (s *session) execute(r request) reply {
 		}
 		s.reset()
 		return reply{"status": 0}
-	case "search", "artists", "albums", "discography", "album", "top":
+	case "charts", "tags", "popular", "topartists", "releases":
+		return discover(r)
+	case "search", "artists", "albums", "searchplaylists", "discography", "album", "top":
 		return catalog(r)
 	case "playlists", "daily", "recommended", "recent", "fm", "likes", "liked", "like", "edit", "similar":
 		return s.personal(r)

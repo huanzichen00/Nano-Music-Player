@@ -44,11 +44,11 @@ func catalog(r request) reply {
 	}
 	id, offset := strconv.FormatInt(r.ID, 10), strconv.Itoa(r.Offset)
 	switch r.Op {
-	case "search", "albums", "artists":
+	case "search", "albums", "artists", "searchplaylists":
 		if strings.TrimSpace(r.Query) == "" {
 			return failure("query")
 		}
-		kind := map[string]string{"search": "1", "albums": "10", "artists": "100"}[r.Op]
+		kind := map[string]string{"search": "1", "albums": "10", "artists": "100", "searchplaylists": "1000"}[r.Op]
 		code, data := (&service.SearchService{S: r.Query, Type: kind, Limit: "50", Offset: offset}).Search()
 		return searchReply(r, code, data)
 	}
@@ -84,10 +84,11 @@ func catalog(r request) reply {
 func searchReply(r request, code float64, data []byte) reply {
 	var result struct {
 		Result *struct {
-			Songs                              []song
-			Artists                            []artist
-			Albums                             []album
-			SongCount, ArtistCount, AlbumCount int
+			Songs                                             []song
+			Artists                                           []artist
+			Albums                                            []album
+			Playlists                                         []publicPlaylist
+			SongCount, ArtistCount, AlbumCount, PlaylistCount int
 		}
 	}
 	if !decode(code, data, &result) || result.Result == nil {
@@ -96,15 +97,9 @@ func searchReply(r request, code float64, data []byte) reply {
 	p := result.Result
 	switch r.Op {
 	case "artists":
-		rows := []reply{}
-		for _, a := range p.Artists {
-			if a.ID <= 0 || a.Name == "" {
-				continue
-			}
-			rows = append(rows, reply{"id": a.ID, "name": a.Name, "albums": max(a.AlbumSize, 0), "alias": strings.Join(a.Alias, " / ")})
-		}
-		next := r.Offset + len(p.Artists)
-		return reply{"artists": rows, "more": len(p.Artists) > 0 && next < p.ArtistCount, "offset": next}
+		return artistsReply(p.Artists, r.Offset, r.Offset+len(p.Artists) < p.ArtistCount)
+	case "searchplaylists":
+		return publicLists(p.Playlists, r.Offset, r.Offset+len(p.Playlists) < p.PlaylistCount)
 	case "albums":
 		return albumsReply(p.Albums, r.Offset, r.Offset+len(p.Albums) < p.AlbumCount)
 	default:
