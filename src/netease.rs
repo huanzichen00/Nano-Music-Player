@@ -100,6 +100,14 @@ pub enum Request {
     Liked {
         offset: usize,
     },
+    Likes,
+    Like {
+        id: u64,
+        enabled: bool,
+    },
+    Similar {
+        id: u64,
+    },
     Daily,
     Recommended,
     Fm,
@@ -140,6 +148,13 @@ pub enum Reply {
     Playlists {
         lists: Vec<Playlist>,
         more: bool,
+    },
+    Likes {
+        likes: Vec<u64>,
+    },
+    Changed {
+        changed: u64,
+        enabled: bool,
     },
     Qr {
         qr: Vec<Vec<bool>>,

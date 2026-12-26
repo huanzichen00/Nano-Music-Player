@@ -20,6 +20,12 @@ pub enum Command {
     SignIn,
     SignOut,
     Refill,
+    CheckLikes,
+    ToggleLike(bool),
+    Enqueue(bool),
+    Dequeue,
+    CopyLink,
+    Details,
     Open(Page),
     More,
     Play(usize),
@@ -38,6 +44,8 @@ pub enum LyricMode {
 
 #[derive(Default, Debug)]
 pub(crate) struct Catalog {
+    pub action: Option<Song>,
+    pub queue_id: Option<usize>,
     pub query: String,
     pub playlists: Vec<Playlist>,
     pub artists: Vec<Artist>,
@@ -55,6 +63,8 @@ impl Catalog {
         let query = || self.query.trim().to_owned();
         Some(match page {
             Page::Login => Request::Login,
+            Page::Actions { .. } => return None,
+            Page::Similar { id } => Request::Similar { id: *id },
             Page::Liked => Request::Liked { offset },
             Page::Daily => Request::Daily,
             Page::Recommended => Request::Recommended,
@@ -88,6 +98,9 @@ pub struct NetEaseState {
     pub account_busy: bool,
     pub restore_failed: bool,
     queue: Vec<Song>,
+    pub likes: Option<std::collections::HashSet<u64>>,
+    pub likes_pending: Option<u64>,
+    pub changing: bool,
     pub fm: bool,
     pub fm_pending: Option<u64>,
     pub playing: Option<Track>,
@@ -164,8 +177,31 @@ impl State {
         if entry.screen == Screen::NetEase(Page::Queue) {
             self.netease.song(*self.queue.order.get(entry.selected)?)
         } else {
-            entry.catalog.as_ref()?.songs.get(entry.selected)
+            let catalog = entry.catalog.as_ref()?;
+            catalog
+                .action
+                .as_ref()
+                .or_else(|| catalog.songs.get(entry.selected))
         }
+    }
+
+    pub(crate) fn enqueue_netease(&mut self, song: Song, next: bool) {
+        if !self.netease_active() || self.queue.current() != self.current {
+            return;
+        }
+        let id = FIRST + self.netease.queue.len();
+        self.netease.queue.push(song);
+        if next {
+            self.queue.insert_after_current(id);
+        } else {
+            self.queue.append(id);
+        }
+        self.notice = if next {
+            "Queued next"
+        } else {
+            "Added to queue"
+        }
+        .into();
     }
 
     pub(crate) fn extend_fm(&mut self, songs: Vec<Song>) {
@@ -321,6 +357,36 @@ impl State {
                 }
                 return rows;
             }
+            Page::Actions { id, .. } => {
+                if self.netease.user.is_some() {
+                    if self.netease.changing || self.netease.likes_pending.is_some() {
+                        rows.push(row("Loading…", "", Target::None));
+                    } else if let Some(likes) = &self.netease.likes {
+                        let liked = likes.contains(id);
+                        rows.push(command(
+                            if liked { "Unlike song" } else { "Like song" },
+                            Command::ToggleLike(liked),
+                        ));
+                    } else {
+                        rows.push(command("Check likes again", Command::CheckLikes));
+                    }
+                }
+                if self.netease_active() {
+                    rows.push(command("Play next", Command::Enqueue(true)));
+                    rows.push(command("Add to queue", Command::Enqueue(false)));
+                    if n.queue_id.is_some_and(|slot| {
+                        self.current != Some(slot)
+                            && self.queue.order.contains(&slot)
+                            && self.netease.song(slot).is_some_and(|s| s.id == *id)
+                    }) {
+                        rows.push(command("Remove from queue", Command::Dequeue));
+                    }
+                }
+                rows.push(command("Track Details", Command::Details));
+                rows.push(open("Similar songs", "", Page::Similar { id: *id }));
+                rows.push(command("Copy song link", Command::CopyLink));
+                return rows;
+            }
             Page::Login => return vec![command("Refresh QR code", Command::SignIn)],
             Page::Playlists | Page::Recommended => {
                 for p in &n.playlists {
@@ -404,7 +470,8 @@ impl State {
                 }
                 return rows;
             }
-            Page::Liked
+            Page::Similar { .. }
+            | Page::Liked
             | Page::Daily
             | Page::Fm
             | Page::Recent

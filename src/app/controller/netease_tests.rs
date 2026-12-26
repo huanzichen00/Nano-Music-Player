@@ -914,3 +914,120 @@ fn personal_lists_and_fm_keep_requests_bound_to_their_queue() {
     assert_eq!(c.borrow().state.queue.order.len(), 2);
     assert!(!c.borrow().state.netease.fm);
 }
+
+#[test]
+fn actions_pin_likes_until_confirmed_and_keep_playback_intact() {
+    let (_dir, ui, c, rx) = fixture();
+    signed_in(&c, &ui);
+    click_row(&ui, "我喜欢的音乐");
+    let (token, _) = rx.try_recv().unwrap();
+    receive(&c, &ui, token, tracks());
+    ui.invoke_item_clicked(1);
+    assert!(matches!(
+        rx.try_recv().unwrap().1,
+        Request::Play { id: 2, .. }
+    ));
+    let current = c.borrow().state.current;
+    c.borrow_mut().execute(&ui, Action::Back);
+    c.borrow_mut().state.navigation.select(0);
+    press(&ui, "d");
+    press(&ui, "j");
+    press(&ui, "j");
+    assert_eq!(ui.get_details_selection(), 2);
+    press(
+        &ui,
+        &slint::SharedString::from(slint::platform::Key::Return),
+    );
+    assert_eq!(ui.get_screen_title(), "测试曲 1");
+    let (token, req) = rx.try_recv().unwrap();
+    assert!(matches!(req, Request::Likes));
+    receive(
+        &c,
+        &ui,
+        token,
+        Event::Result(Reply::Likes { likes: vec![1, 2] }),
+    );
+    snapshot(&ui, "actions.png");
+    click_row(&ui, "取消喜欢");
+    let (token, req) = rx.try_recv().unwrap();
+    assert!(matches!(
+        req,
+        Request::Like {
+            id: 1,
+            enabled: false
+        }
+    ));
+    assert!(
+        c.borrow()
+            .state
+            .netease
+            .likes
+            .as_ref()
+            .unwrap()
+            .contains(&1)
+    );
+    receive(&c, &ui, token, Event::Failed("NetEase request failed"));
+    click_row(&ui, "取消喜欢");
+    let (token, _) = rx.try_recv().unwrap();
+    receive(
+        &c,
+        &ui,
+        token,
+        Event::Result(Reply::Changed {
+            changed: 1,
+            enabled: false,
+        }),
+    );
+    assert_eq!(ui.get_rows().row_data(0).unwrap().title, "喜欢这首歌");
+    click_row(&ui, "相似歌曲");
+    let (token, req) = rx.try_recv().unwrap();
+    assert!(matches!(req, Request::Similar { id: 1 }));
+    receive(&c, &ui, token, tracks());
+    for _ in 0..2 {
+        c.borrow_mut().execute(&ui, Action::Back);
+    }
+    assert_eq!(ui.get_rows().row_count(), 1);
+    assert_eq!(ui.get_rows().row_data(0).unwrap().title, "测试曲 2");
+    assert_eq!(c.borrow().state.current, current);
+    assert_eq!(c.borrow().state.queue.order.len(), 2);
+}
+
+#[test]
+fn keyboard_and_details_button_edit_only_the_selected_queue_slot() {
+    let (_dir, ui, c, rx) = fixture();
+    search(&ui, &c, &rx);
+    ui.invoke_item_clicked(0);
+    let _ = rx.try_recv().unwrap();
+    let current = c.borrow().state.current;
+    press(&ui, "a");
+    assert_eq!(ui.get_screen_title(), "测试曲 1");
+    click_row(&ui, "下一首播放");
+    assert_eq!(c.borrow().state.queue.order.len(), 3);
+    let inserted = c.borrow().state.queue.order[1];
+    assert_ne!(current, Some(inserted));
+    assert_eq!(c.borrow().state.netease.song(inserted).unwrap().id, 1);
+    c.borrow_mut().execute(&ui, Action::TrackList);
+    c.borrow_mut().state.navigation.select(1);
+    press(&ui, "d");
+    click_at(&ui, 120., 330.);
+    assert!(!ui.get_track_details_open());
+    click_row(&ui, "移出播放队列");
+    assert!(!c.borrow().state.queue.order.contains(&inserted));
+    c.borrow_mut().state.navigation.select(1);
+    press(&ui, "a");
+    click_row(&ui, "加入播放队列");
+    c.borrow_mut().state.queue.shuffle();
+    c.borrow_mut().state.queue.unshuffle();
+    let c = c.borrow();
+    assert_eq!(c.state.queue.current(), current);
+    assert_eq!(
+        c.state
+            .queue
+            .order
+            .iter()
+            .map(|id| c.state.netease.song(*id).unwrap().id)
+            .collect::<Vec<_>>(),
+        vec![1, 2, 2]
+    );
+    assert!(rx.try_recv().is_err());
+}

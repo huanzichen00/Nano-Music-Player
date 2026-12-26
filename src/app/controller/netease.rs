@@ -1,4 +1,6 @@
 use super::*;
+#[path = "netease_actions.rs"]
+mod actions;
 use crate::{
     app::{navigation::NetEasePage as Page, netease_state::Command},
     netease::{DetailCovers, Event, Reply, Request, Service, Song},
@@ -11,6 +13,7 @@ pub(super) struct NetEase {
     serial: u64,
     checked: bool,
     account: Option<(u64, bool)>,
+    change: Option<actions::Change>,
     pub(super) details: Option<Song>,
     covers: Option<DetailCovers>,
     check_at: Option<Instant>,
@@ -65,7 +68,7 @@ impl Controller {
         } else if ui.get_details_album_link() {
             1
         } else {
-            -1
+            2
         });
         self.netease.details = Some(song);
     }
@@ -75,6 +78,10 @@ impl Controller {
             return;
         };
         if !ui.get_track_details_open() {
+            return;
+        }
+        if index == 2 {
+            self.open_song_actions(ui);
             return;
         }
         let page = match index {
@@ -110,6 +117,10 @@ impl Controller {
         use Command::*;
         let nav = &mut self.state.navigation;
         match command {
+            CheckLikes => return self.load_likes(),
+            ToggleLike(_) | Enqueue(_) | Dequeue | Details | CopyLink => {
+                return self.song_action(ui, command);
+            }
             Refill => return self.refill_fm(),
             Load(id) => return self.load_netease(id),
             Play(_) => unreachable!("selection is handled by the reducer"),
@@ -355,6 +366,16 @@ impl Controller {
     fn netease_event(&mut self, ui: &AppWindow, token: u64, event: Event) {
         if self.netease.media == Some(token) {
             self.netease_media(event);
+            return;
+        }
+        if self.state.netease.likes_pending == Some(token)
+            || self
+                .netease
+                .change
+                .as_ref()
+                .is_some_and(|change| change.token == token)
+        {
+            self.song_action_result(token, event);
             return;
         }
         if self.state.netease.fm_pending == Some(token) {

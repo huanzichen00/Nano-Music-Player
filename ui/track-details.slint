@@ -82,7 +82,7 @@ export component TrackDetails inherits Rectangle {
     TouchArea { enabled: root.enabled; scroll-event(event) => { accept } }
     dialog := Rectangle {
         x: 8px * root.s; y: max(4px * root.s, (parent.height - self.height) / 2);
-        width: max(0px, parent.width - 16px * root.s); height: 238px * root.s;
+        width: max(0px, parent.width - 16px * root.s); height: (root.extra == "" ? 238px : 279px) * root.s;
         DesktopSurface { width: parent.width; height: parent.height; s: root.s; border-radius: 16px * root.s; }
         SurfaceText {
             x: 12px * root.s; y: 8px * root.s; width: parent.width - 51px * root.s; height: 27px * root.s;
@@ -127,6 +127,23 @@ export component TrackDetails inherits Rectangle {
         album-line := DetailsMarquee {
             x: 16px * root.s; y: 200px * root.s; width: max(0px, parent.width - (root.album-link ? 49px : 32px) * root.s); height: 24px * root.s;
             s: root.s; text: root.album; text-font-family: root.text-font-family; enabled: root.visible && root.enabled;
+        }
+        if root.extra != "": Rectangle {
+            x: 8px * root.s; y: 236px * root.s; width: parent.width - 16px * root.s; height: 35px * root.s;
+            border-radius: 9px * root.s; border-color: #4788ca; border-width: root.selection == 2 ? 1px * root.s : 0px;
+            background: actions.pressed ? #c7dcf4 : actions.has-hover ? #d6e7fa : #e0ecf9;
+            accessible-role: button; accessible-label: I18n.tr("Song actions");
+            accessible-action-default => { root.open-link(2); }
+            SurfaceText {
+                width: parent.width; height: parent.height; text: I18n.tr("Song actions");
+                color: #165693; font-size: 12px * root.s; font-weight: 600;
+                horizontal-alignment: center; vertical-alignment: center;
+            }
+            Image {
+                x: parent.width - 18px * root.s; y: 11px * root.s; width: 7px * root.s; height: 12px * root.s;
+                source: @image-url("../assets/icons/chevron-right.svg"); colorize: #4277ab;
+            }
+            actions := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.open-link(2); } }
         }
         for available[index] in [root.artist-link,root.album-link]: Rectangle {
             visible: available;

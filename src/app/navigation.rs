@@ -112,6 +112,8 @@ pub enum NetEasePage {
     Top { id: u64, name: String },
     Album { id: u64, name: String },
     Login,
+    Actions { id: u64, name: String },
+    Similar { id: u64 },
     Liked,
     Daily,
     Recommended,
@@ -217,6 +219,8 @@ impl Screen {
                 | NetEasePage::Album { name, .. }
                 | NetEasePage::Top { name, .. } => name,
                 NetEasePage::Login => "Scan to sign in",
+                NetEasePage::Actions { name, .. } => name,
+                NetEasePage::Similar { .. } => "Similar songs",
                 NetEasePage::Liked => "Liked Songs",
                 NetEasePage::Daily => "Daily songs",
                 NetEasePage::Recommended => "Daily playlists",
@@ -385,6 +389,32 @@ impl Navigation {
             .rev()
             .filter_map(|e| e.catalog.as_deref_mut())
             .find(|c| c.pending == Some(token))
+    }
+
+    #[cfg(not(any(target_os = "ios", feature = "mobile")))]
+    pub(crate) fn update_liked(&mut self, song: &crate::netease::Song, enabled: bool) {
+        for entry in &mut self.stack {
+            if entry.screen != Screen::NetEase(NetEasePage::Liked) {
+                continue;
+            }
+            let Some(catalog) = entry.catalog.as_mut() else {
+                continue;
+            };
+            if enabled && !catalog.songs.iter().any(|s| s.id == song.id) {
+                catalog.songs.insert(0, song.clone());
+                if let Some(offset) = catalog.more.as_mut() {
+                    *offset += 1;
+                }
+            } else if !enabled
+                && let Some(index) = catalog.songs.iter().position(|s| s.id == song.id)
+            {
+                catalog.songs.remove(index);
+                if let Some(offset) = catalog.more.as_mut() {
+                    *offset = offset.saturating_sub(1);
+                }
+                entry.selected = entry.selected.min(catalog.songs.len().saturating_sub(1));
+            }
+        }
     }
 
     pub fn rename_playlist(&mut self, id: i64, name: &str) {

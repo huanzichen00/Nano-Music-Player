@@ -24,6 +24,35 @@ impl Queue {
         self.order.push(id);
     }
 
+    // Cloud slots have unique IDs even when the same song occurs twice.
+    #[cfg(not(any(target_os = "ios", feature = "mobile")))]
+    pub(crate) fn insert_after_current(&mut self, id: usize) {
+        let Some(current) = self.current() else {
+            return;
+        };
+        let Some(index) = self.canonical_order.iter().position(|v| *v == current) else {
+            return;
+        };
+        self.canonical_order.insert(index + 1, id);
+        self.order.insert(self.position + 1, id);
+    }
+
+    #[cfg(not(any(target_os = "ios", feature = "mobile")))]
+    pub(crate) fn remove_other(&mut self, id: usize) -> bool {
+        let Some(index) = self.order.iter().position(|v| *v == id) else {
+            return false;
+        };
+        if index == self.position {
+            return false;
+        }
+        self.order.remove(index);
+        self.canonical_order.retain(|v| *v != id);
+        if index < self.position {
+            self.position -= 1;
+        }
+        true
+    }
+
     pub fn current(&self) -> Option<usize> {
         self.order.get(self.position).copied()
     }

@@ -224,11 +224,21 @@ impl Controller {
                 {
                     ui.set_keyboard_navigation(true);
                     match action {
-                        Action::SelectPrevious if ui.get_details_artist_link() => {
-                            ui.set_details_selection(0)
-                        }
-                        Action::SelectNext if ui.get_details_album_link() => {
-                            ui.set_details_selection(1)
+                        Action::SelectPrevious | Action::SelectNext => {
+                            let available = [
+                                ui.get_details_artist_link(),
+                                ui.get_details_album_link(),
+                                true,
+                            ];
+                            let current = ui.get_details_selection();
+                            let step = if action == Action::SelectNext { 1 } else { -1 };
+                            for distance in 1..=3 {
+                                let index = (current + distance * step).rem_euclid(3);
+                                if available[index as usize] {
+                                    ui.set_details_selection(index);
+                                    break;
+                                }
+                            }
                         }
                         Action::Activate | Action::NavigateRight => {
                             self.netease_details_link(ui, ui.get_details_selection())
@@ -275,6 +285,17 @@ impl Controller {
                     && press.modifiers == Modifiers::default()
                     && !press.repeat =>
             {
+                if press.key == Key::Letter('a')
+                    && !self.state.presentation_mode
+                    && !ui.get_native_status_open()
+                    && !ui.get_playlist_editor_open()
+                    && !ui.get_genius_preview_open()
+                    && !ui.get_shortcut_editor_open()
+                    && !ui.get_podcast_subscribe_open()
+                    && self.open_song_actions(ui)
+                {
+                    return true;
+                }
                 if let Key::Digit(digit @ '0'..='5') = press.key
                     && let Some(path) = self.state.rating_target().map(|track| track.path.clone())
                 {

@@ -55,6 +55,8 @@ Press **D** on a selected or playing track, or click **ⓘ** beside a song. Open
 
 Selecting a song snapshots the loaded results as a queue and opens the existing Now Playing view. Track List shows that queue. Pause, skip, seek, shuffle and repeat work as usual. New searches leave the queue intact. For longer lists, use Load more before choosing a song.
 
+Press **A** on a NetEase song or in Now Playing, or choose **Song actions** in the **D** details dialog. Sign in to like or unlike a song. The menu also offers similar songs and a link to copy. With a NetEase queue active, choose **Play next** or **Add to queue**. On the queue page, you can remove any entry other than the playing one.
+
 Lyrics open automatically. Press **Y** to hide or show them. By default, the line under the original shows a translation when available, otherwise romaji. Click **Trans.** (**T**) or **Romaji** (**R**) under the seek bar to switch. Select the active option again for originals only. **T** and **R** also work in Landscape Lyrics (**Q**). This choice lasts for the NetEase session and leaves local playback settings unchanged.
 
 NetEase supplies the translations and romanization. Language and availability vary by song. Each line follows the original timestamp and unmatched lines show only the original. Switching views works without DeepSeek and never starts a generation request.

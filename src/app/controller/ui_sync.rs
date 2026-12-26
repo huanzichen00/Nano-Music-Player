@@ -379,7 +379,8 @@ impl Controller {
         ui.set_screen_title(match screen {
             Screen::Artist(_)
             | Screen::NetEase(
-                NetEasePage::Tracks { .. }
+                NetEasePage::Actions { .. }
+                | NetEasePage::Tracks { .. }
                 | NetEasePage::Album { .. }
                 | NetEasePage::Artist { .. }
                 | NetEasePage::Top { .. },
@@ -593,7 +594,15 @@ impl Controller {
                         match (&row.target, screen) {
                             (Target::PlayVideo(_), _) => 9,
                             (Target::NetEase(Cloud::Play(_)), _) => 12,
-                            (Target::NetEase(Cloud::Open(NetEasePage::Liked)), _) => 13,
+                            (
+                                Target::NetEase(
+                                    Cloud::ToggleLike(true) | Cloud::Open(NetEasePage::Liked),
+                                ),
+                                _,
+                            ) => 13,
+                            (Target::NetEase(Cloud::ToggleLike(false)), _) => 17,
+                            (Target::NetEase(Cloud::Open(NetEasePage::Similar { .. })), _) => 5,
+                            (Target::NetEase(Cloud::Enqueue(_)), _) => 2,
                             (Target::NetEase(Cloud::Open(NetEasePage::Daily)), _) => 14,
                             (Target::NetEase(Cloud::Open(NetEasePage::Fm)), _) => 15,
                             (Target::NetEase(Cloud::Open(NetEasePage::Recent)), _) => 16,
