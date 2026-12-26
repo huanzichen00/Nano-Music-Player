@@ -425,6 +425,7 @@ fn qr_confirmation_playlists_and_signout() {
         token,
         Event::Result(Reply::Playlists {
             lists: vec![Playlist {
+                editable: false,
                 id: 42,
                 name: "Home".into(),
                 count: 2,
@@ -849,6 +850,7 @@ fn personal_lists_and_fm_keep_requests_bound_to_their_queue() {
                 token,
                 Event::Result(Reply::Playlists {
                     lists: vec![Playlist {
+                        editable: false,
                         id: 555,
                         name: "推荐清单".into(),
                         count: 32,
@@ -1029,5 +1031,139 @@ fn keyboard_and_details_button_edit_only_the_selected_queue_slot() {
             .collect::<Vec<_>>(),
         vec![1, 2, 2]
     );
+    assert!(rx.try_recv().is_err());
+}
+
+#[test]
+fn owned_playlist_picker_and_explicit_removal_do_not_edit_subscriptions() {
+    let (_dir, ui, c, rx) = fixture();
+    signed_in(&c, &ui);
+    let playlists = || {
+        Event::Result(Reply::Playlists {
+            lists: vec![
+                Playlist {
+                    id: 7,
+                    name: "我的收藏".into(),
+                    count: 2,
+                    editable: true,
+                },
+                Playlist {
+                    id: 8,
+                    name: "订阅".into(),
+                    count: 33,
+                    editable: false,
+                },
+                Playlist {
+                    id: 9,
+                    name: "另一歌单".into(),
+                    count: 42,
+                    editable: true,
+                },
+            ],
+            more: false,
+        })
+    };
+    click_row(&ui, "我的歌单");
+    let (token, _) = rx.try_recv().unwrap();
+    receive(&c, &ui, token, playlists());
+    click_row(&ui, "我的收藏");
+    let (token, _) = rx.try_recv().unwrap();
+    receive(&c, &ui, token, tracks());
+    press(&ui, "a");
+    let (token, req) = rx.try_recv().unwrap();
+    assert!(matches!(req, Request::Likes));
+    receive(
+        &c,
+        &ui,
+        token,
+        Event::Result(Reply::Likes { likes: vec![] }),
+    );
+    snapshot(&ui, "playlist-actions.png");
+    click_row(&ui, "喜欢这首歌");
+    let (token, req) = rx.try_recv().unwrap();
+    assert!(matches!(
+        req,
+        Request::Like {
+            id: 1,
+            enabled: true
+        }
+    ));
+    receive(
+        &c,
+        &ui,
+        token,
+        Event::Result(Reply::Changed {
+            changed: 1,
+            enabled: true,
+        }),
+    );
+    click_row(&ui, "添加到歌单");
+    let (token, req) = rx.try_recv().unwrap();
+    assert!(matches!(req, Request::Playlists { offset: 0 }));
+    receive(&c, &ui, token, playlists());
+    assert_eq!(ui.get_rows().row_count(), 2);
+    assert!(!ui.get_rows().iter().any(|r| r.title == "订阅"));
+    click_row(&ui, "另一歌单");
+    let (token, req) = rx.try_recv().unwrap();
+    assert!(matches!(
+        req,
+        Request::Edit {
+            id: 1,
+            playlist: 9,
+            enabled: true
+        }
+    ));
+    receive(
+        &c,
+        &ui,
+        token,
+        Event::Result(Reply::Changed {
+            changed: 1,
+            enabled: true,
+        }),
+    );
+    click_row(&ui, "从歌单移除");
+    assert!(rx.try_recv().is_err());
+    click_row(&ui, "取消");
+    assert!(rx.try_recv().is_err());
+    click_row(&ui, "从歌单移除");
+    assert_eq!(ui.get_rows().row_data(1).unwrap().subtitle, "我的收藏");
+    click_row(&ui, "确认移除");
+    let (token, req) = rx.try_recv().unwrap();
+    assert!(matches!(
+        req,
+        Request::Edit {
+            id: 1,
+            playlist: 7,
+            enabled: false
+        }
+    ));
+    receive(
+        &c,
+        &ui,
+        token,
+        Event::Result(Reply::Changed {
+            changed: 1,
+            enabled: false,
+        }),
+    );
+    assert_eq!(ui.get_screen_title(), "我的收藏");
+    assert_eq!(ui.get_rows().row_count(), 1);
+    assert_eq!(ui.get_rows().row_data(0).unwrap().title, "测试曲 2");
+    assert!(
+        c.borrow()
+            .state
+            .netease
+            .likes
+            .as_ref()
+            .unwrap()
+            .contains(&1)
+    );
+    c.borrow_mut().execute(&ui, Action::Back);
+    click_row(&ui, "订阅");
+    let (token, _) = rx.try_recv().unwrap();
+    receive(&c, &ui, token, tracks());
+    press(&ui, "a");
+    assert!(!ui.get_rows().iter().any(|r| r.title == "从歌单移除"));
     assert!(rx.try_recv().is_err());
 }

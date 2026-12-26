@@ -118,7 +118,7 @@ impl Controller {
         let nav = &mut self.state.navigation;
         match command {
             CheckLikes => return self.load_likes(),
-            ToggleLike(_) | Enqueue(_) | Dequeue | Details | CopyLink => {
+            Edit { .. } | ToggleLike(_) | Enqueue(_) | Dequeue | Details | CopyLink => {
                 return self.song_action(ui, command);
             }
             Refill => return self.refill_fm(),
@@ -169,7 +169,25 @@ impl Controller {
                 if nav.current().screen == Screen::NetEase(page.clone()) {
                     return;
                 }
+                let target = match page {
+                    Page::AddTo { id } | Page::ConfirmRemove { id, .. } => {
+                        let Some(song) = nav
+                            .current()
+                            .catalog
+                            .as_ref()
+                            .and_then(|n| n.action.as_ref())
+                            .filter(|s| s.id == id)
+                        else {
+                            return;
+                        };
+                        Some(song.clone())
+                    }
+                    _ => None,
+                };
                 nav.open(Screen::NetEase(page));
+                if let Some(n) = nav.catalog_mut() {
+                    n.action = target;
+                }
                 ui.invoke_focus_screen();
             }
             More => {}

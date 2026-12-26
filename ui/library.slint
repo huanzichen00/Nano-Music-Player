@@ -197,6 +197,9 @@ export component LibraryView inherits Rectangle {
                 source: row-item.row-data.icon == 13 || row-item.row-data.icon == 17 ? @image-url("../assets/icons/heart.svg")
                     : row-item.row-data.icon == 14 ? @image-url("../assets/statistics/calendar.svg")
                     : row-item.row-data.icon == 15 ? @image-url("../assets/icons/radio.svg")
+                    : row-item.row-data.icon == 18 ? @image-url("../assets/icons/playlist-remove.svg")
+                    : row-item.row-data.icon == 19 ? @image-url("../assets/icons/song-info.svg")
+                    : row-item.row-data.icon == 20 ? @image-url("../assets/icons/song-link.svg")
                     : row-item.row-data.icon == 16 ? @image-url("../assets/icons/clock.svg")
                     : row-item.row-data.icon == 1 ? @image-url("../assets/icons/nano/genius.png")
                     : row-item.row-data.icon == 2 ? @image-url("../assets/icons/nano/playlist.png")
@@ -205,7 +208,7 @@ export component LibraryView inherits Rectangle {
                     : row-item.row-data.icon == 5 ? @image-url("../assets/icons/nano/songs.png")
                     : row-item.row-data.icon == 6 ? @image-url("../assets/icons/nano/genres.png")
                     : @image-url("../assets/icons/nano/smart-playlist.png");
-                colorize: (root.selected == row-item.row-index && root.keyboard-navigation) && row-item.row-data.icon != 4 ? white : row-item.row-data.icon == 17 ? #a3abb4 : row-item.row-data.icon == 13 ? #d43b45 : row-item.row-data.icon >= 14 ? #49525d : transparent;
+                colorize: row-item.row-data.icon == 18 ? transparent : (root.selected == row-item.row-index && root.keyboard-navigation) && row-item.row-data.icon != 4 ? white : row-item.row-data.icon == 17 ? #a3abb4 : row-item.row-data.icon == 13 ? #d43b45 : row-item.row-data.icon >= 14 ? #49525d : transparent;
                 image-fit: contain;
             }
             if row-item.row-data.icon == 8: Image {

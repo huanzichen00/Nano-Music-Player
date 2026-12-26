@@ -55,7 +55,7 @@ Press **D** on a selected or playing track, or click **ⓘ** beside a song. Open
 
 Selecting a song snapshots the loaded results as a queue and opens the existing Now Playing view. Track List shows that queue. Pause, skip, seek, shuffle and repeat work as usual. New searches leave the queue intact. For longer lists, use Load more before choosing a song.
 
-Press **A** on a NetEase song or in Now Playing, or choose **Song actions** in the **D** details dialog. Sign in to like or unlike a song. The menu also offers similar songs and a link to copy. With a NetEase queue active, choose **Play next** or **Add to queue**. On the queue page, you can remove any entry other than the playing one.
+Press **A** on a NetEase song or in Now Playing, or choose **Song actions** in the **D** details dialog. Sign in to like or unlike a song, or select **Add to playlist** to choose a playlist you created. When browsing one of your own playlists, choose **Remove from playlist** and confirm to remove a track. The menu also offers similar songs and a link to copy. With a NetEase queue active, choose **Play next** or **Add to queue**. On the queue page, you can remove any entry other than the playing one.
 
 Lyrics open automatically. Press **Y** to hide or show them. By default, the line under the original shows a translation when available, otherwise romaji. Click **Trans.** (**T**) or **Romaji** (**R**) under the seek bar to switch. Select the active option again for originals only. **T** and **R** also work in Landscape Lyrics (**Q**). This choice lasts for the NetEase session and leaves local playback settings unchanged.
 

@@ -602,7 +602,24 @@ impl Controller {
                             ) => 13,
                             (Target::NetEase(Cloud::ToggleLike(false)), _) => 17,
                             (Target::NetEase(Cloud::Open(NetEasePage::Similar { .. })), _) => 5,
-                            (Target::NetEase(Cloud::Enqueue(_)), _) => 2,
+                            (
+                                Target::NetEase(
+                                    Cloud::Enqueue(_)
+                                    | Cloud::Edit { enabled: true, .. }
+                                    | Cloud::Open(NetEasePage::AddTo { .. }),
+                                ),
+                                _,
+                            ) => 2,
+                            (
+                                Target::NetEase(
+                                    Cloud::Dequeue
+                                    | Cloud::Edit { enabled: false, .. }
+                                    | Cloud::Open(NetEasePage::ConfirmRemove { .. }),
+                                ),
+                                _,
+                            ) => 18,
+                            (Target::NetEase(Cloud::Details), _) => 19,
+                            (Target::NetEase(Cloud::CopyLink), _) => 20,
                             (Target::NetEase(Cloud::Open(NetEasePage::Daily)), _) => 14,
                             (Target::NetEase(Cloud::Open(NetEasePage::Fm)), _) => 15,
                             (Target::NetEase(Cloud::Open(NetEasePage::Recent)), _) => 16,
@@ -650,6 +667,7 @@ impl Controller {
                         row.target,
                         Target::NetEase(
                             Cloud::Play(_)
+                                | Cloud::Edit { enabled: true, .. }
                                 | Cloud::Open(
                                     NetEasePage::Artist { .. }
                                         | NetEasePage::Album { .. }
@@ -679,7 +697,7 @@ impl Controller {
                     },
                     subtitle: if matches!(
                         row.target,
-                        Target::NetEase(Cloud::Play(_) | Cloud::Open(_))
+                        Target::NetEase(Cloud::Play(_) | Cloud::Open(_) | Cloud::Edit { .. })
                     ) {
                         row.subtitle.into()
                     } else if matches!(row.target, Target::FindLyrics(_)) {

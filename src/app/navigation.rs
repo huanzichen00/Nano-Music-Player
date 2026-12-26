@@ -108,19 +108,45 @@ pub enum NetEasePage {
     SearchArtists,
     SearchAlbums,
     Credits(Vec<crate::netease::Credit>),
-    Artist { id: u64, name: String },
-    Top { id: u64, name: String },
-    Album { id: u64, name: String },
+    Artist {
+        id: u64,
+        name: String,
+    },
+    Top {
+        id: u64,
+        name: String,
+    },
+    Album {
+        id: u64,
+        name: String,
+    },
     Login,
-    Actions { id: u64, name: String },
-    Similar { id: u64 },
+    Actions {
+        id: u64,
+        name: String,
+    },
+    AddTo {
+        id: u64,
+    },
+    ConfirmRemove {
+        id: u64,
+        playlist: u64,
+        name: String,
+    },
+    Similar {
+        id: u64,
+    },
     Liked,
     Daily,
     Recommended,
     Fm,
     Recent,
     Playlists,
-    Tracks { id: u64, name: String },
+    Tracks {
+        id: u64,
+        name: String,
+        editable: bool,
+    },
     Queue,
 }
 
@@ -220,6 +246,8 @@ impl Screen {
                 | NetEasePage::Top { name, .. } => name,
                 NetEasePage::Login => "Scan to sign in",
                 NetEasePage::Actions { name, .. } => name,
+                NetEasePage::AddTo { .. } => "Add to playlist",
+                NetEasePage::ConfirmRemove { .. } => "Remove from playlist",
                 NetEasePage::Similar { .. } => "Similar songs",
                 NetEasePage::Liked => "Liked Songs",
                 NetEasePage::Daily => "Daily songs",
@@ -392,14 +420,34 @@ impl Navigation {
     }
 
     #[cfg(not(any(target_os = "ios", feature = "mobile")))]
-    pub(crate) fn update_liked(&mut self, song: &crate::netease::Song, enabled: bool) {
+    pub(crate) fn update_cloud_list(
+        &mut self,
+        playlist: Option<u64>,
+        song: &crate::netease::Song,
+        enabled: bool,
+    ) {
         for entry in &mut self.stack {
-            if entry.screen != Screen::NetEase(NetEasePage::Liked) {
-                continue;
-            }
             let Some(catalog) = entry.catalog.as_mut() else {
                 continue;
             };
+            match (&entry.screen, playlist) {
+                (Screen::NetEase(NetEasePage::Liked), None) => {}
+                (Screen::NetEase(NetEasePage::Tracks { id, .. }), Some(list)) if *id == list => {}
+                (
+                    Screen::NetEase(NetEasePage::Playlists | NetEasePage::AddTo { .. }),
+                    Some(list),
+                ) => {
+                    if let Some(p) = catalog.playlists.iter_mut().find(|p| p.id == list) {
+                        p.count = if enabled {
+                            p.count.saturating_add(1)
+                        } else {
+                            p.count.saturating_sub(1)
+                        };
+                    }
+                    continue;
+                }
+                _ => continue,
+            }
             if enabled && !catalog.songs.iter().any(|s| s.id == song.id) {
                 catalog.songs.insert(0, song.clone());
                 if let Some(offset) = catalog.more.as_mut() {

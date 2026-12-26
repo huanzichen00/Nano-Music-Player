@@ -4,6 +4,7 @@ pub(super) struct Change {
     pub token: u64,
     song: Song,
     enabled: bool,
+    playlist: Option<u64>,
 }
 
 impl Controller {
@@ -27,6 +28,14 @@ impl Controller {
         } else {
             None
         };
+        let source_playlist = match &entry.screen {
+            Screen::NetEase(Page::Tracks {
+                id,
+                name,
+                editable: true,
+            }) => Some((*id, name.clone())),
+            _ => None,
+        };
         let on_actions = matches!(entry.screen, Screen::NetEase(Page::Actions { .. }));
         self.close_track_details(ui);
         if !on_actions {
@@ -37,6 +46,7 @@ impl Controller {
             if let Some(n) = self.state.navigation.catalog_mut() {
                 n.action = Some(song);
                 n.queue_id = queue_id;
+                n.source_playlist = source_playlist;
             }
         }
         if self.state.netease.user.is_some() && self.state.netease.likes.is_none() {
@@ -101,6 +111,24 @@ impl Controller {
                     self.state.notice = "Removed from queue".into();
                 }
             }
+            Command::Edit { playlist, enabled } => {
+                let valid = match entry.screen {
+                    Screen::NetEase(Page::AddTo { id }) => {
+                        enabled
+                            && id == song.id
+                            && n.playlists.iter().any(|p| p.id == playlist && p.editable)
+                    }
+                    Screen::NetEase(Page::ConfirmRemove {
+                        id,
+                        playlist: source,
+                        ..
+                    }) => !enabled && source == playlist && id == song.id,
+                    _ => false,
+                };
+                if valid {
+                    self.change_song(song, Some(playlist), enabled);
+                }
+            }
             Command::ToggleLike(was_liked) => {
                 if self.state.netease.user.is_none()
                     || self.state.netease.changing
@@ -113,25 +141,41 @@ impl Controller {
                 {
                     return;
                 }
-                let enabled = !was_liked;
-                match self.netease.send(Request::Like {
-                    id: song.id,
-                    enabled,
-                }) {
-                    Ok(token) => {
-                        self.netease.change = Some(Change {
-                            token,
-                            song,
-                            enabled,
-                        });
-                        self.state.netease.changing = true;
-                    }
-                    Err(error) => self.state.notice = error.into(),
-                }
+                self.change_song(song, None, !was_liked);
             }
             _ => return,
         }
         self.rows_dirty = true;
+    }
+
+    fn change_song(&mut self, song: Song, playlist: Option<u64>, enabled: bool) {
+        if self.state.netease.user.is_none()
+            || self.state.netease.changing
+            || self.state.netease.account_busy
+        {
+            return;
+        }
+        let id = song.id;
+        let request = match playlist {
+            Some(playlist) => Request::Edit {
+                id,
+                playlist,
+                enabled,
+            },
+            None => Request::Like { id, enabled },
+        };
+        match self.netease.send(request) {
+            Ok(token) => {
+                self.netease.change = Some(Change {
+                    token,
+                    song,
+                    enabled,
+                    playlist,
+                });
+                self.state.netease.changing = true;
+            }
+            Err(error) => self.state.notice = error.into(),
+        }
     }
 
     pub(super) fn song_action_result(&mut self, token: u64, event: Event) {
@@ -155,6 +199,34 @@ impl Controller {
             Event::Result(Reply::Changed { changed, enabled })
                 if changed == change.song.id && enabled == change.enabled =>
             {
+                let nav = &mut self.state.navigation;
+                nav.update_cloud_list(change.playlist, &change.song, enabled);
+                if let Some(playlist) = change.playlist {
+                    match nav.current().screen {
+                        Screen::NetEase(Page::AddTo { id }) if enabled && changed == id => {
+                            nav.back()
+                        }
+                        Screen::NetEase(Page::ConfirmRemove {
+                            id,
+                            playlist: source,
+                            ..
+                        }) if !enabled && changed == id && playlist == source => {
+                            nav.back();
+                            if matches!(nav.current().screen,Screen::NetEase(Page::Actions{id,..}) if id==changed)
+                            {
+                                nav.back();
+                            }
+                        }
+                        _ => {}
+                    }
+                    self.state.notice = if enabled {
+                        "Added to playlist"
+                    } else {
+                        "Removed from playlist"
+                    }
+                    .into();
+                    return;
+                }
                 if let Some(likes) = self.state.netease.likes.as_mut() {
                     if enabled {
                         likes.insert(changed);
@@ -162,7 +234,7 @@ impl Controller {
                         likes.remove(&changed);
                     }
                 }
-                self.state.navigation.update_liked(&change.song, enabled);
+
                 self.state.notice = if enabled {
                     "Added to liked songs"
                 } else {

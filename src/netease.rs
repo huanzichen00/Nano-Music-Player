@@ -59,6 +59,8 @@ pub struct Song {
 
 #[derive(Debug, Deserialize)]
 pub struct Playlist {
+    #[serde(default)]
+    pub editable: bool,
     pub id: u64,
     pub name: String,
     #[serde(rename = "trackCount")]
@@ -99,6 +101,11 @@ pub enum Request {
     },
     Liked {
         offset: usize,
+    },
+    Edit {
+        id: u64,
+        playlist: u64,
+        enabled: bool,
     },
     Likes,
     Like {

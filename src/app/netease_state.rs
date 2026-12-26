@@ -20,6 +20,7 @@ pub enum Command {
     SignIn,
     SignOut,
     Refill,
+    Edit { playlist: u64, enabled: bool },
     CheckLikes,
     ToggleLike(bool),
     Enqueue(bool),
@@ -46,6 +47,7 @@ pub enum LyricMode {
 pub(crate) struct Catalog {
     pub action: Option<Song>,
     pub queue_id: Option<usize>,
+    pub source_playlist: Option<(u64, String)>,
     pub query: String,
     pub playlists: Vec<Playlist>,
     pub artists: Vec<Artist>,
@@ -63,14 +65,14 @@ impl Catalog {
         let query = || self.query.trim().to_owned();
         Some(match page {
             Page::Login => Request::Login,
-            Page::Actions { .. } => return None,
+            Page::Actions { .. } | Page::ConfirmRemove { .. } => return None,
             Page::Similar { id } => Request::Similar { id: *id },
             Page::Liked => Request::Liked { offset },
             Page::Daily => Request::Daily,
             Page::Recommended => Request::Recommended,
             Page::Fm => Request::Fm,
             Page::Recent => Request::Recent,
-            Page::Playlists => Request::Playlists { offset },
+            Page::Playlists | Page::AddTo { .. } => Request::Playlists { offset },
             Page::Tracks { id, .. } => Request::Tracks { id: *id, offset },
             Page::Search => Request::Search {
                 query: query(),
@@ -370,6 +372,18 @@ impl State {
                     } else {
                         rows.push(command("Check likes again", Command::CheckLikes));
                     }
+                    rows.push(open("Add to playlist", "", Page::AddTo { id: *id }));
+                    if let Some((playlist, name)) = &n.source_playlist {
+                        rows.push(open(
+                            "Remove from playlist",
+                            name,
+                            Page::ConfirmRemove {
+                                id: *id,
+                                playlist: *playlist,
+                                name: name.clone(),
+                            },
+                        ));
+                    }
                 }
                 if self.netease_active() {
                     rows.push(command("Play next", Command::Enqueue(true)));
@@ -387,6 +401,40 @@ impl State {
                 rows.push(command("Copy song link", Command::CopyLink));
                 return rows;
             }
+            Page::ConfirmRemove { playlist, name, .. } => {
+                if self.netease.changing {
+                    return vec![row("Loading…", "", Target::None)];
+                }
+                return vec![
+                    row("Cancel", "", Target::Action(super::action::Action::Back)),
+                    row(
+                        "Confirm removal",
+                        name,
+                        Target::NetEase(Command::Edit {
+                            playlist: *playlist,
+                            enabled: false,
+                        }),
+                    ),
+                ];
+            }
+            Page::AddTo { .. } => {
+                if self.netease.changing {
+                    return vec![row("Loading…", "", Target::None)];
+                }
+                for p in n.playlists.iter().filter(|p| p.editable) {
+                    rows.push(row(
+                        &p.name,
+                        &count("{0} tracks", p.count as usize),
+                        Target::NetEase(Command::Edit {
+                            playlist: p.id,
+                            enabled: true,
+                        }),
+                    ));
+                }
+                if rows.is_empty() && n.pending.is_none() && n.error.is_none() && n.more.is_none() {
+                    rows.push(row("No editable playlists", "", Target::None));
+                }
+            }
             Page::Login => return vec![command("Refresh QR code", Command::SignIn)],
             Page::Playlists | Page::Recommended => {
                 for p in &n.playlists {
@@ -394,6 +442,7 @@ impl State {
                         &p.name,
                         &count("{0} tracks", p.count as usize),
                         Page::Tracks {
+                            editable: p.editable,
                             id: p.id,
                             name: p.name.clone(),
                         },
