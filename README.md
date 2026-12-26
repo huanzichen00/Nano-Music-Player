@@ -59,6 +59,8 @@ Selecting a song snapshots the loaded results as a queue and opens the existing 
 
 Press **A** on a NetEase song or in Now Playing, or choose **Song actions** in the **D** details dialog. Sign in to like or unlike a song, or select **Add to playlist** to choose a playlist you created. When browsing one of your own playlists, choose **Remove from playlist** and confirm to remove a track. The menu also offers similar songs and a link to copy. With a NetEase queue active, choose **Play next** or **Add to queue**. On the queue page, you can remove any entry other than the playing one.
 
+Choose **Song comments** in the song actions menu to read recent comments. Select **Popular comments** at the top for the popular feed. Open a comment to read the full text and any quoted reply. Scroll with the wheel or **J / K**. Comments are read-only.
+
 Lyrics open automatically. Press **Y** to hide or show them. By default, the line under the original shows a translation when available, otherwise romaji. Click **Trans.** (**T**) or **Romaji** (**R**) under the seek bar to switch. Select the active option again for originals only. **T** and **R** also work in Landscape Lyrics (**Q**). This choice lasts for the NetEase session and leaves local playback settings unchanged.
 
 NetEase supplies the translations and romanization. Language and availability vary by song. Each line follows the original timestamp and unmatched lines show only the original. Switching views works without DeepSeek and never starts a generation request.

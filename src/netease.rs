@@ -57,6 +57,19 @@ pub struct Song {
     pub ms: u64,
 }
 
+#[derive(Debug, Deserialize, PartialEq, Eq)]
+pub struct Comment {
+    pub id: u64,
+    pub author: String,
+    pub text: String,
+    pub date: String,
+    pub upvotes: usize,
+    #[serde(default)]
+    pub quote: String,
+    #[serde(default)]
+    pub quoted_author: String,
+}
+
 #[derive(Debug, Deserialize)]
 pub struct Playlist {
     #[serde(default)]
@@ -86,6 +99,14 @@ pub enum Request {
     },
     SearchPlaylists {
         query: String,
+        offset: usize,
+    },
+    Comments {
+        id: u64,
+        offset: usize,
+    },
+    HotComments {
+        id: u64,
         offset: usize,
     },
     Charts,
@@ -170,6 +191,11 @@ pub enum Reply {
         songs: Vec<Song>,
         more: bool,
         offset: Option<usize>,
+    },
+    Comments {
+        comments: Vec<Comment>,
+        offset: usize,
+        more: bool,
     },
     Tags {
         tags: Vec<String>,

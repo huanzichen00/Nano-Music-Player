@@ -400,6 +400,15 @@ impl Controller {
             self.sync(ui);
             return;
         }
+        if matches!(action, Action::SelectPrevious | Action::SelectNext)
+            && matches!(
+                self.state.navigation.current().screen,
+                Screen::NetEase(super::navigation::NetEasePage::ReadComment(_))
+            )
+        {
+            ui.invoke_scroll_comment(if action == Action::SelectNext { 1 } else { -1 });
+            return;
+        }
         if action == Action::ToggleShuffle && self.state.netease_active() {
             self.rows_dirty = true;
         }

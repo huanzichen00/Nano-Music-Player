@@ -309,6 +309,9 @@ impl Controller {
         }
         ui.set_transition_direction(transition_direction);
         if screen_changed && self.last_screen.is_some() {
+            if ui.get_screen() == 12 {
+                ui.set_previous_comment_scroll(ui.get_comment_scroll());
+            }
             ui.set_previous_screen(ui.get_screen());
             ui.set_previous_screen_title(ui.get_screen_title());
             ui.set_previous_selected(ui.get_selected());
@@ -369,6 +372,7 @@ impl Controller {
             Screen::Search => 3,
             _ if screen.is_netease_search() => 3,
             Screen::NetEase(NetEasePage::Login) => 11,
+            Screen::NetEase(NetEasePage::ReadComment(_)) => 12,
             Screen::Placeholder(_) => 4,
             Screen::Settings | Screen::SettingsSection(_) => 5,
             Screen::Shortcuts => 6,
@@ -628,6 +632,7 @@ impl Controller {
                                 )),
                                 _,
                             ) => 4,
+                            (Target::NetEase(Cloud::Open(NetEasePage::Comments { .. })), _) => 23,
                             (Target::NetEase(Cloud::Details), _) => 19,
                             (Target::NetEase(Cloud::CopyLink), _) => 20,
                             (Target::NetEase(Cloud::Open(NetEasePage::Daily)), _) => 14,
@@ -686,7 +691,8 @@ impl Controller {
                             Cloud::Play(_)
                                 | Cloud::Edit { enabled: true, .. }
                                 | Cloud::Open(
-                                    NetEasePage::Popular { tag: Some(_) }
+                                    NetEasePage::ReadComment(_)
+                                        | NetEasePage::Popular { tag: Some(_) }
                                         | NetEasePage::Artist { .. }
                                         | NetEasePage::Album { .. }
                                         | NetEasePage::Tracks { .. }

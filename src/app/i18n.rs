@@ -52,6 +52,13 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ("Trans.", "译文", "訳文"),
     ("Romaji", "罗马音", "ローマ字"),
     ("Search artists", "搜索艺人", "アーティストを検索"),
+    ("Song comments", "歌曲评论", "曲のコメント"),
+    ("Latest comments", "最新评论", "新着コメント"),
+    ("Popular comments", "热门评论", "人気のコメント"),
+    ("Comment", "评论详情", "コメント"),
+    ("No comments yet", "暂无评论", "コメントはまだありません"),
+    ("Anonymous listener", "匿名听众", "匿名のリスナー"),
+    ("{0} likes", "{0} 赞", "いいね {0} 件"),
     ("Search playlists", "搜索歌单", "プレイリストを検索"),
     (
         "Enter a playlist name",

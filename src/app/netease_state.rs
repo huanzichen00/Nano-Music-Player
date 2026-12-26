@@ -51,6 +51,7 @@ pub(crate) struct Catalog {
     pub query: String,
     pub playlists: Vec<Playlist>,
     pub tags: Vec<String>,
+    pub comments: Vec<std::sync::Arc<crate::netease::Comment>>,
     pub artists: Vec<Artist>,
     pub albums: Vec<Album>,
     pub songs: Vec<Song>,
@@ -84,6 +85,9 @@ impl Catalog {
                 offset,
             },
             Page::Discover | Page::Regions => return None,
+            Page::ReadComment(_) => return None,
+            Page::Comments { id, hot: false } => Request::Comments { id: *id, offset },
+            Page::Comments { id, hot: true } => Request::HotComments { id: *id, offset },
             Page::Charts => Request::Charts,
             Page::Tags => Request::Tags,
             Page::Popular { tag } => Request::Popular {
@@ -410,6 +414,40 @@ impl State {
                     ));
                 }
             }
+            Page::ReadComment(_) => return rows,
+            Page::Comments { id, hot } => {
+                if !hot {
+                    rows.push(open(
+                        "Popular comments",
+                        "",
+                        Page::Comments { id: *id, hot: true },
+                    ));
+                }
+                for comment in &n.comments {
+                    let preview = comment
+                        .text
+                        .split_whitespace()
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    let subtitle = joined(&[
+                        &comment.author,
+                        &count("{0} likes", comment.upvotes),
+                        comment.date.split_whitespace().next().unwrap_or_default(),
+                    ]);
+                    rows.push(open(
+                        &preview,
+                        &subtitle,
+                        Page::ReadComment(comment.clone()),
+                    ));
+                }
+                if n.comments.is_empty()
+                    && n.pending.is_none()
+                    && n.error.is_none()
+                    && n.more.is_none()
+                {
+                    rows.push(row("No comments yet", "", Target::None));
+                }
+            }
             Page::Actions { id, .. } => {
                 if self.netease.user.is_some() {
                     if self.netease.changing || self.netease.likes_pending.is_some() {
@@ -449,6 +487,14 @@ impl State {
                 }
                 rows.push(command("Track Details", Command::Details));
                 rows.push(open("Similar songs", "", Page::Similar { id: *id }));
+                rows.push(open(
+                    "Song comments",
+                    "",
+                    Page::Comments {
+                        id: *id,
+                        hot: false,
+                    },
+                ));
                 rows.push(command("Copy song link", Command::CopyLink));
                 return rows;
             }

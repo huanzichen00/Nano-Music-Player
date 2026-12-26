@@ -6,6 +6,8 @@ import { ElasticFlickable, WheelGesture } from "overscroll.slint";
 export { WheelGesture }
 import { HomeView } from "home.slint";
 import { StatisticsView, StatisticsItem, StatisticsDay, StatisticsSummary } from "statistics.slint";
+import { CommentReader, CommentData } from "comment-reader.slint";
+export { CommentData }
 import { TrackDetails } from "track-details.slint";
 import { PresentationView } from "presentation.slint";
 import { PracticePanel, PracticeMarkerRow, PracticeCountdown } from "practice.slint";
@@ -191,6 +193,10 @@ export component AppWindow inherits Window {
     in property <bool> netease-active;
     in property <image> netease-qr;
     in property <string> netease-message;
+    in property <CommentData> comment-data;
+    in-out property <length> comment-scroll;
+    in property <length> previous-comment-scroll;
+    public function scroll-comment(direction: int) { reader.scroll(direction); }
     in property <bool> has-track;
     in property <string> track-path;
     in property <string> track-title;
@@ -632,6 +638,10 @@ export component AppWindow inherits Window {
                 activated(index) => { root.item-clicked(index); if !root.practice-open && !root.playlist-editor-open && !root.podcast-subscribe-open && root.screen != 3 { keyboard.focus(); } }
                 edited(text) => { root.query-changed(text); }
             }
+            if root.previous-screen == 12: CommentReader {
+                y: 64px * root.s; height: 368px * root.s; width: parent.width;
+                s: root.s; enabled: false; data: root.comment-data; scroll-y: root.previous-comment-scroll;
+            }
             if root.previous-screen == 4: Text { y: 100px * root.s; height: 250px * root.s; text: root.previous-screen-title + "\n\n" + I18n.tr("This app is not available yet.") + "\n" + I18n.tr("Press Shift + H to return Home."); font-size: 14px * root.s; color: #666; horizontal-alignment: center; vertical-alignment: center; }
             previous-now-playing := NowPlayingView {
                 netease-mode: root.netease-active;
@@ -735,6 +745,12 @@ export component AppWindow inherits Window {
                     if root.rows[index].icon == 12 { root.netease-details(index); }
                     else { root.podcast-details(index); }
                 }
+            }
+            reader := CommentReader {
+                visible: root.screen == 12; enabled: root.screen == 12 && !root.track-details-open && !root.reference-open && !root.shortcut-editor-open && !root.native-status-open;
+                y: 64px * root.s; height: 368px * root.s; width: parent.width;
+                s: root.s; data: root.comment-data; scroll-y <=> root.comment-scroll;
+                back => { root.command("back"); keyboard.focus(); }
             }
             if root.screen == 11: Rectangle {
                 y: 64px * root.s; width: parent.width; height: 368px * root.s; background: white;

@@ -513,6 +513,25 @@ impl Controller {
                     n.message = "No matching songs"
                 }
             }
+            Event::Result(Reply::Comments {
+                comments,
+                offset,
+                more,
+            }) => {
+                // New comments can shift the boundary while paging.
+                let mut ids = n
+                    .comments
+                    .iter()
+                    .map(|item| item.id)
+                    .collect::<std::collections::HashSet<_>>();
+                n.comments.extend(
+                    comments
+                        .into_iter()
+                        .filter(|item| ids.insert(item.id))
+                        .map(std::sync::Arc::new),
+                );
+                n.more = (more && offset > n.more.unwrap_or(0)).then_some(offset);
+            }
             Event::Result(Reply::Tags { tags }) => n.tags = tags,
             Event::Result(Reply::Playlists {
                 lists,
@@ -536,6 +555,30 @@ impl Controller {
 
     pub(super) fn sync_netease(&mut self, ui: &AppWindow, screen: &Screen, changed: bool) {
         if changed {
+            if let Screen::NetEase(Page::ReadComment(item)) = screen {
+                let author = |value: &str| {
+                    if value.is_empty() {
+                        self.text("Anonymous listener")
+                    } else {
+                        value.into()
+                    }
+                };
+                let likes = translate(self.state.language, "{0} likes")
+                    .replace("{0}", &item.upvotes.to_string());
+                ui.set_comment_data(crate::ui::CommentData {
+                    author: author(&item.author),
+                    text: item.text.as_str().into(),
+                    meta: if item.date.is_empty() {
+                        likes
+                    } else {
+                        format!("{}   ·   {}", item.date, likes)
+                    }
+                    .into(),
+                    quote: item.quote.as_str().into(),
+                    quoted_author: author(&item.quoted_author),
+                });
+                ui.set_comment_scroll(0.);
+            }
             if screen.is_netease_search() {
                 if let Some(n) = &self.state.navigation.current().catalog {
                     ui.set_search_text(n.query.as_str().into());

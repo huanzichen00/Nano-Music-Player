@@ -1282,3 +1282,77 @@ fn discovery_browses_charts_categories_artists_and_regional_releases() {
     ));
     assert!(c.borrow().state.current.is_none());
 }
+
+#[test]
+fn song_comments_preserve_context_and_page_without_touching_the_queue() {
+    let (_dir, ui, c, rx) = fixture();
+    let back = || c.borrow_mut().execute(&ui, Action::Back);
+    search(&ui, &c, &rx);
+    ui.invoke_item_clicked(1);
+    assert!(matches!(
+        rx.try_recv().unwrap().1,
+        Request::Play { id: 2, .. }
+    ));
+    let current = c.borrow().state.current;
+    press(&ui, "a");
+    click_row(&ui, "歌曲评论");
+    assert_eq!(ui.get_screen_title(), "最新评论");
+    let (recent, req) = rx.try_recv().unwrap();
+    assert!(matches!(req, Request::Comments { id: 2, offset: 0 }));
+    click_row(&ui, "热门评论");
+    let (hot, req) = rx.try_recv().unwrap();
+    assert!(matches!(req, Request::HotComments { id: 2, offset: 0 }));
+    let sample = |id: u64, text: &str| {
+        serde_json::json!({
+            "id":id,"text":text,"author":"听众甲","date":"2026-01-20 12:34","upvotes":16,
+            "quoted_author":"听众乙","quote":"你喜欢哪一段？"
+        })
+    };
+    let page = |comments, offset: usize, more: bool| {
+        Event::Result(
+            serde_json::from_value(serde_json::json!({
+                "comments":comments,"offset":offset,"more":more
+            }))
+            .unwrap(),
+        )
+    };
+    let short = sample(1, "最喜欢第二段。\n钢琴一响，车窗外的雨也停了。");
+    receive(&c, &ui, recent, page(vec![short.clone()], 20, true));
+    receive(&c, &ui, hot, page(vec![], 0, false));
+    assert_eq!(ui.get_rows().row_data(0).unwrap().title, "暂无评论");
+    back();
+    assert_eq!(ui.get_rows().row_count(), 3);
+    click_row(&ui, "加载更多");
+    let (token, req) = rx.try_recv().unwrap();
+    assert!(matches!(req, Request::Comments { id: 2, offset: 20 }));
+    let long = "这是一条用来检查滚动和换行的测试评论。".repeat(36);
+    receive(
+        &c,
+        &ui,
+        token,
+        page(vec![short, sample(2, &long)], 40, false),
+    );
+    assert_eq!(ui.get_rows().row_count(), 3);
+    snapshot(&ui, "comments.png");
+    ui.invoke_item_clicked(1);
+    assert_eq!(ui.get_screen_title(), "评论详情");
+    assert_eq!(ui.get_comment_data().quote, "你喜欢哪一段？");
+    assert!(ui.get_comment_data().text.contains('\n'));
+    snapshot(&ui, "comment-reader.png");
+    back();
+    assert_eq!(ui.get_selected(), 1);
+    ui.invoke_item_clicked(2);
+    assert_eq!(ui.get_comment_data().text, long);
+    snapshot(&ui, "comment-long.png");
+    press(&ui, "j");
+    assert!(ui.get_comment_scroll() < 0.);
+    press(&ui, "k");
+    assert_eq!(ui.get_comment_scroll(), 0.);
+    press(&ui, "j");
+    back();
+    assert_eq!(ui.get_selected(), 2);
+    ui.invoke_item_clicked(1);
+    assert_eq!(ui.get_comment_scroll(), 0.);
+    assert_eq!(c.borrow().state.current, current);
+    assert!(rx.try_recv().is_err());
+}

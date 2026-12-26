@@ -109,6 +109,11 @@ pub enum NetEasePage {
     SearchAlbums,
     SearchPlaylists,
     Discover,
+    Comments {
+        id: u64,
+        hot: bool,
+    },
+    ReadComment(std::sync::Arc<crate::netease::Comment>),
     Charts,
     Tags,
     Popular {
@@ -254,6 +259,9 @@ impl Screen {
                 NetEasePage::SearchArtists => "Search artists",
                 NetEasePage::SearchAlbums => "Search albums",
                 NetEasePage::SearchPlaylists => "Search playlists",
+                NetEasePage::Comments { hot: false, .. } => "Latest comments",
+                NetEasePage::Comments { hot: true, .. } => "Popular comments",
+                NetEasePage::ReadComment(_) => "Comment",
                 NetEasePage::Discover => "Discover music",
                 NetEasePage::Charts => "Charts",
                 NetEasePage::Tags => "Popular playlists",
