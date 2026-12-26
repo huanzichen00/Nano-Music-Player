@@ -190,6 +190,8 @@ export component AppWindow inherits Window {
     in-out property <bool> native-status-open;
     changed screen => { root.native-status-open = false; }
     in property <bool> playing;
+    in property <bool> cloud-naming;
+    in property <bool> cloud-saving;
     in property <bool> netease-active;
     in property <image> netease-qr;
     in property <string> netease-message;
@@ -738,6 +740,7 @@ export component AppWindow inherits Window {
                 back => { root.command("back"); keyboard.focus(); }
                 compact-title: root.screen == 5 || root.screen == 6 || root.screen == 7 || root.screen == 8; rows: root.rows; selected: root.selected; search: root.screen == 3;
                 text-font-family: root.ui-font-family; keyboard-navigation: root.keyboard-navigation;
+                naming: root.cloud-naming; saving: root.cloud-saving;
                 search-text <=> root.search-text; scroll-y <=> root.library-scroll-y;
                 activated(index) => { root.item-clicked(index); if !root.practice-open && !root.playlist-editor-open && !root.podcast-subscribe-open && root.screen != 3 { keyboard.focus(); } }
                 edited(text) => { root.query-changed(text); }

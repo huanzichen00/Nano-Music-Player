@@ -109,6 +109,16 @@ pub enum Request {
         id: u64,
         offset: usize,
     },
+    CreatePlaylist {
+        query: String,
+    },
+    RenamePlaylist {
+        id: u64,
+        query: String,
+    },
+    DeletePlaylist {
+        id: u64,
+    },
     SavedArtists {
         offset: usize,
     },
@@ -218,6 +228,9 @@ pub enum Reply {
     },
     Likes {
         likes: Vec<u64>,
+    },
+    Managed {
+        managed: u64,
     },
     Favorite {
         favorite: u64,
@@ -383,6 +396,7 @@ impl Service {
                         }
                         "unavailable" => UNAVAILABLE,
                         "verifyaccount" => "Account verification required",
+                        "readonly" => "Playlist cannot be edited",
                         "login" => "Sign in again",
                         "keychain" => "Cannot read saved login",
                         "forget" => "Cannot remove saved login",

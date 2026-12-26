@@ -22,6 +22,7 @@ pub enum Command {
     SignOut,
     Refill,
     Edit { playlist: u64, enabled: bool },
+    SubmitPlaylist,
     CheckLikes,
     ToggleLike(bool),
     Enqueue(bool),
@@ -78,7 +79,8 @@ impl Catalog {
             Page::Recommended => Request::Recommended,
             Page::Fm => Request::Fm,
             Page::Recent => Request::Recent,
-            Page::Playlists | Page::AddTo { .. } => Request::Playlists { offset },
+            Page::PlaylistName { .. } | Page::DeletePlaylist { .. } => return None,
+            Page::Manage | Page::Playlists | Page::AddTo { .. } => Request::Playlists { offset },
             Page::Tracks { id, .. } => Request::Tracks { id: *id, offset },
             Page::Search => Request::Search {
                 query: query(),
@@ -151,6 +153,7 @@ pub struct NetEaseState {
     pub user: Option<String>,
     pub(crate) favorites: std::collections::HashMap<Favorite, bool>,
     pub(crate) favorite_requests: std::collections::HashMap<u64, (Favorite, Option<bool>)>,
+    pub(crate) management: Option<(u64, Page)>,
     pub account_busy: bool,
     pub restore_failed: bool,
     queue: Vec<Song>,
@@ -420,6 +423,7 @@ impl State {
                     rows.push(command("Sign out", Command::SignOut));
                 } else if let Some(user) = &self.netease.user {
                     rows.push(open("My playlists", user, Page::Playlists));
+                    rows.push(open("Manage playlists", "", Page::Manage));
                     for (title, page) in [
                         ("Liked Songs", Page::Liked),
                         ("Saved artists", Page::SavedArtists),
@@ -443,6 +447,61 @@ impl State {
                     ));
                 }
                 return rows;
+            }
+            Page::Manage => {
+                rows.push(open(
+                    "New private playlist",
+                    "",
+                    Page::PlaylistName {
+                        id: 0,
+                        name: String::new(),
+                    },
+                ));
+                for p in n.playlists.iter().filter(|p| p.editable) {
+                    rows.push(open(
+                        &p.name,
+                        &count("{0} tracks", p.count as usize),
+                        Page::PlaylistName {
+                            id: p.id,
+                            name: p.name.clone(),
+                        },
+                    ));
+                }
+            }
+            Page::PlaylistName { id, name } => {
+                if self.netease.management.is_some() {
+                    return vec![row("Loading…", "", Target::None)];
+                }
+                let title = if *id == 0 {
+                    "Create private playlist"
+                } else {
+                    "Save playlist name"
+                };
+                rows.push(command(title, Command::SubmitPlaylist));
+                if *id != 0 {
+                    rows.push(open(
+                        "Delete cloud playlist",
+                        name,
+                        Page::DeletePlaylist {
+                            id: *id,
+                            name: name.clone(),
+                        },
+                    ));
+                }
+                return rows;
+            }
+            Page::DeletePlaylist { name, .. } => {
+                if self.netease.management.is_some() {
+                    return vec![row("Loading…", "", Target::None)];
+                }
+                return vec![
+                    row("Cancel", "", Target::Action(super::action::Action::Back)),
+                    row(
+                        "Permanently delete playlist",
+                        name,
+                        Target::NetEase(Command::SubmitPlaylist),
+                    ),
+                ];
             }
             Page::Discover => {
                 return vec![

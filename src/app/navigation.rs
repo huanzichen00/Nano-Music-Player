@@ -108,6 +108,15 @@ pub enum NetEasePage {
     SearchArtists,
     SearchAlbums,
     SearchPlaylists,
+    Manage,
+    PlaylistName {
+        id: u64,
+        name: String,
+    },
+    DeletePlaylist {
+        id: u64,
+        name: String,
+    },
     SavedArtists,
     SavedAlbums,
     Discover,
@@ -264,6 +273,10 @@ impl Screen {
                 NetEasePage::Comments { hot: false, .. } => "Latest comments",
                 NetEasePage::Comments { hot: true, .. } => "Popular comments",
                 NetEasePage::ReadComment(_) => "Comment",
+                NetEasePage::Manage => "Manage playlists",
+                NetEasePage::PlaylistName { id: 0, .. } => "New private playlist",
+                NetEasePage::PlaylistName { .. } => "Edit playlist name",
+                NetEasePage::DeletePlaylist { .. } => "Delete cloud playlist",
                 NetEasePage::SavedArtists => "Saved artists",
                 NetEasePage::SavedAlbums => "Saved albums",
                 NetEasePage::Discover => "Discover music",
@@ -347,6 +360,7 @@ impl Screen {
                     | NetEasePage::SearchArtists
                     | NetEasePage::SearchAlbums
                     | NetEasePage::SearchPlaylists
+                    | NetEasePage::PlaylistName { .. }
             )
         )
     }

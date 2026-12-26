@@ -64,6 +64,8 @@ export component LibraryView inherits Rectangle {
     in property <bool> compact-title;
     in property <bool> fit-settings: false;
     in property <bool> keyboard-navigation;
+    in property <bool> naming;
+    in property <bool> saving;
     in property <bool> touch-mode: false;
     in property <bool> playlist-list: false;
     in property <bool> playlist-list-editing: false;
@@ -152,9 +154,9 @@ export component LibraryView inherits Rectangle {
         visible: root.search;
         x: 6px * root.s; y: 6px * root.s; width: parent.width - 12px * root.s; height: 30px * root.s;
         background: #f7f7f7; border-color: input.has-focus ? #4b96da : #b6bbc0; border-width: 1px * root.s; border-radius: 5px * root.s;
-        Image { source: @image-url("../assets/icons/magnifying-glass.svg"); colorize: #999; x: 8px * root.s; y: 8px * root.s; width: 14px * root.s; height: 14px * root.s; }
+        Image { source: root.naming ? @image-url("../assets/icons/nano/playlist.png") : @image-url("../assets/icons/magnifying-glass.svg"); colorize: #999; x: 8px * root.s; y: 8px * root.s; width: 14px * root.s; height: 14px * root.s; }
         input := TextInput {
-            enabled: root.enabled && root.search;
+            enabled: root.enabled && root.search && !(root.naming && root.saving);
             x: 28px * root.s; width: parent.width - 34px * root.s; height: parent.height;
             text <=> root.search-text; font-size: 13px * root.s; color: #222;
             vertical-alignment: center; single-line: true;

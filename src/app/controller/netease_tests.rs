@@ -1536,3 +1536,95 @@ fn artist_membership_is_separate_from_albums_and_can_be_retried() {
     );
     assert_eq!(ui.get_rows().row_data(0).unwrap().title, "取消收藏艺人");
 }
+
+#[test]
+fn private_playlist_management_validates_names_and_confirms_deletion() {
+    let (_dir, ui, c, rx) = fixture();
+    signed_in(&c, &ui);
+    let reload = |name: &str| {
+        let (token, req) = rx.try_recv().unwrap();
+        assert!(matches!(req, Request::Playlists { offset: 0 }));
+        receive(
+            &c,
+            &ui,
+            token,
+            Event::Result(Reply::Playlists {
+                lists: vec![
+                    Playlist {
+                        editable: true,
+                        id: 13,
+                        info: String::new(),
+                        name: name.into(),
+                        count: 4,
+                    },
+                    Playlist {
+                        editable: false,
+                        id: 22,
+                        info: String::new(),
+                        name: "订阅歌单".into(),
+                        count: 7,
+                    },
+                ],
+                more: false,
+                offset: None,
+            }),
+        );
+        assert!(!ui.get_rows().iter().any(|r| r.title == "订阅歌单"));
+    };
+    click_row(&ui, "管理歌单");
+    reload("原名");
+    snapshot(&ui, "manage-cloud.png");
+    click_row(&ui, "新建私密歌单");
+    assert!(ui.get_search_focused());
+    submit(&ui, "  ");
+    assert!(rx.try_recv().is_err());
+    submit(&ui, "  我的新歌单  ");
+    let (token, req) = rx.try_recv().unwrap();
+    assert!(matches!(req,Request::CreatePlaylist{query} if query=="我的新歌单"));
+    receive(
+        &c,
+        &ui,
+        token,
+        Event::Result(Reply::Managed { managed: 24 }),
+    );
+    reload("原名");
+    click_row(&ui, "原名");
+    assert_eq!(ui.get_search_text(), "原名");
+    assert!(ui.get_cloud_naming());
+    snapshot(&ui, "rename-cloud.png");
+    submit(&ui, "我的歌单");
+    let (token, req) = rx.try_recv().unwrap();
+    assert!(matches!(req,Request::RenamePlaylist{id:13,query} if query=="我的歌单"));
+    receive(&c, &ui, token, Event::Failed("NetEase request failed"));
+    assert_eq!(ui.get_search_text(), "我的歌单");
+    click_row(&ui, "保存歌单名称");
+    let (token, _) = rx.try_recv().unwrap();
+    receive(
+        &c,
+        &ui,
+        token,
+        Event::Result(Reply::Managed { managed: 13 }),
+    );
+    reload("我的歌单");
+    click_row(&ui, "我的歌单");
+    click_row(&ui, "删除云端歌单");
+    assert_eq!(ui.get_selected(), 0);
+    assert_eq!(ui.get_rows().row_data(1).unwrap().subtitle, "我的歌单");
+    click_row(&ui, "取消");
+    assert!(rx.try_recv().is_err());
+    click_row(&ui, "删除云端歌单");
+    click_row(&ui, "确认永久删除歌单");
+    let (token, req) = rx.try_recv().unwrap();
+    assert!(matches!(req, Request::DeletePlaylist { id: 13 }));
+    receive(
+        &c,
+        &ui,
+        token,
+        Event::Result(Reply::Managed { managed: 13 }),
+    );
+    assert_eq!(ui.get_screen_title(), "管理歌单");
+    assert!(matches!(
+        rx.try_recv().unwrap().1,
+        Request::Playlists { offset: 0 }
+    ));
+}

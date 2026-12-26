@@ -51,6 +51,8 @@ Sign in to browse **Liked Songs**, **Daily songs**, **Daily playlists** and your
 
 When signed in, use the first row on an artist or album page to save it or remove it from your collection. Browse **Saved artists** and **Saved albums** on the NetEase home page.
 
+**Manage playlists** lists editable playlists you own. New playlists are private. Open an existing playlist here to rename it or confirm permanent deletion. These changes affect your NetEase account.
+
 Use **Search playlists** for public playlists. **Discover music** opens charts, popular playlists by category, popular artists and new releases by region. These pages work without signing in. Open a result to browse it, then select a song to play.
 
 Choose **Search artists** or **Search albums** to explore the catalog. An artist page lists popular songs and albums with release dates and track counts. Open an album and select a track to start playback there. Going back restores the previous results and selection.

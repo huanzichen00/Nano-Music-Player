@@ -106,6 +106,13 @@ impl Controller {
     }
 
     pub(super) fn netease_edit(&mut self, query: String) {
+        if matches!(
+            self.state.navigation.current().screen,
+            Screen::NetEase(Page::PlaylistName { .. })
+        ) && self.state.netease.management.is_some()
+        {
+            return;
+        }
         if let Some(list) = self.state.navigation.catalog_mut() {
             *list = Default::default();
             list.query = query;
@@ -149,10 +156,105 @@ impl Controller {
         self.rows_dirty = true;
     }
 
+    fn submit_cloud_playlist(&mut self, ui: &AppWindow) {
+        let state = &mut self.state.netease;
+        if state.user.is_none() || state.account_busy || state.management.is_some() {
+            return;
+        }
+        let entry = self.state.navigation.current();
+        let Screen::NetEase(page) = &entry.screen else {
+            return;
+        };
+        let request = match page {
+            Page::PlaylistName { id, name } => {
+                let Some(c) = entry.catalog.as_ref() else {
+                    return;
+                };
+                let query = c.query.trim().to_owned();
+                if query.is_empty() {
+                    self.state.notice = "Enter a playlist name".into();
+                    ui.invoke_focus_search();
+                    return;
+                }
+                if *id == 0 {
+                    Request::CreatePlaylist { query }
+                } else if *name == query {
+                    ui.invoke_focus_screen();
+                    return;
+                } else {
+                    Request::RenamePlaylist { id: *id, query }
+                }
+            }
+            Page::DeletePlaylist { id, .. } if entry.selected == 1 => {
+                Request::DeletePlaylist { id: *id }
+            }
+            _ => return,
+        };
+        ui.invoke_focus_screen();
+        match self.netease.send(request) {
+            Ok(token) => {
+                state.management = Some((token, page.clone()));
+                if let Some(c) = self.state.navigation.catalog_mut() {
+                    c.pending = Some(token);
+                }
+            }
+            Err(e) => self.state.notice = e.into(),
+        }
+        self.rows_dirty = true;
+    }
+
+    fn playlist_result(&mut self, token: u64, event: Event) {
+        let Some((_, page)) = self.state.netease.management.take() else {
+            return;
+        };
+        let nav = &mut self.state.navigation;
+        let visible = nav
+            .current()
+            .catalog
+            .as_ref()
+            .is_some_and(|c| c.pending == Some(token));
+        if let Some(c) = nav.catalog_response(token) {
+            c.pending = None;
+        }
+        self.rows_dirty = true;
+        let (id, notice) = match page {
+            Page::PlaylistName { id: 0, .. } => (0, "Private playlist created"),
+            Page::PlaylistName { id, .. } => (id, "Cloud playlist renamed"),
+            Page::DeletePlaylist { id, .. } => (id, "Cloud playlist deleted"),
+            _ => return,
+        };
+        match event {
+            Event::Result(Reply::Managed { managed })
+                if managed > 0 && (id == 0 || id == managed) =>
+            {
+                self.state.notice = notice.into();
+                if visible {
+                    nav.back();
+                    if matches!(page, Page::DeletePlaylist { .. }) {
+                        nav.back();
+                    }
+                }
+                nav.invalidate_cloud_page(Page::Manage);
+                nav.invalidate_cloud_page(Page::Playlists);
+            }
+            Event::Failed(e) => self.state.notice = e.into(),
+            _ => self.state.notice = "NetEase request failed".into(),
+        }
+    }
+
     pub(super) fn netease_command(&mut self, ui: &AppWindow, command: Command) {
         use Command::*;
         let nav = &mut self.state.navigation;
         match command {
+            SubmitPlaylist => return self.submit_cloud_playlist(ui),
+            Search
+                if matches!(
+                    nav.current().screen,
+                    Screen::NetEase(Page::PlaylistName { .. })
+                ) =>
+            {
+                return self.submit_cloud_playlist(ui);
+            }
             Favorite => return self.request_favorite(true),
             CheckLikes => return self.load_likes(),
             Edit { .. } | ToggleLike(_) | Enqueue(_) | Dequeue | Details | CopyLink => {
@@ -224,6 +326,12 @@ impl Controller {
                 nav.open(Screen::NetEase(page));
                 if let Some(n) = nav.catalog_mut() {
                     n.action = target;
+                }
+                if let Screen::NetEase(Page::PlaylistName { name, .. }) =
+                    nav.current().screen.clone()
+                    && let Some(n) = nav.catalog_mut()
+                {
+                    n.query = name;
                 }
                 ui.invoke_focus_screen();
             }
@@ -432,6 +540,15 @@ impl Controller {
         {
             self.song_action_result(token, event);
             return;
+        }
+        if self
+            .state
+            .netease
+            .management
+            .as_ref()
+            .is_some_and(|(t, _)| *t == token)
+        {
+            return self.playlist_result(token, event);
         }
         if let Some((item, desired)) = self.state.netease.favorite_requests.remove(&token) {
             self.rows_dirty = true;

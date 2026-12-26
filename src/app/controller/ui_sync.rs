@@ -364,6 +364,11 @@ impl Controller {
                 .into(),
         );
         self.sync_netease(ui, screen, screen_changed);
+        ui.set_cloud_naming(matches!(
+            screen,
+            Screen::NetEase(NetEasePage::PlaylistName { .. })
+        ));
+        ui.set_cloud_saving(self.state.netease.management.is_some());
         ui.set_screen(match screen {
             Screen::Home => 0,
             Screen::NowPlaying => 2,
@@ -636,6 +641,8 @@ impl Controller {
                             (Target::NetEase(Cloud::Favorite), _) => 13,
                             (Target::NetEase(Cloud::Open(NetEasePage::SavedArtists)), _) => 3,
                             (Target::NetEase(Cloud::Open(NetEasePage::SavedAlbums)), _) => 4,
+                            (Target::NetEase(Cloud::Open(NetEasePage::Manage|NetEasePage::PlaylistName{..})),_)=>2,
+                            (Target::NetEase(Cloud::Open(NetEasePage::DeletePlaylist{..})),_)=>18,
                             (Target::NetEase(Cloud::Details), _) => 19,
                             (Target::NetEase(Cloud::CopyLink), _) => 20,
                             (Target::NetEase(Cloud::Open(NetEasePage::Daily)), _) => 14,
@@ -701,7 +708,8 @@ impl Controller {
                                         | NetEasePage::Tracks { .. }
                                 )
                         )
-                    ) || screen.is_statistics()
+                    ) || matches!(&row.target,Target::NetEase(Cloud::Open(NetEasePage::PlaylistName{id,..})) if *id!=0)
+                        || screen.is_statistics()
                         || *screen == Screen::LyricSongs
                         || (matches!(screen, Screen::LyricsSearch(_))
                             && matches!(&row.target, Target::Screen(Screen::LyricSongs)))
@@ -724,7 +732,7 @@ impl Controller {
                     },
                     subtitle: if matches!(
                         row.target,
-                        Target::NetEase(Cloud::Play(_) | Cloud::Open(_) | Cloud::Edit { .. })
+                        Target::NetEase(Cloud::Play(_) | Cloud::Open(_) | Cloud::Edit { .. }|Cloud::SubmitPlaylist)
                     ) {
                         row.subtitle.into()
                     } else if matches!(row.target, Target::FindLyrics(_)) {
@@ -871,6 +879,9 @@ impl Controller {
         self.refresh_video_thumbnails(ui, screen);
         if screen_changed && self.last_screen.is_some() {
             ui.set_screen_transition_generation(ui.get_screen_transition_generation() + 1);
+        }
+        if screen_changed && ui.get_cloud_naming() {
+            ui.invoke_focus_search();
         }
         self.last_screen = Some(screen.clone());
         self.last_navigation_depth = navigation_depth;
