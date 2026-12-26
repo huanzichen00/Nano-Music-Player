@@ -107,6 +107,27 @@ int main(void) {
         assert(nm_wallpaper_restore(state, error, sizeof(error)));
         assert([workspace.urls[@"1"] isEqual:savedURL]);
         assert([files fileExistsAtPath:savedCover]);
+        // An older session may have removed the cover recorded as the original.
+        [@"fixture" writeToFile:cover atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+        assert(nm_wallpaper_apply(state, cover.UTF8String, error, sizeof(error)));
+        nm_wallpaper_destroy(state);
+        assert([files removeItemAtPath:savedCover error:NULL]);
+        state = nm_wallpaper_create(journal.UTF8String, error, sizeof(error));
+        assert(state);
+        before = workspace.changes;
+        assert(nm_wallpaper_restore(state, error, sizeof(error)));
+        assert(workspace.changes == before + 1); // Only the healthy display is restored.
+        assert([[workspace.urls[@"1"] path] isEqual:cover]);
+        assert([files fileExistsAtPath:cover]);
+        assert(![files fileExistsAtPath:journal]);
+
+        // Do not capture a missing cover again if macOS still reports its URL.
+        workspace.urls[@"1"] = savedURL;
+        [@"fixture" writeToFile:next atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+        assert(nm_wallpaper_apply(state, next.UTF8String, error, sizeof(error)));
+        assert([workspace.urls[@"1"] isEqual:savedURL]);
+        assert(nm_wallpaper_restore(state, error, sizeof(error)));
+        assert(![files fileExistsAtPath:journal]);
         nm_wallpaper_destroy(state);
         [files removeItemAtPath:directory error:NULL];
         puts("Native wallpaper tests passed: recovery, options, manual changes, partial failure.");

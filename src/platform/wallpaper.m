@@ -1,5 +1,7 @@
 // NSWorkspace wallpaper operations must run on the app's main thread.
 #import <AppKit/AppKit.h>
+#include <errno.h>
+#include <sys/stat.h>
 #include <stdbool.h>
 #include <string.h>
 
@@ -24,6 +26,17 @@ static bool NMSameURL(NSURL *left, NSURL *right) {
     // returns absolute URLs. Compare resolved paths, including /var aliases.
     return left && right && [[left URLByResolvingSymlinksInPath].path
                              isEqual:[right URLByResolvingSymlinksInPath].path];
+}
+
+// Only retire missing files in our own cache. Keep recovery information for
+// inaccessible files and external wallpapers (e.g. an unmounted volume).
+static bool NMMissingCover(NMWallpaper *state, NSURL *url) {
+    if (!url.isFileURL || ![url.lastPathComponent hasPrefix:@"cover-"]
+            || !NMSameURL(url.URLByDeletingLastPathComponent, state.journal.URLByDeletingLastPathComponent)) {
+        return false;
+    }
+    struct stat info;
+    return lstat(url.fileSystemRepresentation, &info) == -1 && errno == ENOENT;
 }
 
 static bool NMSave(NMWallpaper *state, char *error, size_t capacity) {
@@ -69,6 +82,11 @@ static bool NMRestore(NMWallpaper *state, char *error, size_t capacity) {
         if (!entry) continue;
         NSURL *current = [workspace desktopImageURLForScreen:screen];
         if (NMSameURL(current, entry[@"owned"]) || NMSameURL(current, entry[@"pending"])) {
+            if (NMMissingCover(state, entry[@"url"])) {
+                // Leave the current desktop and its backing file intact.
+                [state.originals removeObjectForKey:key];
+                continue;
+            }
             NSError *failure = nil;
             if (![workspace setDesktopImageURL:entry[@"url"] forScreen:screen
                                        options:entry[@"options"] error:&failure]) {
@@ -147,6 +165,7 @@ bool nm_wallpaper_apply(void *handle, const char *path, char *error, size_t capa
             // Respect manual changes and do not follow the user into other Spaces.
             if (previous && !NMSameURL(current, previous[@"owned"])) continue;
             if (!previous && !current) return NMError(@"Cannot read original wallpaper", error, capacity);
+            if (!previous && NMMissingCover(state, current)) continue;
             NSDictionary *entry = @{
                 @"url": previous ? previous[@"url"] : current,
                 @"options": previous ? previous[@"options"] : ([workspace desktopImageOptionsForScreen:screen] ?: @{}),
