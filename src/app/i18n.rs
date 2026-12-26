@@ -47,7 +47,7 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ("Default navigation", "默认导航键", "基本操作"),
     (
         "Leave input · within 250 ms",
-        "250 毫秒内连按，退出输入",
+        "250 毫秒内连按\n退出输入",
         "250 ms 以内で入力終了",
     ),
     ("Edit the search again", "重新编辑搜索词", "検索を再編集"),
@@ -59,7 +59,7 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ("Down / up", "向下 / 向上", "下へ / 上へ"),
     (
         "Type a command, then Enter",
-        "输入命令后按回车执行",
+        "输入命令后按回车",
         "コマンドを入力して Enter",
     ),
     (

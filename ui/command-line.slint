@@ -66,48 +66,57 @@ export component CommandLine inherits Rectangle {
         else if event.text == Key.End { pages.content-y = pages.height - pages.content-height; }
         return accept;
     }
-    private property <length> line: 32px * root.s;
+    private property <length> line: 50px * root.s;
+    private property <length> header: 44px * root.s;
+    private property <length> footer: 38px * root.s;
+    private property <length> label-x: 96px * root.s;
     Rectangle {
         visible: root.manual;
         background: DesktopStyle.black-mode ? black : #edf1f6;
         TouchArea { scroll-event(event) => { accept } }
         SurfaceText {
-            x: 12px * root.s; y: 0px; width: parent.width - 58px * root.s; height: 42px * root.s;
+            x: 12px * root.s; y: 0px; width: parent.width - 58px * root.s; height: root.header;
             text: I18n.tr("User manual"); color: DesktopStyle.text;
-            font-size: 17px * root.s; font-weight: 700; vertical-alignment: center;
+            font-size: 19px * root.s; font-weight: 700; vertical-alignment: center;
         }
         Rectangle {
-            y: 0px; x: parent.width - 40px * root.s; width: 40px * root.s; height: 42px * root.s;
+            y: 0px; x: parent.width - 40px * root.s; width: 40px * root.s; height: root.header;
             SurfaceText { text: "×"; color: DesktopStyle.secondary; font-size: 21px * root.s; horizontal-alignment: center; vertical-alignment: center; }
             TouchArea { mouse-cursor: pointer; clicked => { root.close(); } }
         }
         pages := ElasticFlickable {
-            y: 42px * root.s; height: parent.height - 74px * root.s; s: root.s;
+            y: root.header; height: parent.height - root.header - root.footer; s: root.s;
             content-height: max(self.height, root.rows.length * root.line);
             for row[index] in root.rows: Rectangle {
                 y: index * root.line; height: root.line;
                 background: row.keys == "" ? DesktopStyle.selection : DesktopStyle.page;
                 Text {
-                    x: 12px * root.s; width: 69px * root.s; height: parent.height;
+                    x: 9px * root.s; width: root.label-x - self.x; height: parent.height;
                     text: row.keys; font-family: "JetBrains Mono"; font-weight: 600;
-                    font-size: 11px * root.s; color: DesktopStyle.accent; vertical-alignment: center;
+                    font-size: 15px * root.s; color: DesktopStyle.black-mode ? DesktopStyle.accent : #0059b8; vertical-alignment: center;
                 }
                 SurfaceText {
-                    x: (row.keys == "" ? 12px : 81px) * root.s;
-                    width: parent.width - self.x - 9px * root.s; height: parent.height;
+                    x: row.keys == "" ? 10px * root.s : root.label-x;
+                    width: parent.width - self.x - 7px * root.s; height: parent.height;
                     text: row.label; color: DesktopStyle.text; vertical-alignment: center;
-                    font-size: 11px * root.s; font-weight: row.keys == "" ? 700 : 400;
+                    font-size: 15px * root.s; font-weight: row.keys == "" ? 700 : 500;
                     wrap: word-wrap; overflow: elide;
                 }
                 Rectangle { x: 12px * root.s; y: parent.height - 1px; height: 1px; background: DesktopStyle.separator; }
             }
         }
         Rectangle {
-            y: parent.height - root.line; height: root.line;
+            y: parent.height - root.footer; height: root.footer;
             SurfaceText {
-                x: 12px * root.s; width: parent.width - 24px * root.s;
-                text: I18n.tr("j / k  Scroll     h  Back") + "     " + round(100 * abs(pages.content-y) / max(1px, pages.content-height - pages.height)) + "%";
-                color: DesktopStyle.secondary; font-size: 11px * root.s; vertical-alignment: center;
+                x: 10px * root.s; width: parent.width - 60px * root.s;
+                text: I18n.tr("j / k  Scroll     h  Back");
+                color: DesktopStyle.text; font-size: 14px * root.s; vertical-alignment: center;
+            }
+            SurfaceText {
+                x: parent.width - 50px * root.s; width: 40px * root.s;
+                text: round(100 * abs(pages.content-y) / max(1px, pages.content-height - pages.height)) + "%";
+                color: DesktopStyle.text; font-size: 13px * root.s;
+                horizontal-alignment: right; vertical-alignment: center;
             }
         }
     }

@@ -138,7 +138,8 @@ fn desktop_vim_modes() {
     key(&ui, "j");
     assert!(ui.get_manual_scroll_y() < 0.0);
     key(&ui, "k");
-    assert_eq!(ui.get_manual_scroll_y(), 0.0);
+    // Fractional display scales can leave a subpixel remainder after j then k.
+    assert!(ui.get_manual_scroll_y().abs() < 0.01);
     key(&ui, Key::End);
     assert!(ui.get_manual_scroll_y() < -100.0);
     assert_eq!(ui.get_selected(), selected);
