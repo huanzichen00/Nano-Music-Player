@@ -108,6 +108,8 @@ pub enum NetEasePage {
     SearchArtists,
     SearchAlbums,
     SearchPlaylists,
+    SavedArtists,
+    SavedAlbums,
     Discover,
     Comments {
         id: u64,
@@ -262,6 +264,8 @@ impl Screen {
                 NetEasePage::Comments { hot: false, .. } => "Latest comments",
                 NetEasePage::Comments { hot: true, .. } => "Popular comments",
                 NetEasePage::ReadComment(_) => "Comment",
+                NetEasePage::SavedArtists => "Saved artists",
+                NetEasePage::SavedAlbums => "Saved albums",
                 NetEasePage::Discover => "Discover music",
                 NetEasePage::Charts => "Charts",
                 NetEasePage::Tags => "Popular playlists",
@@ -493,6 +497,17 @@ impl Navigation {
                     *offset = offset.saturating_sub(1);
                 }
                 entry.selected = entry.selected.min(catalog.songs.len().saturating_sub(1));
+            }
+        }
+    }
+
+    #[cfg(not(any(target_os = "ios", feature = "mobile")))]
+    pub(crate) fn invalidate_cloud_page(&mut self, page: NetEasePage) {
+        for entry in &mut self.stack {
+            if entry.screen == Screen::NetEase(page.clone())
+                && let Some(c) = entry.catalog.as_mut()
+            {
+                c.stale = true;
             }
         }
     }

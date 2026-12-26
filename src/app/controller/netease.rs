@@ -113,10 +113,47 @@ impl Controller {
         }
     }
 
+    fn request_favorite(&mut self, manual: bool) {
+        use crate::app::netease_state::Favorite;
+        let Some(item) = Favorite::target(&self.state.navigation.current().screen) else {
+            return;
+        };
+        let n = &mut self.state.netease;
+        if n.user.is_none()
+            || n.account_busy
+            || n.favorite_requests
+                .values()
+                .any(|(target, _)| *target == item)
+        {
+            return;
+        }
+        let enabled = if manual {
+            n.favorites.get(&item).map(|saved| !*saved)
+        } else {
+            None
+        };
+        let query = match item {
+            Favorite::Artist(_) => "artist",
+            Favorite::Album(_) => "album",
+        };
+        match self.netease.send(Request::Favorite {
+            query,
+            id: item.id(),
+            enabled,
+        }) {
+            Ok(token) => {
+                n.favorite_requests.insert(token, (item, enabled));
+            }
+            Err(error) => self.state.notice = error.into(),
+        }
+        self.rows_dirty = true;
+    }
+
     pub(super) fn netease_command(&mut self, ui: &AppWindow, command: Command) {
         use Command::*;
         let nav = &mut self.state.navigation;
         match command {
+            Favorite => return self.request_favorite(true),
             CheckLikes => return self.load_likes(),
             Edit { .. } | ToggleLike(_) | Enqueue(_) | Dequeue | Details | CopyLink => {
                 return self.song_action(ui, command);
@@ -396,6 +433,24 @@ impl Controller {
             self.song_action_result(token, event);
             return;
         }
+        if let Some((item, desired)) = self.state.netease.favorite_requests.remove(&token) {
+            self.rows_dirty = true;
+            match event {
+                Event::Result(Reply::Favorite { favorite, saved })
+                    if favorite == item.id() && desired.is_none_or(|v| v == saved) =>
+                {
+                    self.state.netease.favorites.insert(item, saved);
+                    if desired.is_some() {
+                        self.state.navigation.invalidate_cloud_page(item.page());
+                    }
+                }
+                Event::Failed(error) => {
+                    self.state.notice = error.into();
+                }
+                _ => self.state.notice = "NetEase request failed".into(),
+            }
+            return;
+        }
         if self.state.netease.fm_pending == Some(token) {
             self.state.netease.fm_pending = None;
             self.rows_dirty = true;
@@ -554,7 +609,25 @@ impl Controller {
     }
 
     pub(super) fn sync_netease(&mut self, ui: &AppWindow, screen: &Screen, changed: bool) {
+        if let Screen::NetEase(page) = screen
+            && self
+                .state
+                .navigation
+                .current()
+                .catalog
+                .as_ref()
+                .is_some_and(|c| c.stale)
+        {
+            self.state.navigation.select(0);
+            if let Some(c) = self.state.navigation.catalog_mut() {
+                *c = Default::default();
+                if let Some(request) = c.request(page) {
+                    self.request_netease(request);
+                }
+            }
+        }
         if changed {
+            self.request_favorite(false);
             if let Screen::NetEase(Page::ReadComment(item)) = screen {
                 let author = |value: &str| {
                     if value.is_empty() {

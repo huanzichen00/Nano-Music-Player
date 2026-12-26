@@ -1388,3 +1388,151 @@ fn qr_challenge_stops_polling_until_manual_refresh() {
     ui.invoke_item_clicked(0);
     assert!(matches!(rx.try_recv().unwrap().1, Request::Login));
 }
+
+#[test]
+fn saved_album_changes_wait_for_ack_and_keep_track_selection() {
+    let (_dir, ui, c, rx) = fixture();
+    signed_in(&c, &ui);
+    click_row(&ui, "收藏的专辑");
+    let (token, req) = rx.try_recv().unwrap();
+    assert!(matches!(req, Request::SavedAlbums { offset: 0 }));
+    receive(&c, &ui, token, albums(55, true));
+    click_row(&ui, "练习曲 55");
+    let (token, req) = rx.try_recv().unwrap();
+    assert!(matches!(req, Request::Album { id: 55 }));
+    receive(&c, &ui, token, tracks());
+    let (token, req) = rx.try_recv().unwrap();
+    assert!(matches!(
+        req,
+        Request::Favorite {
+            query: "album",
+            id: 55,
+            enabled: None
+        }
+    ));
+    receive(
+        &c,
+        &ui,
+        token,
+        Event::Result(Reply::Favorite {
+            favorite: 55,
+            saved: true,
+        }),
+    );
+    snapshot(&ui, "saved-album.png");
+    c.borrow_mut().state.navigation.select(2);
+    press(&ui, "d");
+    assert_eq!(ui.get_details_title(), "测试曲 2");
+    press(&ui, "d");
+    click_row(&ui, "取消收藏专辑");
+    let (token, req) = rx.try_recv().unwrap();
+    assert!(matches!(
+        req,
+        Request::Favorite {
+            enabled: Some(false),
+            ..
+        }
+    ));
+    receive(&c, &ui, token, Event::Failed("NetEase request failed"));
+    click_row(&ui, "取消收藏专辑");
+    let (token, _) = rx.try_recv().unwrap();
+    receive(
+        &c,
+        &ui,
+        token,
+        Event::Result(Reply::Favorite {
+            favorite: 55,
+            saved: false,
+        }),
+    );
+    assert_eq!(ui.get_rows().row_data(0).unwrap().title, "收藏专辑");
+    c.borrow_mut().execute(&ui, Action::Back);
+    assert!(matches!(
+        rx.try_recv().unwrap().1,
+        Request::SavedAlbums { offset: 0 }
+    ));
+    assert!(c.borrow().state.current.is_none());
+}
+
+#[test]
+fn artist_membership_is_separate_from_albums_and_can_be_retried() {
+    let (_dir, ui, c, rx) = fixture();
+    signed_in(&c, &ui);
+    click_row(&ui, "收藏的艺人");
+    let (token, req) = rx.try_recv().unwrap();
+    assert!(matches!(req, Request::SavedArtists { offset: 0 }));
+    receive(
+        &c,
+        &ui,
+        token,
+        Event::Result(Reply::Artists {
+            artists: vec![],
+            more: false,
+            offset: 0,
+        }),
+    );
+    assert_eq!(ui.get_rows().row_data(0).unwrap().title, "暂无收藏");
+    c.borrow_mut().execute(&ui, Action::Back);
+    click_row(&ui, "搜索艺人");
+    submit(&ui, "示例");
+    let (token, _) = rx.try_recv().unwrap();
+    receive(
+        &c,
+        &ui,
+        token,
+        Event::Result(Reply::Artists {
+            artists: vec![crate::netease::Artist {
+                id: 55,
+                name: "示例".into(),
+                alias: String::new(),
+                albums: 1,
+            }],
+            more: false,
+            offset: 1,
+        }),
+    );
+    click_row(&ui, "示例");
+    let (token, _) = rx.try_recv().unwrap();
+    receive(&c, &ui, token, albums(55, false));
+    let (token, _) = rx.try_recv().unwrap();
+    receive(&c, &ui, token, Event::Failed("NetEase request failed"));
+    click_row(&ui, "重新获取收藏状态");
+    let (token, req) = rx.try_recv().unwrap();
+    assert!(matches!(
+        req,
+        Request::Favorite {
+            query: "artist",
+            id: 55,
+            enabled: None
+        }
+    ));
+    receive(
+        &c,
+        &ui,
+        token,
+        Event::Result(Reply::Favorite {
+            favorite: 55,
+            saved: false,
+        }),
+    );
+    click_row(&ui, "收藏艺人");
+    let (token, req) = rx.try_recv().unwrap();
+    assert!(matches!(
+        req,
+        Request::Favorite {
+            query: "artist",
+            id: 55,
+            enabled: Some(true)
+        }
+    ));
+    receive(
+        &c,
+        &ui,
+        token,
+        Event::Result(Reply::Favorite {
+            favorite: 55,
+            saved: true,
+        }),
+    );
+    assert_eq!(ui.get_rows().row_data(0).unwrap().title, "取消收藏艺人");
+}

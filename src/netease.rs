@@ -109,6 +109,17 @@ pub enum Request {
         id: u64,
         offset: usize,
     },
+    SavedArtists {
+        offset: usize,
+    },
+    SavedAlbums {
+        offset: usize,
+    },
+    Favorite {
+        query: &'static str,
+        id: u64,
+        enabled: Option<bool>,
+    },
     Charts,
     Tags,
     Popular {
@@ -207,6 +218,10 @@ pub enum Reply {
     },
     Likes {
         likes: Vec<u64>,
+    },
+    Favorite {
+        favorite: u64,
+        saved: bool,
     },
     Changed {
         changed: u64,
@@ -367,6 +382,7 @@ impl Service {
                             "NetEase requires verification. Refresh the QR code later."
                         }
                         "unavailable" => UNAVAILABLE,
+                        "verifyaccount" => "Account verification required",
                         "login" => "Sign in again",
                         "keychain" => "Cannot read saved login",
                         "forget" => "Cannot remove saved login",

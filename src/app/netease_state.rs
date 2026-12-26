@@ -15,6 +15,7 @@ const FIRST: usize = 1 << (usize::BITS - 1);
 
 #[derive(Clone, Debug)]
 pub enum Command {
+    Favorite,
     Search,
     Restore,
     SignIn,
@@ -48,6 +49,7 @@ pub(crate) struct Catalog {
     pub action: Option<Song>,
     pub queue_id: Option<usize>,
     pub source_playlist: Option<(u64, String)>,
+    pub stale: bool,
     pub query: String,
     pub playlists: Vec<Playlist>,
     pub tags: Vec<String>,
@@ -66,6 +68,8 @@ impl Catalog {
         let offset = self.more.unwrap_or(0);
         let query = || self.query.trim().to_owned();
         Some(match page {
+            Page::SavedArtists => Request::SavedArtists { offset },
+            Page::SavedAlbums => Request::SavedAlbums { offset },
             Page::Login => Request::Login,
             Page::Actions { .. } | Page::ConfirmRemove { .. } => return None,
             Page::Similar { id } => Request::Similar { id: *id },
@@ -115,9 +119,38 @@ impl Catalog {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Favorite {
+    Artist(u64),
+    Album(u64),
+}
+
+impl Favorite {
+    pub fn target(screen: &Screen) -> Option<Self> {
+        match screen {
+            Screen::NetEase(Page::Album { id, .. }) => Some(Self::Album(*id)),
+            Screen::NetEase(Page::Artist { id, .. }) => Some(Self::Artist(*id)),
+            _ => None,
+        }
+    }
+    pub fn id(self) -> u64 {
+        match self {
+            Self::Album(id) | Self::Artist(id) => id,
+        }
+    }
+    pub fn page(self) -> Page {
+        match self {
+            Self::Album(_) => Page::SavedAlbums,
+            Self::Artist(_) => Page::SavedArtists,
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct NetEaseState {
     pub user: Option<String>,
+    pub(crate) favorites: std::collections::HashMap<Favorite, bool>,
+    pub(crate) favorite_requests: std::collections::HashMap<u64, (Favorite, Option<bool>)>,
     pub account_busy: bool,
     pub restore_failed: bool,
     queue: Vec<Song>,
@@ -201,10 +234,14 @@ impl State {
             self.netease.song(*self.queue.order.get(entry.selected)?)
         } else {
             let catalog = entry.catalog.as_ref()?;
+            let header = usize::from(
+                self.netease.user.is_some()
+                    && matches!(entry.screen, Screen::NetEase(Page::Album { .. })),
+            );
             catalog
                 .action
                 .as_ref()
-                .or_else(|| catalog.songs.get(entry.selected))
+                .or_else(|| catalog.songs.get(entry.selected.checked_sub(header)?))
         }
     }
 
@@ -342,6 +379,29 @@ impl State {
             row(&s.title, &subtitle, Target::NetEase(Command::Play(i)))
         };
         let mut rows = Vec::new();
+        if self.netease.user.is_some()
+            && let Some(item) = Favorite::target(&self.navigation.current().screen)
+        {
+            let label = match (item, self.netease.favorites.get(&item)) {
+                (_, None) => "Check saved status",
+                (Favorite::Artist(_), Some(false)) => "Save artist",
+                (Favorite::Album(_), Some(false)) => "Save album",
+                (Favorite::Artist(_), Some(true)) => "Unsave artist",
+                (Favorite::Album(_), Some(true)) => "Unsave album",
+            };
+            rows.push(
+                if self
+                    .netease
+                    .favorite_requests
+                    .values()
+                    .any(|(target, _)| *target == item)
+                {
+                    row("Loading…", "", Target::None)
+                } else {
+                    command(label, Command::Favorite)
+                },
+            );
+        }
         match page {
             Page::Home => {
                 for (label, page) in [
@@ -362,6 +422,8 @@ impl State {
                     rows.push(open("My playlists", user, Page::Playlists));
                     for (title, page) in [
                         ("Liked Songs", Page::Liked),
+                        ("Saved artists", Page::SavedArtists),
+                        ("Saved albums", Page::SavedAlbums),
                         ("Daily songs", Page::Daily),
                         ("Daily playlists", Page::Recommended),
                         ("Personal FM", Page::Fm),
@@ -563,7 +625,7 @@ impl State {
                 }
                 return rows;
             }
-            Page::SearchArtists | Page::TopArtists => {
+            Page::SavedArtists | Page::SearchArtists | Page::TopArtists => {
                 for artist in &n.artists {
                     let subtitle = joined(&[&count("{0} albums", artist.albums), &artist.alias]);
                     rows.push(open(
@@ -576,7 +638,10 @@ impl State {
                     ));
                 }
             }
-            Page::SearchAlbums | Page::Releases { .. } | Page::Artist { .. } => {
+            Page::SavedAlbums
+            | Page::SearchAlbums
+            | Page::Releases { .. }
+            | Page::Artist { .. } => {
                 if let Page::Artist { id, name } = page {
                     rows.push(open(
                         "Popular songs",
@@ -654,6 +719,8 @@ impl State {
             rows.push(command(prompt, Command::Search));
         } else if matches!(page, Page::Artist { .. }) && n.albums.is_empty() {
             rows.push(row("No albums found", "", Target::None));
+        } else if rows.is_empty() && matches!(page, Page::SavedAlbums | Page::SavedArtists) {
+            rows.push(row("Nothing saved yet", "", Target::None));
         } else if rows.is_empty() {
             rows.push(row("No songs or playlists", "", Target::None));
         }
