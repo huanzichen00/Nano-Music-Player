@@ -203,6 +203,12 @@ const CATALOG: &[(&str, &str, &str)] = &[
         "网易云要求额外验证",
         "追加認証が必要です",
     ),
+    ("Resume last queue", "继续上次播放", "前回の再生を続ける"),
+    (
+        "Signed out, but could not remove saved queue",
+        "已退出登录，但无法删除本地队列记录",
+        "ログアウトしましたが、保存したキューを削除できませんでした",
+    ),
     ("Manage playlists", "管理歌单", "プレイリスト管理"),
     ("New private playlist", "新建私密歌单", "非公開リスト作成"),
     ("Create private playlist", "创建私密歌单", "非公開で作成"),

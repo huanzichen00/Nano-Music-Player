@@ -638,6 +638,7 @@ impl Controller {
                                 _,
                             ) => 4,
                             (Target::NetEase(Cloud::Open(NetEasePage::Comments { .. })), _) => 23,
+                            (Target::NetEase(Cloud::Resume), _) => 2,
                             (Target::NetEase(Cloud::Favorite), _) => 13,
                             (Target::NetEase(Cloud::Open(NetEasePage::SavedArtists)), _) => 3,
                             (Target::NetEase(Cloud::Open(NetEasePage::SavedAlbums)), _) => 4,
@@ -732,7 +733,7 @@ impl Controller {
                     },
                     subtitle: if matches!(
                         row.target,
-                        Target::NetEase(Cloud::Play(_) | Cloud::Open(_) | Cloud::Edit { .. }|Cloud::SubmitPlaylist)
+                        Target::NetEase(Cloud::Play(_) | Cloud::Open(_) | Cloud::Edit { .. } | Cloud::SubmitPlaylist | Cloud::Resume)
                     ) {
                         row.subtitle.into()
                     } else if matches!(row.target, Target::FindLyrics(_)) {

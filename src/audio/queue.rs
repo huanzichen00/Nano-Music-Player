@@ -19,6 +19,11 @@ impl Queue {
     }
 
     #[cfg(not(any(target_os = "ios", feature = "mobile")))]
+    pub(crate) fn canonical(&self) -> &[usize] {
+        &self.canonical_order
+    }
+
+    #[cfg(not(any(target_os = "ios", feature = "mobile")))]
     pub(crate) fn append(&mut self, id: usize) {
         self.canonical_order.push(id);
         self.order.push(id);

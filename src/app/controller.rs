@@ -280,6 +280,12 @@ impl Controller {
         }
     }
 
+    pub(super) fn save_netease_queue(&self) {
+        if let Err(error) = self.state.save_netease_queue(&self.directory) {
+            eprintln!("Could not save NetEase queue: {error}");
+        }
+    }
+
     pub fn execute(&mut self, ui: &AppWindow, action: Action) {
         if self.handle_presentation_action(ui, action) {
             return;

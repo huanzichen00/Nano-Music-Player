@@ -49,6 +49,7 @@ fn fixture() -> (
         &ui,
         token,
         Event::Result(Reply::Login {
+            uid: 0,
             status: 0,
             user: None,
             remembered: false,
@@ -408,6 +409,7 @@ fn qr_confirmation_playlists_and_signout() {
             &ui,
             token,
             Event::Result(Reply::Login {
+                uid: 23,
                 status,
                 remembered: true,
                 user: (status == 803).then(|| "test".into()),
@@ -465,6 +467,7 @@ fn qr_confirmation_playlists_and_signout() {
         &ui,
         token,
         Event::Result(Reply::Login {
+            uid: 0,
             status: 0,
             user: None,
             remembered: false,
@@ -800,6 +803,7 @@ fn saved_login_retries_and_keeps_the_account_until_logout_succeeds() {
         &ui,
         token,
         Event::Result(Reply::Login {
+            uid: 23,
             status: 803,
             user: Some("User".into()),
             remembered: true,
@@ -1627,4 +1631,116 @@ fn private_playlist_management_validates_names_and_confirms_deletion() {
         rx.try_recv().unwrap().1,
         Request::Playlists { offset: 0 }
     ));
+}
+
+#[test]
+fn queue_resume_requires_same_account_and_explicit_play_and_keeps_slots() {
+    let (directory, ui, c, rx) = fixture();
+    let restore = |uid| {
+        c.borrow_mut().netease_command(&ui, Command::Restore);
+        let (token, req) = rx.try_recv().unwrap();
+        assert!(matches!(req, Request::Restore));
+        receive(
+            &c,
+            &ui,
+            token,
+            Event::Result(Reply::Login {
+                uid,
+                status: 803,
+                user: Some("同名用户".into()),
+                remembered: true,
+            }),
+        );
+    };
+    restore(23);
+    search(&ui, &c, &rx);
+    ui.invoke_item_clicked(1);
+    assert!(matches!(
+        rx.try_recv().unwrap().1,
+        Request::Play { id: 2, .. }
+    ));
+    {
+        let mut controller = c.borrow_mut();
+        let state = &mut controller.state;
+        state.enqueue_netease(song(1), true);
+        state.enqueue_netease(song(3), false);
+        state.enqueue_netease(song(4), false);
+        let removed = state.queue.order[3];
+        assert!(state.queue.remove_other(removed));
+        state.shuffle = true;
+        state.queue.order.swap(0, 3);
+        state.position = 0.125;
+        controller.save_netease_queue();
+        controller.leave_netease();
+        controller.state.netease = Default::default();
+        controller.state.queue = Default::default();
+        controller.state.current = None;
+        controller.state.position = 0.0;
+        controller.state.shuffle = false;
+        controller.state.status = PlaybackStatus::Stopped;
+    }
+    c.borrow_mut().execute(&ui, Action::Back);
+    c.borrow_mut().execute(&ui, Action::Back);
+    restore(24);
+    assert!(!ui.get_rows().iter().any(|r| r.title == "继续上次播放"));
+    restore(23);
+    assert!(rx.try_recv().is_err());
+    assert!(c.borrow().state.current.is_none());
+    assert_eq!(
+        ui.get_rows().row_data(0).unwrap().subtitle,
+        "0:00 · 测试曲 2"
+    );
+    snapshot(&ui, "resume-cloud.png");
+    click_row(&ui, "继续上次播放");
+    let (token, req) = rx.try_recv().unwrap();
+    assert!(matches!(req, Request::Play { id: 2, .. }));
+    assert_eq!(ui.get_screen(), 2);
+    let mut file = tempfile::NamedTempFile::new().unwrap();
+    file.write_all(include_bytes!("../../../tests/fixtures/quiet.wav"))
+        .unwrap();
+    receive(&c, &ui, token, Event::Audio(file));
+    let mut controller = c.borrow_mut();
+    assert_eq!(controller.pending_seek, Some(0.125));
+    let state = &mut controller.state;
+    let ids = |s: &crate::app::state::State| {
+        s.queue
+            .order
+            .iter()
+            .map(|id| s.netease.song(*id).unwrap().id)
+            .collect::<Vec<_>>()
+    };
+    assert!(state.shuffle);
+    assert_eq!(state.queue.position, 1);
+    assert_eq!(ids(state), [4, 2, 1, 1]);
+    state.queue.unshuffle();
+    assert_eq!(ids(state), [1, 2, 1, 4]);
+    assert_eq!(state.queue.current(), state.current);
+    controller.signed_out();
+    assert!(!directory.path().join("netease-queue.json").exists());
+}
+
+#[test]
+fn local_playback_keeps_guest_queue_and_corrupt_records_are_ignored() {
+    let (directory, ui, c, rx) = fixture();
+    search(&ui, &c, &rx);
+    ui.invoke_item_clicked(0);
+    let mut controller = c.borrow_mut();
+    let state = &mut controller.state;
+    state.position = 0.25;
+    state.set_local_queue(vec![0], 0, false);
+    state.current = Some(0);
+    state.save_netease_queue(directory.path()).unwrap();
+    state.netease = Default::default();
+    state.netease.load_resume(directory.path(), 0);
+    assert!(!state.resume_netease().is_empty());
+    assert_eq!(state.position, 0.0);
+    let path = directory.path().join("netease-queue.json");
+    let data = std::fs::read(&path).unwrap();
+    let mut value: serde_json::Value = serde_json::from_slice(&data).unwrap();
+    value["order"] = serde_json::json!([0, 0]);
+    for invalid in [value.to_string(), "{".to_owned()] {
+        std::fs::write(&path, invalid).unwrap();
+        state.netease.load_resume(directory.path(), 0);
+        assert!(state.resume_netease().is_empty());
+    }
 }

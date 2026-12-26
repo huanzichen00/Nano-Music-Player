@@ -10,6 +10,8 @@ use crate::{
     netease::{Album, Artist, Playlist, Request, Song},
 };
 
+mod resume;
+
 // Library IDs index a Vec<Track>, and usize::MAX belongs to podcasts.
 const FIRST: usize = 1 << (usize::BITS - 1);
 
@@ -18,6 +20,7 @@ pub enum Command {
     Favorite,
     Search,
     Restore,
+    Resume,
     SignIn,
     SignOut,
     Refill,
@@ -151,6 +154,9 @@ impl Favorite {
 #[derive(Default)]
 pub struct NetEaseState {
     pub user: Option<String>,
+    uid: Option<u64>,
+    resume: Option<resume::SavedQueue>,
+    resume_dirty: bool,
     pub(crate) favorites: std::collections::HashMap<Favorite, bool>,
     pub(crate) favorite_requests: std::collections::HashMap<u64, (Favorite, Option<bool>)>,
     pub(crate) management: Option<(u64, Page)>,
@@ -407,6 +413,16 @@ impl State {
         }
         match page {
             Page::Home => {
+                if !self.netease_active()
+                    && !self.netease.account_busy
+                    && let Some(saved) = &self.netease.resume
+                {
+                    rows.push(row(
+                        "Resume last queue",
+                        &saved.subtitle(),
+                        Target::NetEase(Command::Resume),
+                    ));
+                }
                 for (label, page) in [
                     ("Search songs", Page::Search),
                     ("Search artists", Page::SearchArtists),

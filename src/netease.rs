@@ -20,7 +20,7 @@ use std::{
 };
 use tempfile::NamedTempFile;
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Credit {
     pub id: u64,
     pub name: String,
@@ -43,7 +43,7 @@ pub struct Album {
     pub count: usize,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Song {
     pub id: u64,
     pub title: String,
@@ -247,6 +247,8 @@ pub enum Reply {
         status: u16,
         #[serde(default)]
         remembered: bool,
+        #[serde(default)]
+        uid: u64,
         user: Option<String>,
     },
     Lyrics {

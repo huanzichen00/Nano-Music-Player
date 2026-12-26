@@ -113,11 +113,12 @@ impl State {
             Target::NetEase(crate::app::netease_state::Command::Play(index)) => {
                 self.play_netease(index)
             }
+            Target::NetEase(crate::app::netease_state::Command::Resume) => self.resume_netease(),
             Target::NetEase(command) => vec![Effect::NetEase(command)],
             Target::Podcast(command) => vec![Effect::Podcast(command)],
             Target::PlayVideo(id) => self.start_video(id),
             Target::Play(id) => {
-                self.queue.set(playable_ids(&rows), id, self.shuffle);
+                self.set_local_queue(playable_ids(&rows), id, self.shuffle);
                 self.navigation.open(Screen::NowPlaying);
                 self.navigation.select(1);
                 self.start(id)

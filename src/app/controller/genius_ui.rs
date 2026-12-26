@@ -154,7 +154,7 @@ impl Controller {
         });
         let start = keep.unwrap_or(ids[0]);
         let position = self.state.position;
-        self.state.queue.set(ids, start, false);
+        self.state.set_local_queue(ids, start, false);
         if self.state.shuffle {
             self.state.queue.shuffle();
         }

@@ -293,8 +293,8 @@ impl State {
         let Some(&start) = ids.choose(&mut rand::rng()) else {
             return Vec::new();
         };
+        self.set_local_queue(ids, start, true);
         self.shuffle = true;
-        self.queue.set(ids, start, true);
         self.navigation.open(Screen::NowPlaying);
         self.navigation.select(1);
         self.start(start)

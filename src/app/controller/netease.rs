@@ -262,7 +262,7 @@ impl Controller {
             }
             Refill => return self.refill_fm(),
             Load(id) => return self.load_netease(id),
-            Play(_) => unreachable!("selection is handled by the reducer"),
+            Play(_) | Resume => unreachable!("selection is handled by the reducer"),
             Search => {
                 nav.select(0);
                 let Some(list) = nav.catalog_mut() else {
@@ -368,7 +368,14 @@ impl Controller {
         };
         self.state.netease = Default::default();
         self.state.navigation.select(0);
-        self.state.notice = "Signed out".into();
+        self.state.notice =
+            if crate::app::netease_state::NetEaseState::clear_resume(&self.directory).is_ok() {
+                "Signed out"
+            } else {
+                "Signed out, but could not remove saved queue"
+            }
+            .into();
+        self.state.netease.load_resume(&self.directory, 0);
         self.rows_dirty = true;
     }
 
@@ -587,13 +594,18 @@ impl Controller {
             self.rows_dirty = true;
             match event {
                 Event::Result(Reply::Login { status: 0, .. }) if logout => self.signed_out(),
-                Event::Result(Reply::Login { status: 0, .. }) => self.state.notice.clear(),
+                Event::Result(Reply::Login { status: 0, .. }) => {
+                    self.state.netease.load_resume(&self.directory, 0);
+                    self.state.notice.clear();
+                }
                 Event::Result(Reply::Login {
                     status: 803,
                     user: Some(name),
+                    uid,
                     ..
                 }) if !logout => {
                     self.state.netease.user = Some(name);
+                    self.state.netease.load_resume(&self.directory, uid);
                     self.state.notice.clear();
                 }
                 Event::Failed(error) => {
@@ -615,10 +627,12 @@ impl Controller {
         if let Event::Result(Reply::Login {
             status: 803,
             user: Some(user),
+            uid,
             remembered,
         }) = event
         {
             self.state.netease.user = Some(user);
+            self.state.netease.load_resume(&self.directory, uid);
             if visible {
                 nav.back();
             }
