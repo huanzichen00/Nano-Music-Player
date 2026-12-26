@@ -1,0 +1,142 @@
+import { I18n } from "i18n.slint";
+import { DesktopStyle, SurfaceText } from "desktop-surfaces.slint";
+import { ElasticFlickable } from "overscroll.slint";
+import { VimInput } from "vim-input.slint";
+
+export struct ManualRow { keys: string, label: string }
+
+export component CommandLine inherits Rectangle {
+    in property <float> s;
+    in property <[ManualRow]> rows;
+    out property <bool> editing;
+    out property <bool> manual;
+    out property <bool> invalid;
+    out property <length> scroll-y: pages.content-y;
+    callback normal;
+    callback submit(string) -> bool;
+    visible: root.editing || root.manual;
+    clip: true;
+
+    public function start() {
+        root.invalid = false;
+        input.text = "";
+        root.editing = true;
+        input.focus();
+    }
+    public function cancel() {
+        root.editing = false;
+        root.invalid = false;
+        root.normal();
+    }
+    public function show-manual() {
+        root.cancel();
+        root.manual = true;
+        pages.content-y = 0px;
+    }
+    public function close() {
+        root.manual = false;
+        root.cancel();
+    }
+    function execute() {
+        if !root.submit(input.text) {
+            root.invalid = true;
+            input.select-all();
+        }
+    }
+    public function handle(event: KeyEvent) -> EventResult {
+        if root.editing {
+            if event.text == Key.Escape || (event.text == Key.Backspace && input.text == "") {
+                root.cancel();
+                return accept;
+            }
+            if event.text == Key.Return {
+                if !event.repeat { root.execute(); }
+                return accept;
+            }
+            return reject;
+        }
+        if event.text == ":" && !event.repeat { root.start(); }
+        else if event.text == "h" || event.text == Key.Escape || event.text == Key.LeftArrow {
+            root.close();
+        } else if event.text == "j" || event.text == Key.DownArrow {
+            pages.content-y = max(pages.height - pages.content-height, pages.content-y - root.line);
+        } else if event.text == "k" || event.text == Key.UpArrow {
+            pages.content-y = min(0px, pages.content-y + root.line);
+        } else if event.text == Key.Home { pages.content-y = 0px; }
+        else if event.text == Key.End { pages.content-y = pages.height - pages.content-height; }
+        return accept;
+    }
+    private property <length> line: 32px * root.s;
+    Rectangle {
+        visible: root.manual;
+        background: #edf1f6;
+        TouchArea { scroll-event(event) => { accept } }
+        SurfaceText {
+            x: 12px * root.s; y: 0px; width: parent.width - 58px * root.s; height: 42px * root.s;
+            text: I18n.tr("User manual"); color: DesktopStyle.text;
+            font-size: 17px * root.s; font-weight: 700; vertical-alignment: center;
+        }
+        Rectangle {
+            y: 0px; x: parent.width - 40px * root.s; width: 40px * root.s; height: 42px * root.s;
+            SurfaceText { text: "×"; color: DesktopStyle.secondary; font-size: 21px * root.s; horizontal-alignment: center; vertical-alignment: center; }
+            TouchArea { mouse-cursor: pointer; clicked => { root.close(); } }
+        }
+        pages := ElasticFlickable {
+            y: 42px * root.s; height: parent.height - 74px * root.s; s: root.s;
+            content-height: max(self.height, root.rows.length * root.line);
+            for row[index] in root.rows: Rectangle {
+                y: index * root.line; height: root.line;
+                background: row.keys == "" ? DesktopStyle.selection : DesktopStyle.card;
+                Text {
+                    x: 12px * root.s; width: 69px * root.s; height: parent.height;
+                    text: row.keys; font-family: "JetBrains Mono"; font-weight: 600;
+                    font-size: 11px * root.s; color: DesktopStyle.accent; vertical-alignment: center;
+                }
+                SurfaceText {
+                    x: (row.keys == "" ? 12px : 81px) * root.s;
+                    width: parent.width - self.x - 9px * root.s; height: parent.height;
+                    text: row.label; color: DesktopStyle.text; vertical-alignment: center;
+                    font-size: 11px * root.s; font-weight: row.keys == "" ? 700 : 400;
+                    wrap: word-wrap; overflow: elide;
+                }
+                Rectangle { x: 12px * root.s; y: parent.height - 1px; height: 1px; background: DesktopStyle.separator; }
+            }
+        }
+        Rectangle {
+            y: parent.height - root.line; height: root.line;
+            SurfaceText {
+                x: 12px * root.s; width: parent.width - 24px * root.s;
+                text: I18n.tr("j / k  Scroll     h  Back") + "     " + round(100 * abs(pages.content-y) / max(1px, pages.content-height - pages.height)) + "%";
+                color: DesktopStyle.secondary; font-size: 11px * root.s; vertical-alignment: center;
+            }
+        }
+    }
+    if root.editing: TouchArea { clicked => { root.cancel(); } scroll-event(event) => { accept } }
+    Rectangle {
+        visible: root.editing;
+        height: 40px * root.s; y: parent.height - self.height;
+        background: #14181e;
+        Rectangle { y: 0px; height: 2px * root.s; background: root.invalid ? #ff8579 : #73d5ca; }
+        if root.invalid: Rectangle {
+            y: -26px * root.s; height: 26px * root.s; background: #401d20;
+            SurfaceText { x: 10px * root.s; text: I18n.tr("Unknown command. Try :help"); color: #ffb1a9; font-size: 11px * root.s; vertical-alignment: center; }
+        }
+        Text { x: 9px * root.s; width: 12px * root.s; text: ":"; color: #73d5ca; font-family: "JetBrains Mono"; font-size: 16px * root.s; vertical-alignment: center; }
+        if input.text == "": Text {
+            x: 22px * root.s; text: "help"; color: #909aa8;
+            font-family: "JetBrains Mono"; font-size: 14px * root.s; vertical-alignment: center;
+        }
+        input := VimInput {
+            x: 21px * root.s; width: parent.width - 60px * root.s; height: parent.height;
+            enabled: root.editing; single-line: true; color: white;
+            font-family: "JetBrains Mono"; font-size: 14px * root.s; vertical-alignment: center;
+            committed => { root.invalid = false; }
+            normal => { root.cancel(); }
+        }
+        Rectangle {
+            x: parent.width - 38px * root.s; width: 38px * root.s; height: parent.height;
+            SurfaceText { text: "↵"; font-size: 18px * root.s; color: #73d5ca; horizontal-alignment: center; vertical-alignment: center; }
+            TouchArea { mouse-cursor: pointer; clicked => { root.execute(); } }
+        }
+    }
+}

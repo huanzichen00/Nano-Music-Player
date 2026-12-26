@@ -18,7 +18,6 @@ export component PodcastSubscription inherits Rectangle {
     public function focus-editor() { url-input.focus(); }
     public function dismiss-editor() { focus-sink.focus(); }
     visible: root.open; background: #0004;
-    changed open => { if !root.open { root.dismiss-editor(); } }
     TouchArea {}
     focus-sink := FocusScope { width: 0px; height: 0px; }
     DesktopSurface {

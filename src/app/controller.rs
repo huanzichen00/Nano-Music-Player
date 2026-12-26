@@ -2,6 +2,7 @@ use crate::services::{genius, lyrics, playlists as playlist_service, statistics}
 
 mod artist_images;
 mod callbacks;
+mod command_line;
 mod genius_ui;
 mod library;
 mod library_ui;

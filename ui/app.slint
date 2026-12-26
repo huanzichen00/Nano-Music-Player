@@ -1,3 +1,5 @@
+import { CommandLine, ManualRow } from "command-line.slint";
+export { ManualRow }
 import { DesktopStyle, DesktopSurface, SurfaceText } from "desktop-surfaces.slint";
 import { DesktopBattery, DesktopStatusPanel } from "desktop-status.slint";
 import { BackScroll } from "back-scroll.slint";
@@ -142,7 +144,8 @@ export component AppWindow inherits Window {
     changed screen-transition-generation => {
         root.reset-screen-motion();
         root.active-transition-generation = root.screen-transition-generation;
-        if !root.smooth-slides || root.screen == 9 || root.previous-screen == 9 || root.screen == 10 || root.previous-screen == 10 {
+        // A focused input outside the display clip loses the first keystroke.
+        if !root.smooth-slides || root.screen == 3 || root.screen == 9 || root.previous-screen == 9 || root.screen == 10 || root.previous-screen == 10 {
             root.previous-rows = [];
             return;
         } else {
@@ -491,10 +494,21 @@ export component AppWindow inherits Window {
         }
         Menu { title: I18n.tr("Help"); MenuItem { title: I18n.tr("Keyboard Shortcuts…"); activated => { root.command("show_shortcuts"); } } }
     }
+    in property <[ManualRow]> manual-rows;
+    out property <bool> manual-open: vim.manual;
+    out property <bool> command-open: vim.editing;
+    out property <bool> command-invalid: vim.invalid;
+    out property <length> manual-scroll-y: vim.scroll-y;
+    callback run-command(string) -> bool;
+    public function start-command() { vim.start(); }
+    public function close-command() { vim.cancel(); }
+    public function show-manual() { vim.show-manual(); }
+    public function close-manual() { vim.close(); }
     forward-focus: keyboard;
     keyboard := FocusScope {
         // The sole keyboard entry point for the entire application.
         capture-key-pressed(event) => {
+            if vim.editing || vim.manual { return vim.handle(event); }
             if root.presentation-mode { return root.key-event(event, false) ? accept : reject; }
             if root.native-status-open && event.text == Key.Escape { root.native-status-open = false; return accept; }
             if library.search-focused && (event.text == Key.Return || event.text == Key.Escape) {
@@ -1031,7 +1045,7 @@ export component AppWindow inherits Window {
                     SurfaceText { text: "×"; font-size: 20px * root.s; color: DesktopStyle.secondary; horizontal-alignment: center; vertical-alignment: center; }
                     TouchArea { mouse-cursor: pointer; clicked => { root.command("close_shortcuts"); } }
                 }
-                SurfaceText { x: 12px * root.s; y: 44px * root.s; width: parent.width - 24px * root.s; height: 64px * root.s; text: I18n.tr("Shortcuts pause while editing search.\nEnter / Escape returns focus to results.\nDefaults: H/J/K/L = back/down/up/open.\nY: lyrics. Shift + H: Home."); font-size: 9px * root.s; color: DesktopStyle.secondary; wrap: word-wrap; }
+                SurfaceText { x: 12px * root.s; y: 44px * root.s; width: parent.width - 24px * root.s; height: 64px * root.s; text: I18n.tr("Quick jk leaves input. i edits search.\nType :help and press Enter for help.\nDefaults: H/J/K/L = back/down/up/open.\nY: lyrics. Shift + H: Home."); font-size: 9px * root.s; color: DesktopStyle.secondary; wrap: word-wrap; }
                 ElasticFlickable {
                     x: 8px * root.s; y: 114px * root.s; width: parent.width - 16px * root.s; height: parent.height - 126px * root.s; s: root.s;
                     content-height: root.shortcuts.length * 61px * root.s;
@@ -1058,6 +1072,15 @@ export component AppWindow inherits Window {
             empty-lyrics-message: root.netease-active ? root.empty-lyrics-message : I18n.tr("No lyrics available");
             notice: root.netease-active ? root.notice : "";
             pending: root.practice-pending; countdown: root.practice-countdown;
+        }
+        vim := CommandLine {
+            x: root.presentation-mode ? presentation-view.x : root.screen == 9 ? video-device.display-x : display.x;
+            y: root.presentation-mode ? presentation-view.y : root.screen == 9 ? video-device.display-y : display.y;
+            width: root.presentation-mode ? presentation-view.width : root.screen == 9 ? video-device.display-width : display.width;
+            height: root.presentation-mode ? presentation-view.height : root.screen == 9 ? video-device.display-height : display.height;
+            s: root.s; rows: root.manual-rows;
+            normal => { keyboard.focus(); }
+            submit(text) => { return root.run-command(text); }
         }
     }
 }

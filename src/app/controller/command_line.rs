@@ -1,0 +1,64 @@
+use super::*;
+use crate::ui::ManualRow;
+
+// One table for execution and the localized in-app manual.
+const COMMANDS: &[(&str, Action)] = &[
+    ("home", Action::Home),
+    ("back", Action::Back),
+    ("search", Action::Search),
+    ("now", Action::NowPlaying),
+    ("settings", Action::Settings),
+    ("keys", Action::ShowShortcuts),
+    ("toggle", Action::TogglePlay),
+    ("prev", Action::PreviousTrack),
+    ("next", Action::NextTrack),
+    ("mute", Action::ToggleMute),
+    ("lyrics", Action::ToggleLyrics),
+    ("shuffle", Action::ToggleShuffle),
+];
+
+impl Controller {
+    pub(super) fn refresh_manual(&self, ui: &AppWindow) {
+        let row = |keys: &str, label: &str| ManualRow {
+            keys: keys.into(),
+            label: self.text(label),
+        };
+        let mut rows = vec![
+            row("", "Default navigation"),
+            row("jk", "Leave input · within 250 ms"),
+            row("i", "Edit the search again"),
+            row("h / l", "Back / open in lists"),
+            row("j / k", "Down / up"),
+            row(":", "Type a command, then Enter"),
+            row("Esc", "Cancel command or close help"),
+            row("", "Commands"),
+            row(":help", "User manual"),
+            row(":q", "Close help or go back"),
+        ];
+        rows.extend(
+            COMMANDS
+                .iter()
+                .map(|(name, action)| row(&format!(":{name}"), action.title())),
+        );
+        ui.set_manual_rows(ModelRc::new(VecModel::from(rows)));
+    }
+
+    pub(super) fn run_command(&mut self, ui: &AppWindow, input: &str) -> bool {
+        let name = input.trim().to_ascii_lowercase();
+        match name.as_str() {
+            "" => ui.invoke_close_command(),
+            "help" => ui.invoke_show_manual(),
+            "q" if ui.get_manual_open() => ui.invoke_close_manual(),
+            name => {
+                let name = if name == "q" { "back" } else { name };
+                let Some((_, action)) = COMMANDS.iter().find(|(key, _)| *key == name) else {
+                    return false;
+                };
+                ui.invoke_close_manual();
+                ui.set_keyboard_navigation(true);
+                self.execute(ui, *action);
+            }
+        }
+        true
+    }
+}

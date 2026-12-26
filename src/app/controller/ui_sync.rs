@@ -13,6 +13,7 @@ use crate::{
 
 impl Controller {
     pub(super) fn refresh_shortcuts(&self, ui: &AppWindow) {
+        self.refresh_manual(ui);
         let mut reference = Vec::new();
         for category in [
             Category::Playback,

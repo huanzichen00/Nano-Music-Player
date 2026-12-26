@@ -18,7 +18,7 @@ export component DeepSeekSettings inherits Rectangle {
     public function dismiss-editor() { focus-sink.focus(); }
     visible: root.open;
     background: root.touch-mode ? #080e1baa : #0004;
-    changed open => { if !root.open { root.dismiss-editor(); } }
+    changed open => { if !root.open && root.touch-mode { root.dismiss-editor(); } }
     focus-sink := FocusScope { x: 0px; y: 0px; width: 0px; height: 0px; }
     TouchArea {}
     dialog := Rectangle {

@@ -109,7 +109,9 @@ The macOS packaging script uses Go 1.22 or later to build and bundle `nano-netea
 
 On desktop, **B** toggles the device-information panel. **D** opens a rounded Track Details dialog for the selected song, or the playing song when no song row is selected. Its title, artist and album begin at the start of the full text; long fields then scroll smoothly to the end and back, while short or empty fields stay still. The displayed song stays pinned when playback changes. Escape or Backspace closes the dialog before navigating the underlying page; Home closes it and returns Home. B/D respect text editing, other dialogs and custom bindings.
 
-All app shortcuts pause while the search field has focus, preserving native text editing. Enter or Escape returns focus to results. Playback remains accessible across screens and during background scanning. **Help → Keyboard Shortcuts** displays the currently loaded bindings, grouped into the three categories above.
+In desktop text fields such as search, playlist names and feed URLs, type **`jk` within 250 ms** to leave editing without changing the text. Type slowly or paste for a literal `jk`. Password fields are exempt. Press `i` to edit search again or `h` to go back. Other app shortcuts pause during editing. Search retains its Enter and Escape behavior.
+
+On a regular screen, press `:`, type `help` and press Enter for the manual. Scroll with `j` / `k` and close with `h`, Escape or `:q`. Try `:home`, `:search`, `:now`, `:toggle` (play / pause), `:prev`, `:next`, `:mute`, `:lyrics` or `:keys`. Escape cancels command entry. Playback remains accessible across screens and during background scanning. **Help → Keyboard Shortcuts** displays the currently loaded bindings, grouped into the three categories above.
 
 On macOS, **Option + R** is a native global shortcut that restores and focuses the running player from other applications. **Option + Shift + R** hides the player while playback continues; Option + R brings it back. These work independently of AeroSpace and the in-app keymap. See [macOS integration](docs/MACOS_INTEGRATION.md#focus-with-option--r).
 

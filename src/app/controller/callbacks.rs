@@ -137,6 +137,12 @@ pub fn connect(ui: &AppWindow, controller: &Rc<RefCell<Controller>>) {
     });
     let weak = ui.as_weak();
     let state = controller.clone();
+    ui.on_run_command(move |input| {
+        weak.upgrade()
+            .is_some_and(|ui| state.borrow_mut().run_command(&ui, &input))
+    });
+    let weak = ui.as_weak();
+    let state = controller.clone();
     ui.on_key_event(move |event, editing| {
         weak.upgrade()
             .is_some_and(|ui| state.borrow_mut().dispatch(&ui, event, editing))

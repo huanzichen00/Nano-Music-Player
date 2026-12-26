@@ -33,6 +33,27 @@ fn type_keys(ui: &AppWindow, text: &str) {
     }
 }
 
+fn command(ui: &AppWindow, name: &str) {
+    key(ui, ":");
+    assert!(ui.get_command_open());
+    type_keys(ui, name);
+    key(ui, Key::Return);
+}
+
+fn snapshot(ui: &AppWindow, name: &str) {
+    let frame = ui.window().take_snapshot().unwrap();
+    if let Ok(folder) = std::env::var("NANO_VIM_SNAPSHOTS") {
+        image::save_buffer(
+            std::path::Path::new(&folder).join(format!("{name}.png")),
+            frame.as_bytes(),
+            frame.width(),
+            frame.height(),
+            image::ColorType::Rgba8,
+        )
+        .unwrap();
+    }
+}
+
 #[test]
 fn desktop_vim_modes() {
     slint::platform::set_platform(Box::new(i_slint_backend_testing::TestingBackend::new(
@@ -53,9 +74,7 @@ fn desktop_vim_modes() {
     ui.invoke_focus_screen();
     tick(1);
     controller.borrow_mut().execute(&ui, Action::Search);
-    tick(0);
-    tick(400);
-    let _ = ui.window().take_snapshot().unwrap();
+
     assert!(ui.get_search_focused());
     type_keys(&ui, "春:h");
     key(&ui, Key::LeftArrow);
@@ -99,4 +118,55 @@ fn desktop_vim_modes() {
     assert_eq!(ui.get_podcast_url(), "https://example.org/");
     key(&ui, "h");
     assert!(!ui.get_podcast_subscribe_open());
+    tick(350);
+
+    ui.window().dispatch_event(WindowEvent::KeyPressed {
+        text: Key::Shift.into(),
+    });
+    key(&ui, ":");
+    ui.window().dispatch_event(WindowEvent::KeyReleased {
+        text: Key::Shift.into(),
+    });
+    assert!(ui.get_command_open());
+    snapshot(&ui, "command");
+    type_keys(&ui, "help");
+    key(&ui, Key::Return);
+    assert!(ui.get_manual_open());
+    assert!(!ui.get_command_open());
+    snapshot(&ui, "help");
+    let selected = ui.get_selected();
+    key(&ui, "j");
+    assert!(ui.get_manual_scroll_y() < 0.0);
+    key(&ui, "k");
+    assert_eq!(ui.get_manual_scroll_y(), 0.0);
+    key(&ui, Key::End);
+    assert!(ui.get_manual_scroll_y() < -100.0);
+    assert_eq!(ui.get_selected(), selected);
+    key(&ui, "h");
+    assert!(!ui.get_manual_open());
+    assert_eq!(ui.get_search_text(), text);
+    command(&ui, "invalid");
+    assert!(ui.get_command_open() && ui.get_command_invalid());
+    type_keys(&ui, "help");
+    key(&ui, Key::Return);
+    assert!(ui.get_manual_open());
+    assert_eq!(ui.get_manual_scroll_y(), 0.0);
+    command(&ui, "q");
+    assert!(!ui.get_manual_open());
+    type_keys(&ui, ":nowjk");
+    assert!(!ui.get_command_open());
+    type_keys(&ui, ":mute");
+    key(&ui, Key::Escape);
+    assert!(!controller.borrow().state.muted);
+    command(&ui, "mute");
+    assert!(controller.borrow().state.muted);
+    command(&ui, "search");
+    assert!(ui.get_search_focused());
+    type_keys(&ui, "jk");
+    assert!(!ui.get_search_focused());
+    command(&ui, "home");
+    assert_eq!(
+        controller.borrow().state.navigation.current().screen,
+        Screen::Home
+    );
 }

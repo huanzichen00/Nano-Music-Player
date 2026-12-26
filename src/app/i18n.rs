@@ -41,6 +41,46 @@ impl Language {
 // Keep English source strings as stable catalog keys so call sites can pass the
 // existing UI text directly. Runtime metadata and user-provided text stay untouched.
 const CATALOG: &[(&str, &str, &str)] = &[
+    ("User manual", "使用手册", "使い方"),
+    ("Default navigation", "默认导航键", "基本操作"),
+    (
+        "Leave input · within 250 ms",
+        "250 毫秒内连按，退出输入",
+        "250 ms 以内で入力終了",
+    ),
+    ("Edit the search again", "重新编辑搜索词", "検索を再編集"),
+    (
+        "Back / open in lists",
+        "列表中返回 / 打开",
+        "一覧で戻る / 開く",
+    ),
+    ("Down / up", "向下 / 向上", "下へ / 上へ"),
+    (
+        "Type a command, then Enter",
+        "输入命令后按回车执行",
+        "コマンドを入力して Enter",
+    ),
+    (
+        "Cancel command or close help",
+        "取消命令或关闭手册",
+        "コマンドを中止 / 戻る",
+    ),
+    ("Commands", "命令", "コマンド"),
+    (
+        "Close help or go back",
+        "关闭手册或返回上一页",
+        "ヘルプを閉じる / 戻る",
+    ),
+    (
+        "j / k  Scroll     h  Back",
+        "j / k  滚动     h  返回",
+        "j / k  スクロール     h  戻る",
+    ),
+    (
+        "Unknown command. Try :help",
+        "未知命令，输入 :help 查看手册",
+        "不明なコマンドです。:help で確認",
+    ),
     ("NetEase Music", "网易云音乐", "NetEase Music"),
     ("Loading lyrics…", "正在加载歌词…", "歌詞を読み込み中…"),
     (
@@ -2593,9 +2633,9 @@ const CATALOG: &[(&str, &str, &str)] = &[
         "Shift + H でホームに戻ります。",
     ),
     (
-        "Shortcuts pause while editing search.\nEnter / Escape returns focus to results.\nDefaults: H/J/K/L = back/down/up/open.\nY: lyrics. Shift + H: Home.",
-        "编辑搜索时快捷键会暂停。\n按 Enter / Escape 将焦点返回结果。\n默认：H/J/K/L = 返回/下/上/打开。\nY：歌词。Shift + H：主页。",
-        "検索編集中はショートカットが一時停止します。\nEnter / Escape で結果に戻ります。\n既定：H/J/K/L = 戻る/下/上/開く。\nY：歌詞。Shift + H：ホーム。",
+        "Quick jk leaves input. i edits search.\nType :help and press Enter for help.\nDefaults: H/J/K/L = back/down/up/open.\nY: lyrics. Shift + H: Home.",
+        "快按 jk 退出输入，i 重新编辑搜索。\n输入 :help 并按回车打开使用手册。\n默认：H/J/K/L = 返回/下/上/打开。\nY：歌词。Shift + H：主页。",
+        "jk で入力終了、i で検索を再編集。\n:help と Enter で使い方を表示。\n既定：H/J/K/L = 戻る/下/上/開く。\nY：歌詞。Shift + H：ホーム。",
     ),
     ("Settings…", "设置…", "設定…"),
     (

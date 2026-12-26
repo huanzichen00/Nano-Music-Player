@@ -253,6 +253,23 @@ impl Controller {
                 _ => {}
             }
         }
+        if press.key == Key::Character(':')
+            && !press.modifiers.primary
+            && !press.modifiers.alt
+            && !press.modifiers.secondary
+            && !text_input
+            && !self.dialog_open
+            && !self.state.reference_open
+            && !ui.get_track_details_open()
+            && !ui.get_native_status_open()
+            && self.dispatcher.dispatch(&press, context) == Dispatch::Ignored
+        {
+            if !press.repeat {
+                self.letter_jump = None;
+                ui.invoke_start_command();
+            }
+            return true;
+        }
         if self.letter_jump.as_ref().is_some_and(|(since, screen)| {
             since.elapsed().as_secs_f32() >= 3.0
                 || *screen != self.state.navigation.current().screen
