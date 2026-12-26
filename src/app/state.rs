@@ -680,6 +680,16 @@ impl State {
         Vec::new()
     }
 
+    // IDs are shared with NowPlayingView and pointer activation. Walk the visible
+    // toolbar left to right, then the transport and volume, wrapping at both ends.
+    fn now_playing_order(&self) -> &'static [usize] {
+        if self.netease_active() {
+            &[5, 4, 7, 8, 6, 0, 1, 2, 3]
+        } else {
+            &[5, 4, 7, 6, 0, 1, 2, 3]
+        }
+    }
+
     pub fn apply(&mut self, action: Action) -> Vec<Effect> {
         use Action::*;
         self.remember_video_progress();
@@ -734,6 +744,21 @@ impl State {
             }
         }
         match action {
+            SelectPrevious | SelectNext
+                if self.navigation.current().screen == Screen::NowPlaying =>
+            {
+                let order = self.now_playing_order();
+                let index = order
+                    .iter()
+                    .position(|&id| id == self.navigation.selected())
+                    .unwrap_or(0);
+                let step = if action == SelectPrevious {
+                    order.len() - 1
+                } else {
+                    1
+                };
+                self.navigation.select(order[(index + step) % order.len()]);
+            }
             SelectPrevious | SelectNext => {
                 let count = self.selection_count();
                 if count > 0 {

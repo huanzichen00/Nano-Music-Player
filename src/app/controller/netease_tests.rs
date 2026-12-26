@@ -205,6 +205,16 @@ fn provider_buttons_keys_and_presentation_leave_local_preferences_alone() {
     assert_eq!(ui.get_translated_lines().row_data(2).unwrap(), "白色的盒子");
     assert_eq!(ui.get_romaji_lines().row_data(1).unwrap(), "akai hako");
     snapshot(&ui, "translation.png");
+    c.borrow_mut().state.navigation.select(4);
+    for id in [7, 8, 6, 0, 1, 2, 3, 5, 4, 7, 8] {
+        press(&ui, "j");
+        assert_eq!(ui.get_selected(), id);
+    }
+    press(&ui, "l");
+    assert!(ui.get_romaji_displayed());
+    press(&ui, "k");
+    press(&ui, "l");
+    assert!(ui.get_translation_visible());
     click_annotation(&ui, 168.0);
     assert!(ui.get_romaji_displayed());
     snapshot(&ui, "romaji.png");

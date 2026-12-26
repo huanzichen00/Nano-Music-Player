@@ -1218,7 +1218,7 @@ fn actual_slint_key_capture_search_focus_scroll_and_display_modes() {
     snapshot(&ui, "romaji-device-preview");
     let playback_before = controller.borrow().state.status;
     let queue_before = controller.borrow().state.queue.current();
-    click(&ui, 90.0, 163.0); // Genius, between Repeat and Shuffle.
+    click(&ui, 150.0, 163.0); // Genius, after Repeat and Shuffle.
     assert!(ui.get_genius_preview_open());
     assert_eq!(ui.get_genius_preview_stage(), 0);
     snapshot(&ui, "genius-create-preview");

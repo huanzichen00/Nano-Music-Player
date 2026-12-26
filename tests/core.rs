@@ -1033,6 +1033,27 @@ fn activation_builds_a_queue_from_visible_results_and_back_restores_selection() 
 }
 
 #[test]
+fn now_playing_focus_follows_the_toolbar_transport_and_volume() {
+    let mut state = music_state();
+    state.start(0);
+    state.apply(Action::NowPlaying);
+    assert_eq!(state.navigation.selected(), 1);
+    assert_eq!(state.selection_count(), 8);
+    for id in [2, 3, 5, 4, 7, 6, 0, 1] {
+        state.apply(Action::SelectNext);
+        assert_eq!(state.navigation.selected(), id);
+    }
+    for id in [0, 6, 7] {
+        state.apply(Action::SelectPrevious);
+        assert_eq!(state.navigation.selected(), id);
+    }
+    assert!(matches!(
+        state.apply(Action::Activate).as_slice(),
+        [Effect::GeniusPreview]
+    ));
+}
+
+#[test]
 fn playback_keys_seek_by_step_and_allow_holding_only_continuous_controls() {
     let mut state = music_state();
     state.start(0);

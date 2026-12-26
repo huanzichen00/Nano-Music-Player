@@ -37,6 +37,12 @@ impl State {
                 self.apply(controls[selected.min(controls.len() - 1)])
             }
             Screen::NowPlaying => {
+                match selected {
+                    7 if self.netease_active() => return self.apply(ToggleTranslation),
+                    8 if self.netease_active() => return self.apply(ToggleRomaji),
+                    7 => return vec![Effect::GeniusPreview],
+                    _ => {}
+                }
                 let controls = [
                     PreviousTrack,
                     TogglePlay,

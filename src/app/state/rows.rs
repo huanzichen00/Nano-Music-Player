@@ -534,7 +534,7 @@ impl State {
                     4
                 }
             }
-            Screen::NowPlaying => 7,
+            Screen::NowPlaying => self.now_playing_order().len(),
             Screen::VideoPlaying => 5,
             Screen::Podcasts(crate::app::navigation::PodcastPage::Playing) => 8,
             Screen::Groups(Group::Playlists) => {
