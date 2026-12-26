@@ -61,7 +61,7 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ("{0} likes", "{0} 赞", "いいね {0} 件"),
     ("Search playlists", "搜索歌单", "プレイリストを検索"),
     (
-        "Enter a playlist name",
+        "Search by playlist name",
         "输入歌单名",
         "プレイリスト名を入力",
     ),

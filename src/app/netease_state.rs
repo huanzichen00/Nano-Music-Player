@@ -643,7 +643,7 @@ impl State {
                 match page {
                     Page::SearchArtists => "Enter an artist name",
                     Page::SearchAlbums => "Enter an album name",
-                    Page::SearchPlaylists => "Enter a playlist name",
+                    Page::SearchPlaylists => "Search by playlist name",
                     _ => "Enter a song or artist",
                 }
             } else if n.message.is_empty() {
