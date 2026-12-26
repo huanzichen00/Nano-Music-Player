@@ -82,7 +82,7 @@ func (s *session) account(restored bool, info func() (float64, []byte)) reply {
 	}
 	if decode(code, data, &account) && account.Profile.UserID > 0 {
 		s.uid = account.Profile.UserID
-		return reply{"status": 803, "user": account.Profile.Nickname, "remembered": restored || s.save()}
+		return reply{"status": 803, "uid": s.uid, "user": account.Profile.Nickname, "remembered": restored || s.save()}
 	}
 	s.reset()
 	if restored && (code == 301 || code == 200 && string(accountProfile(data)) == "null") {

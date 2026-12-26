@@ -42,11 +42,11 @@ func TestPrivateSession(t *testing.T) {
 	util.GetGlobalCookieJar().SetCookies(origin, []*http.Cookie{{Name: "MUSIC_U", Value: "private"}, {Name: "other", Value: "unrelated"}})
 	result := s.account(false, info)
 	encoded, _ := json.Marshal(result)
-	if result["remembered"] != true || strings.Contains(string(encoded), "private") || strings.Contains(string(store.data), "unrelated") {
+	if result["uid"] != s.uid || result["remembered"] != true || strings.Contains(string(encoded), "private") || strings.Contains(string(store.data), "unrelated") {
 		t.Fatal("session isolation")
 	}
 	s.reset()
-	if s.restore(info)["user"] != "User" || s.uid != 23 {
+	if restored := s.restore(info); restored["uid"] != s.uid || restored["user"] != "User" || s.uid != 23 {
 		t.Fatal("restore")
 	}
 	store.denied = true
