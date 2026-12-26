@@ -92,6 +92,8 @@ func (s *session) execute(r request) reply {
 		}
 		s.reset()
 		return reply{"status": 0}
+	case "savedartists", "savedalbums", "favorite":
+		return s.collection(r)
 	case "comments", "hotcomments":
 		return comments(r)
 	case "charts", "tags", "popular", "topartists", "releases":
