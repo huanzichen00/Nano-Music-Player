@@ -100,6 +100,8 @@ func (s *session) execute(r request) reply {
 		}
 		s.reset()
 		return reply{"status": 0}
+	case "comments", "hotcomments":
+		return comments(r)
 	case "charts", "tags", "popular", "topartists", "releases":
 		return discover(r)
 	case "search", "artists", "albums", "searchplaylists", "discography", "album", "top":
