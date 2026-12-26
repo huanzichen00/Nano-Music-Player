@@ -47,6 +47,10 @@ func (s *session) manage(r request, send func(request) (float64, []byte)) reply 
 			return failure("api")
 		}
 		r.ID = out.Playlist.ID
+		if s.editable == nil {
+			s.editable = make(map[int64]bool)
+		}
+		s.editable[r.ID] = true
 	} else if r.Op == "deleteplaylist" {
 		delete(s.editable, r.ID)
 	}

@@ -20,7 +20,7 @@ func TestManageOwnedLists(t *testing.T) {
 	if calls != 0 {
 		t.Fatal("rejected request sent")
 	}
-	if s.manage(request{Op: "createplaylist", Query: " New "}, send)["managed"] != int64(30) {
+	if s.manage(request{Op: "createplaylist", Query: " New "}, send)["managed"] != int64(30) || !s.editable[30] || s.editable[20] {
 		t.Fatal("create")
 	}
 	if s.manage(request{Op: "renameplaylist", ID: 10, Query: "Edit"}, send)["managed"] != int64(10) {
@@ -35,5 +35,15 @@ func TestManageOwnedLists(t *testing.T) {
 	}
 	if (&session{}).manage(r, send)["error"] != "login" {
 		t.Fatal("anonymous")
+	}
+}
+
+func TestCreateBeforeListingPlaylists(t *testing.T) {
+	s := session{uid: 1}
+	s.manage(request{Op: "createplaylist", Query: "New"}, func(request) (float64, []byte) {
+		return 200, []byte(`{"code":200,"playlist":{"id":42}}`)
+	})
+	if !s.editable[42] {
+		t.Fatal("new playlist should immediately accept edits")
 	}
 }
