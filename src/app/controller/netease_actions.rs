@@ -148,9 +148,15 @@ impl Controller {
         self.rows_dirty = true;
     }
 
-    fn change_song(&mut self, song: Song, playlist: Option<u64>, enabled: bool) {
+    pub(super) fn change_song(&mut self, song: Song, playlist: Option<u64>, enabled: bool) {
         if self.state.netease.user.is_none()
             || self.state.netease.changing
+            || self
+                .state
+                .netease
+                .management
+                .as_ref()
+                .is_some_and(|m| m.add.is_some())
             || self.state.netease.account_busy
         {
             return;

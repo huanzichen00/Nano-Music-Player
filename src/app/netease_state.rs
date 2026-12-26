@@ -151,6 +151,12 @@ impl Favorite {
     }
 }
 
+pub(crate) struct PlaylistManagement {
+    pub token: u64,
+    pub page: Page,
+    pub add: Option<(Song, String)>,
+}
+
 #[derive(Default)]
 pub struct NetEaseState {
     pub user: Option<String>,
@@ -159,7 +165,7 @@ pub struct NetEaseState {
     resume_dirty: bool,
     pub(crate) favorites: std::collections::HashMap<Favorite, bool>,
     pub(crate) favorite_requests: std::collections::HashMap<u64, (Favorite, Option<bool>)>,
-    pub(crate) management: Option<(u64, Page)>,
+    pub(crate) management: Option<PlaylistManagement>,
     pub account_busy: bool,
     pub restore_failed: bool,
     queue: Vec<Song>,
@@ -464,7 +470,10 @@ impl State {
                 }
                 return rows;
             }
-            Page::Manage => {
+            Page::Manage | Page::AddTo { .. } => {
+                if self.netease.changing && matches!(page, Page::AddTo { .. }) {
+                    return vec![row("Loading…", "", Target::None)];
+                }
                 rows.push(open(
                     "New private playlist",
                     "",
@@ -474,13 +483,21 @@ impl State {
                     },
                 ));
                 for p in n.playlists.iter().filter(|p| p.editable) {
-                    rows.push(open(
-                        &p.name,
-                        &count("{0} tracks", p.count as usize),
-                        Page::PlaylistName {
+                    let command = if matches!(page, Page::AddTo { .. }) {
+                        Command::Edit {
+                            playlist: p.id,
+                            enabled: true,
+                        }
+                    } else {
+                        Command::Open(Page::PlaylistName {
                             id: p.id,
                             name: p.name.clone(),
-                        },
+                        })
+                    };
+                    rows.push(row(
+                        &p.name,
+                        &count("{0} tracks", p.count as usize),
+                        Target::NetEase(command),
                     ));
                 }
             }
@@ -488,7 +505,9 @@ impl State {
                 if self.netease.management.is_some() {
                     return vec![row("Loading…", "", Target::None)];
                 }
-                let title = if *id == 0 {
+                let title = if *id == 0 && n.action.is_some() {
+                    "Create and add song"
+                } else if *id == 0 {
                     "Create private playlist"
                 } else {
                     "Save playlist name"
@@ -650,24 +669,6 @@ impl State {
                         }),
                     ),
                 ];
-            }
-            Page::AddTo { .. } => {
-                if self.netease.changing {
-                    return vec![row("Loading…", "", Target::None)];
-                }
-                for p in n.playlists.iter().filter(|p| p.editable) {
-                    rows.push(row(
-                        &p.name,
-                        &count("{0} tracks", p.count as usize),
-                        Target::NetEase(Command::Edit {
-                            playlist: p.id,
-                            enabled: true,
-                        }),
-                    ));
-                }
-                if rows.is_empty() && n.pending.is_none() && n.error.is_none() && n.more.is_none() {
-                    rows.push(row("No editable playlists", "", Target::None));
-                }
             }
             Page::Login => return vec![command("Refresh QR code", Command::SignIn)],
             Page::Playlists

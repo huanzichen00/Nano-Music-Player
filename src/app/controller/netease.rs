@@ -2,7 +2,10 @@ use super::*;
 #[path = "netease_actions.rs"]
 mod actions;
 use crate::{
-    app::{navigation::NetEasePage as Page, netease_state::Command},
+    app::{
+        navigation::NetEasePage as Page,
+        netease_state::{Command, PlaylistManagement},
+    },
     netease::{DetailCovers, Event, Reply, Request, Service, Song},
 };
 use std::time::{Duration, Instant};
@@ -106,15 +109,18 @@ impl Controller {
     }
 
     pub(super) fn netease_edit(&mut self, query: String) {
-        if matches!(
+        let naming = matches!(
             self.state.navigation.current().screen,
             Screen::NetEase(Page::PlaylistName { .. })
-        ) && self.state.netease.management.is_some()
-        {
+        );
+        if naming && self.state.netease.management.is_some() {
             return;
         }
         if let Some(list) = self.state.navigation.catalog_mut() {
-            *list = Default::default();
+            // Naming keeps the song selected in the picker across keystrokes.
+            if !naming {
+                *list = Default::default();
+            }
             list.query = query;
             self.rows_dirty = true;
         }
@@ -165,6 +171,7 @@ impl Controller {
         let Screen::NetEase(page) = &entry.screen else {
             return;
         };
+        let mut add = None;
         let request = match page {
             Page::PlaylistName { id, name } => {
                 let Some(c) = entry.catalog.as_ref() else {
@@ -177,6 +184,12 @@ impl Controller {
                     return;
                 }
                 if *id == 0 {
+                    if let Some(song) = &c.action {
+                        if state.changing {
+                            return;
+                        }
+                        add = Some((song.clone(), query.clone()));
+                    }
                     Request::CreatePlaylist { query }
                 } else if *name == query {
                     ui.invoke_focus_screen();
@@ -193,7 +206,11 @@ impl Controller {
         ui.invoke_focus_screen();
         match self.netease.send(request) {
             Ok(token) => {
-                state.management = Some((token, page.clone()));
+                state.management = Some(PlaylistManagement {
+                    token,
+                    page: page.clone(),
+                    add,
+                });
                 if let Some(c) = self.state.navigation.catalog_mut() {
                     c.pending = Some(token);
                 }
@@ -204,7 +221,8 @@ impl Controller {
     }
 
     fn playlist_result(&mut self, token: u64, event: Event) {
-        let Some((_, page)) = self.state.netease.management.take() else {
+        let Some(PlaylistManagement { page, add, .. }) = self.state.netease.management.take()
+        else {
             return;
         };
         let nav = &mut self.state.navigation;
@@ -236,6 +254,28 @@ impl Controller {
                 }
                 nav.invalidate_cloud_page(Page::Manage);
                 nav.invalidate_cloud_page(Page::Playlists);
+                if let Some((song, name)) = add {
+                    // Keep the new destination available for retry if the second request fails.
+                    if nav.current().screen == Screen::NetEase(Page::AddTo { id: song.id })
+                        && let Some(c) = nav.catalog_mut()
+                    {
+                        c.playlists.insert(
+                            0,
+                            crate::netease::Playlist {
+                                id: managed,
+                                name,
+                                editable: true,
+                                count: 0,
+                                info: String::new(),
+                            },
+                        );
+                        if let Some(offset) = &mut c.more {
+                            *offset += 1;
+                        }
+                        nav.select(1);
+                    }
+                    self.change_song(song, Some(managed), true);
+                }
             }
             Event::Failed(e) => self.state.notice = e.into(),
             _ => self.state.notice = "NetEase request failed".into(),
@@ -309,6 +349,14 @@ impl Controller {
                     return;
                 }
                 let target = match page {
+                    Page::PlaylistName { id: 0, .. }
+                        if matches!(nav.current().screen, Screen::NetEase(Page::AddTo { .. })) =>
+                    {
+                        nav.current()
+                            .catalog
+                            .as_ref()
+                            .and_then(|c| c.action.clone())
+                    }
                     Page::AddTo { id } | Page::ConfirmRemove { id, .. } => {
                         let Some(song) = nav
                             .current()
@@ -553,7 +601,7 @@ impl Controller {
             .netease
             .management
             .as_ref()
-            .is_some_and(|(t, _)| *t == token)
+            .is_some_and(|m| m.token == token)
         {
             return self.playlist_result(token, event);
         }

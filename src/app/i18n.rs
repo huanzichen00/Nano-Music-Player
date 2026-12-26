@@ -176,11 +176,6 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ),
     ("Add to playlist", "添加到歌单", "プレイリストに追加"),
     ("Remove from playlist", "从歌单移除", "プレイリストから削除"),
-    (
-        "No editable playlists",
-        "暂无可编辑的自建歌单",
-        "編集できるプレイリストがありません",
-    ),
     ("Confirm removal", "确认移除", "削除を確認"),
     (
         "Added to playlist",
@@ -253,6 +248,7 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ),
     ("Manage playlists", "管理歌单", "プレイリスト管理"),
     ("New private playlist", "新建私密歌单", "非公開リスト作成"),
+    ("Create and add song", "创建并添加歌曲", "作成して曲を追加"),
     ("Create private playlist", "创建私密歌单", "非公開で作成"),
     ("Edit playlist name", "编辑歌单", "リストを編集"),
     ("Save playlist name", "保存歌单名称", "名前を保存"),

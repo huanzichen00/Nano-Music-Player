@@ -1068,6 +1068,67 @@ fn keyboard_and_details_button_edit_only_the_selected_queue_slot() {
 }
 
 #[test]
+fn create_from_empty_picker_adds_selected_song_and_allows_retry() {
+    let (_dir, ui, c, rx) = fixture();
+    signed_in(&c, &ui);
+    c.borrow_mut().state.netease.likes = Some(Default::default());
+    click_row(&ui, "每日推荐歌曲");
+    let (token, _) = rx.try_recv().unwrap();
+    receive(&c, &ui, token, tracks());
+    press(&ui, "a");
+    click_row(&ui, "添加到歌单");
+    let (token, _) = rx.try_recv().unwrap();
+    receive(
+        &c,
+        &ui,
+        token,
+        Event::Result(Reply::Playlists {
+            lists: vec![],
+            more: false,
+            offset: None,
+        }),
+    );
+    assert_eq!(ui.get_rows().row_data(0).unwrap().title, "新建私密歌单");
+    click_row(&ui, "新建私密歌单");
+    assert!(ui.get_search_focused());
+    assert_eq!(ui.get_rows().row_data(0).unwrap().title, "创建并添加歌曲");
+    submit(&ui, " 新收藏 ");
+    let (token, req) = rx.try_recv().unwrap();
+    assert!(matches!(req, Request::CreatePlaylist {query} if query == "新收藏"));
+    receive(
+        &c,
+        &ui,
+        token,
+        Event::Result(Reply::Managed { managed: 42 }),
+    );
+    let edit = || {
+        let (token, req) = rx.try_recv().unwrap();
+        assert!(matches!(
+            req,
+            Request::Edit {
+                id: 1,
+                playlist: 42,
+                enabled: true
+            }
+        ));
+        token
+    };
+    receive(&c, &ui, edit(), Event::Failed("NetEase request failed"));
+    click_row(&ui, "新收藏");
+    receive(
+        &c,
+        &ui,
+        edit(),
+        Event::Result(Reply::Changed {
+            changed: 1,
+            enabled: true,
+        }),
+    );
+    assert!(ui.get_rows().iter().any(|r| r.title == "添加到歌单"));
+    assert!(rx.try_recv().is_err());
+}
+
+#[test]
 fn owned_playlist_picker_and_explicit_removal_do_not_edit_subscriptions() {
     let (_dir, ui, c, rx) = fixture();
     signed_in(&c, &ui);
@@ -1138,7 +1199,7 @@ fn owned_playlist_picker_and_explicit_removal_do_not_edit_subscriptions() {
     let (token, req) = rx.try_recv().unwrap();
     assert!(matches!(req, Request::Playlists { offset: 0 }));
     receive(&c, &ui, token, playlists());
-    assert_eq!(ui.get_rows().row_count(), 2);
+    assert_eq!(ui.get_rows().row_count(), 3);
     assert!(!ui.get_rows().iter().any(|r| r.title == "订阅"));
     click_row(&ui, "另一歌单");
     let (token, req) = rx.try_recv().unwrap();
