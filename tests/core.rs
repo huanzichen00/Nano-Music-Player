@@ -1558,6 +1558,7 @@ fn settings_default_partial_and_atomic_saved_configuration_round_trip() {
     assert!(default.lyrics_visible);
     assert_eq!(default.window_width, None);
     let saved = Settings {
+        black_mode: false,
         language: nano_music_player::app::i18n::Language::English,
         font: nano_music_player::app::typography::Font::Classic,
         always_on_top: true,
