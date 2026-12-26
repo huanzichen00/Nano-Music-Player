@@ -1,3 +1,4 @@
+import { VimInput } from "vim-input.slint";
 import { DesktopStyle, DesktopSurface, DesktopCard, SurfaceText } from "desktop-surfaces.slint";
 import { ElasticFlickable } from "overscroll.slint";
 import { NanoActionButton } from "components.slint";
@@ -94,7 +95,9 @@ export component PlaylistEditor inherits Rectangle {
             if root.name == "": SurfaceText { modern: !root.touch-mode; x: 8px * root.s; width: parent.width - 16px * root.s; text: I18n.tr("Name (optional)"); font-size: 12px * root.s; color: #8793a0; vertical-alignment: center; }
             // Keep padding clickable without covering TextInput's selection.
             TouchArea { enabled: root.open && !root.review && !root.saving; clicked => { name-input.focus(); } }
-            name-input := TextInput { enabled: root.open && !root.review && !root.saving; x: 8px * root.s; width: parent.width - 16px * root.s; height: parent.height; text <=> root.name; font-size: 12px * root.s; color: root.touch-mode ? #263441 : DesktopStyle.text; single-line: true; vertical-alignment: center; accepted => { if root.touch-mode { root.dismiss-editor(); } } }
+            name-input := VimInput {
+                vim-enabled: !root.touch-mode; normal => { root.dismiss-editor(); }
+                enabled: root.open && !root.review && !root.saving; x: 8px * root.s; width: parent.width - 16px * root.s; height: parent.height; text <=> root.name; font-size: 12px * root.s; color: root.touch-mode ? #263441 : DesktopStyle.text; single-line: true; vertical-alignment: center; accepted => { if root.touch-mode { root.dismiss-editor(); } } }
         }
         SurfaceText { modern: !root.touch-mode; x: 10px * root.s; y: 75px * root.s; width: parent.width - 20px * root.s; height: 20px * root.s; text: I18n.tr("Choose Songs") + " · " + root.draft.length; font-size: 11px * root.s; color: root.touch-mode ? #49637c : DesktopStyle.secondary; vertical-alignment: center; }
     }

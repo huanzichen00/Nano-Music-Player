@@ -285,6 +285,15 @@ impl Controller {
                     && press.modifiers == Modifiers::default()
                     && !press.repeat =>
             {
+                if press.key == Key::Letter('i')
+                    && ui.get_screen() == 3
+                    && !ui.get_track_details_open()
+                    && !ui.get_native_status_open()
+                    && !self.state.presentation_mode
+                {
+                    ui.invoke_focus_search();
+                    return true;
+                }
                 if press.key == Key::Letter('a')
                     && !self.state.presentation_mode
                     && !ui.get_native_status_open()

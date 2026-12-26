@@ -1,3 +1,4 @@
+import { VimInput } from "vim-input.slint";
 import { DesktopStyle, DesktopSurface, DesktopCard, SurfaceText } from "desktop-surfaces.slint";
 import { NanoActionButton } from "components.slint";
 import { I18n } from "i18n.slint";
@@ -30,10 +31,11 @@ export component PodcastSubscription inherits Rectangle {
         Rectangle {
             x: 12px * root.s; y: 88px * root.s; width: parent.width - 24px * root.s; height: 34px * root.s;
             border-width: 1px * root.s; border-color: url-input.has-focus ? #007aff : #d2dae4; border-radius: 10px * root.s; background: white;
-            url-input := TextInput {
+            url-input := VimInput {
+                normal => { root.dismiss-editor(); }
                 x: 7px * root.s; width: parent.width - 14px * root.s; height: parent.height;
                 text <=> root.url; single-line: true; font-size: 12px * root.s; color: #222; vertical-alignment: center;
-                edited => { root.command("changed"); }
+                committed => { root.command("changed"); }
                 accepted => { root.command(root.ready ? "subscribe" : "preview"); }
             }
         }

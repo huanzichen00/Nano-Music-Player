@@ -1,3 +1,4 @@
+import { VimInput } from "vim-input.slint";
 import { DesktopStyle, DesktopSurface, DesktopCard, SurfaceText } from "desktop-surfaces.slint";
 import { NanoActionButton } from "components.slint";
 import { I18n } from "i18n.slint";
@@ -39,6 +40,7 @@ export component PracticePanel inherits Rectangle {
     private property <string> edit-name;
     private property <string> edit-time;
     callback command(string, string, string);
+    public function focus-editor() { name-input.focus(); }
     public function dismiss-editor() { if root.open { focus-sink.focus(); } }
     public function close-editor() {
         root.editing-point = false;
@@ -135,12 +137,16 @@ export component PracticePanel inherits Rectangle {
         SurfaceText { x: 0px; y: 0px; width: parent.width; height: 25px * root.s; text: I18n.tr("Time (mm:ss.mmm)"); font-size: 12px * root.s; color: DesktopStyle.secondary; vertical-alignment: center; }
         Rectangle {
             y: 30px * root.s; height: 35px * root.s; background: white; border-radius: 8px * root.s; border-width: 1px * root.s; border-color: time-input.has-focus ? DesktopStyle.accent : #bdc8d4;
-            time-input := TextInput { x: 9px * root.s; width: parent.width - 18px * root.s; height: parent.height; enabled: root.open && root.editing-point; text <=> root.edit-time; font-size: 13px * root.s; color: DesktopStyle.text; single-line: true; vertical-alignment: center; accepted => { name-input.focus(); } }
+            time-input := VimInput {
+                normal => { root.dismiss-editor(); }
+                x: 9px * root.s; width: parent.width - 18px * root.s; height: parent.height; enabled: root.open && root.editing-point; text <=> root.edit-time; font-size: 13px * root.s; color: DesktopStyle.text; single-line: true; vertical-alignment: center; accepted => { name-input.focus(); } }
         }
         SurfaceText { x: 0px; y: 81px * root.s; width: parent.width; height: 25px * root.s; text: I18n.tr("Point name"); font-size: 12px * root.s; color: DesktopStyle.secondary; vertical-alignment: center; }
         Rectangle {
             y: 111px * root.s; height: 35px * root.s; background: white; border-radius: 8px * root.s; border-width: 1px * root.s; border-color: name-input.has-focus ? DesktopStyle.accent : #bdc8d4;
-            name-input := TextInput { x: 9px * root.s; width: parent.width - 18px * root.s; height: parent.height; enabled: root.open && root.editing-point; text <=> root.edit-name; font-size: 13px * root.s; color: DesktopStyle.text; single-line: true; vertical-alignment: center; accepted => { root.save-editor(); } }
+            name-input := VimInput {
+                normal => { root.dismiss-editor(); }
+                x: 9px * root.s; width: parent.width - 18px * root.s; height: parent.height; enabled: root.open && root.editing-point; text <=> root.edit-name; font-size: 13px * root.s; color: DesktopStyle.text; single-line: true; vertical-alignment: center; accepted => { root.save-editor(); } }
         }
         NanoActionButton { x: 0px; y: 164px * root.s; width: 104px * root.s; height: 33px * root.s; s: root.s; modern: true; primary: true; label: "Save point"; enabled: root.has-track; clicked => { root.save-editor(); } }
         NanoActionButton { x: 112px * root.s; y: 164px * root.s; width: 104px * root.s; height: 33px * root.s; s: root.s; modern: true; label: "Cancel"; clicked => { root.close-editor(); } }

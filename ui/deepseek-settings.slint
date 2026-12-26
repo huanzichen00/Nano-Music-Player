@@ -1,3 +1,4 @@
+import { VimInput } from "vim-input.slint";
 import { DesktopStyle, DesktopSurface, DesktopCard, SurfaceText } from "desktop-surfaces.slint";
 import { NanoActionButton } from "components.slint";
 import { I18n } from "i18n.slint";
@@ -13,6 +14,7 @@ export component DeepSeekSettings inherits Rectangle {
     callback command(string);
     out property <bool> editor-focused: key-input.has-focus || model-input.has-focus;
     public function focus-editor() { key-input.focus(); }
+    public function focus-model() { model-input.focus(); }
     public function dismiss-editor() { focus-sink.focus(); }
     visible: root.open;
     background: root.touch-mode ? #080e1baa : #0004;
@@ -55,7 +57,9 @@ export component DeepSeekSettings inherits Rectangle {
                     x: 12px * root.s; y: 194px * root.s; width: parent.width - 24px * root.s;
                     height: root.touch-mode ? max(32px * root.s, 44px) : 32px * root.s;
                     background: #fff; border-radius: (root.touch-mode ? 4px : 9px) * root.s; border-width: 1px * root.s; border-color: model-input.has-focus ? #4b96da : #b6bbc0;
-                    model-input := TextInput { enabled: root.open; x: 8px * root.s; width: parent.width - 16px * root.s; height: parent.height; text <=> root.model; single-line: true; font-size: 12px * root.s; color: root.touch-mode ? #23313e : DesktopStyle.text; vertical-alignment: center; accepted => { if root.touch-mode { root.dismiss-editor(); } } }
+                    model-input := VimInput {
+                        vim-enabled: !root.touch-mode; normal => { root.dismiss-editor(); }
+                        enabled: root.open; x: 8px * root.s; width: parent.width - 16px * root.s; height: parent.height; text <=> root.model; single-line: true; font-size: 12px * root.s; color: root.touch-mode ? #23313e : DesktopStyle.text; vertical-alignment: center; accepted => { if root.touch-mode { root.dismiss-editor(); } } }
                 }
                 SurfaceText { modern: !root.touch-mode; x: 12px * root.s; y: 236px * root.s; width: parent.width - 24px * root.s; height: 55px * root.s; text: root.message; font-size: 11px * root.s; color: #52647a; wrap: word-wrap; }
                 }

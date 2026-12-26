@@ -226,7 +226,7 @@ export component AppWindow inherits Window {
     in property <bool> reference-open;
     in property <bool> lyrics-visible;
     in property <bool> overlay-visible;
-    in property <bool> keyboard-navigation;
+    in-out property <bool> keyboard-navigation;
     in property <bool> shortcut-editor-open;
     in property <bool> shortcut-recording;
     in property <string> shortcut-title;
@@ -497,6 +497,34 @@ export component AppWindow inherits Window {
         capture-key-pressed(event) => {
             if root.presentation-mode { return root.key-event(event, false) ? accept : reject; }
             if root.native-status-open && event.text == Key.Escape { root.native-status-open = false; return accept; }
+            if library.search-focused && (event.text == Key.Return || event.text == Key.Escape) {
+                library.flush-search();
+            }
+            let plain = !event.repeat && !event.modifiers.shift && !event.modifiers.alt
+                && !event.modifiers.control && !event.modifiers.meta;
+            if plain && !root.reference-open && !root.shortcut-editor-open && !root.genius-preview-open
+                && !root.track-details-open && !root.native-status-open && !root.subtitle-menu-open {
+                if root.practice-open {
+                    if !practice-panel.editor-focused && practice-panel.editing {
+                        if event.text == "i" { practice-panel.focus-editor(); return accept; }
+                        if event.text == "h" { practice-panel.close-editor(); return accept; }
+                    }
+                } else if root.podcast-subscribe-open {
+                    if !podcast-dialog.editor-focused {
+                        if event.text == "i" { podcast-dialog.focus-editor(); return accept; }
+                        if event.text == "h" { root.podcast-command("close"); return accept; }
+                    }
+                } else if root.deepseek-settings-open {
+                    if !deepseek-dialog.editor-focused {
+                        if event.text == "i" { deepseek-dialog.focus-model(); return accept; }
+                        if event.text == "h" { root.deepseek-command("cancel"); return accept; }
+                    }
+                } else if root.playlist-editor-open {
+                    if event.text == "i" && !playlist-editor.name-focused && !playlist-editor.reviewing && !root.playlist-saving {
+                        playlist-editor.focus-name(); return accept;
+                    }
+                }
+            }
             if root.modal-key-event(event, root.practice-open ? practice-panel.editor-focused
                 : root.reference-open ? false
                 : root.podcast-subscribe-open ? podcast-dialog.editor-focused
@@ -744,6 +772,7 @@ export component AppWindow inherits Window {
                 search-text <=> root.search-text; scroll-y <=> root.library-scroll-y;
                 activated(index) => { root.item-clicked(index); if !root.practice-open && !root.playlist-editor-open && !root.podcast-subscribe-open && root.screen != 3 { keyboard.focus(); } }
                 edited(text) => { root.query-changed(text); }
+                normal => { keyboard.focus(); root.keyboard-navigation = true; }
                 details(index) => {
                     if root.rows[index].icon == 12 { root.netease-details(index); }
                     else { root.podcast-details(index); }

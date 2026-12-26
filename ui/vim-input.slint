@@ -1,0 +1,54 @@
+// Keep the candidate local to this editor. In particular, a quick jk must
+// never submit an intermediate search or invalidate a podcast preview.
+export component VimInput inherits TextInput {
+    in property <bool> vim-enabled: true;
+    callback normal;
+    callback committed;
+    private property <string> before;
+    private property <string> candidate;
+    private property <int> cursor;
+    private property <int> anchor;
+
+    function reset() {
+        chord.stop();
+        root.before = "";
+        root.candidate = "";
+    }
+    public function flush() {
+        if chord.running {
+            let changed = root.text == root.candidate;
+            root.reset();
+            if changed { root.committed(); }
+        }
+    }
+    chord := Timer {
+        running: false; interval: 250ms;
+        triggered => { root.flush(); }
+    }
+    changed has-focus => { if !root.has-focus { root.flush(); } }
+    edited => {
+        if chord.running { root.candidate = root.text; }
+        else { root.committed(); }
+    }
+    key-pressed(event) => {
+        let plain = root.vim-enabled && !event.repeat && !event.modifiers.shift
+            && !event.modifiers.alt && !event.modifiers.control && !event.modifiers.meta;
+        if plain && event.text == "k" && chord.running && root.text == root.candidate
+            && root.cursor-position-byte-offset == min(root.cursor, root.anchor) + 1
+            && root.anchor-position-byte-offset == root.cursor-position-byte-offset {
+            root.text = root.before;
+            root.set-selection-offsets(root.anchor, root.cursor);
+            root.reset();
+            root.normal();
+            return accept;
+        }
+        root.flush();
+        if plain && event.text == "j" {
+            root.before = root.text;
+            root.cursor = root.cursor-position-byte-offset;
+            root.anchor = root.anchor-position-byte-offset;
+            chord.start();
+        }
+        reject
+    }
+}
