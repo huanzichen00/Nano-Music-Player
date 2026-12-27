@@ -26,6 +26,7 @@ pub enum Command {
     Refill,
     Edit { playlist: u64, enabled: bool },
     SubmitPlaylist,
+    ToggleVisibility,
     CheckLikes,
     ToggleLike(bool),
     Enqueue(bool),
@@ -55,6 +56,7 @@ pub(crate) struct Catalog {
     pub source_playlist: Option<(u64, String)>,
     pub stale: bool,
     pub query: String,
+    pub public: bool,
     pub playlists: Vec<Playlist>,
     pub tags: Vec<String>,
     pub comments: Vec<std::sync::Arc<crate::netease::Comment>>,
@@ -475,7 +477,7 @@ impl State {
                     return vec![row("Loading…", "", Target::None)];
                 }
                 rows.push(open(
-                    "New private playlist",
+                    "New cloud playlist",
                     "",
                     Page::PlaylistName {
                         id: 0,
@@ -508,12 +510,21 @@ impl State {
                 let title = if *id == 0 && n.action.is_some() {
                     "Create and add song"
                 } else if *id == 0 {
-                    "Create private playlist"
+                    "Create playlist"
                 } else {
                     "Save playlist name"
                 };
                 rows.push(command(title, Command::SubmitPlaylist));
-                if *id != 0 {
+                if *id == 0 {
+                    rows.push(command(
+                        if n.public {
+                            "Visibility · Public"
+                        } else {
+                            "Visibility · Private"
+                        },
+                        Command::ToggleVisibility,
+                    ));
+                } else {
                     rows.push(open(
                         "Delete cloud playlist",
                         name,

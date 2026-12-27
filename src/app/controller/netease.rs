@@ -190,7 +190,10 @@ impl Controller {
                         }
                         add = Some((song.clone(), query.clone()));
                     }
-                    Request::CreatePlaylist { query }
+                    Request::CreatePlaylist {
+                        query,
+                        public: c.public,
+                    }
                 } else if *name == query {
                     ui.invoke_focus_screen();
                     return;
@@ -236,7 +239,7 @@ impl Controller {
         }
         self.rows_dirty = true;
         let (id, notice) = match page {
-            Page::PlaylistName { id: 0, .. } => (0, "Private playlist created"),
+            Page::PlaylistName { id: 0, .. } => (0, "Cloud playlist created"),
             Page::PlaylistName { id, .. } => (id, "Cloud playlist renamed"),
             Page::DeletePlaylist { id, .. } => (id, "Cloud playlist deleted"),
             _ => return,
@@ -286,6 +289,19 @@ impl Controller {
         use Command::*;
         let nav = &mut self.state.navigation;
         match command {
+            ToggleVisibility => {
+                if matches!(
+                    nav.current().screen,
+                    Screen::NetEase(Page::PlaylistName { id: 0, .. })
+                ) && let Some(c) = nav.catalog_mut()
+                    && c.pending.is_none()
+                {
+                    c.public = !c.public;
+                    self.rows_dirty = true;
+                    ui.invoke_focus_search();
+                }
+                return;
+            }
             SubmitPlaylist => return self.submit_cloud_playlist(ui),
             Search
                 if matches!(

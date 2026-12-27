@@ -47,3 +47,9 @@ func TestCreateBeforeListingPlaylists(t *testing.T) {
 		t.Fatal("new playlist should immediately accept edits")
 	}
 }
+
+func TestPlaylistPrivacy(t *testing.T) {
+	if playlistPrivacy(request{}.Public) != "10" || playlistPrivacy(true) != "0" {
+		t.Fatal("only explicit public creation should use privacy 0")
+	}
+}

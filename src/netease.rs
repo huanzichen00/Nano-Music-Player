@@ -111,6 +111,7 @@ pub enum Request {
     },
     CreatePlaylist {
         query: String,
+        public: bool,
     },
     RenamePlaylist {
         id: u64,

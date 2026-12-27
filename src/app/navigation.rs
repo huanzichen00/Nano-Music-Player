@@ -274,7 +274,7 @@ impl Screen {
                 NetEasePage::Comments { hot: true, .. } => "Popular comments",
                 NetEasePage::ReadComment(_) => "Comment",
                 NetEasePage::Manage => "Manage playlists",
-                NetEasePage::PlaylistName { id: 0, .. } => "New private playlist",
+                NetEasePage::PlaylistName { id: 0, .. } => "New cloud playlist",
                 NetEasePage::PlaylistName { .. } => "Edit playlist name",
                 NetEasePage::DeletePlaylist { .. } => "Delete cloud playlist",
                 NetEasePage::SavedArtists => "Saved artists",

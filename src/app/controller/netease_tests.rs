@@ -1088,13 +1088,15 @@ fn create_from_empty_picker_adds_selected_song_and_allows_retry() {
             offset: None,
         }),
     );
-    assert_eq!(ui.get_rows().row_data(0).unwrap().title, "新建私密歌单");
-    click_row(&ui, "新建私密歌单");
+    assert_eq!(ui.get_rows().row_data(0).unwrap().title, "新建歌单");
+    click_row(&ui, "新建歌单");
     assert!(ui.get_search_focused());
     assert_eq!(ui.get_rows().row_data(0).unwrap().title, "创建并添加歌曲");
+    click_row(&ui, "可见范围 · 仅自己");
+    assert_eq!(ui.get_rows().row_data(1).unwrap().title, "可见范围 · 公开");
     submit(&ui, " 新收藏 ");
     let (token, req) = rx.try_recv().unwrap();
-    assert!(matches!(req, Request::CreatePlaylist {query} if query == "新收藏"));
+    assert!(matches!(req, Request::CreatePlaylist {query, public:true} if query == "新收藏"));
     receive(
         &c,
         &ui,
@@ -1659,13 +1661,13 @@ fn private_playlist_management_validates_names_and_confirms_deletion() {
     click_row(&ui, "管理歌单");
     reload("原名");
     snapshot(&ui, "manage-cloud.png");
-    click_row(&ui, "新建私密歌单");
+    click_row(&ui, "新建歌单");
     assert!(ui.get_search_focused());
     submit(&ui, "  ");
     assert!(rx.try_recv().is_err());
     submit(&ui, "  我的新歌单  ");
     let (token, req) = rx.try_recv().unwrap();
-    assert!(matches!(req,Request::CreatePlaylist{query} if query=="我的新歌单"));
+    assert!(matches!(req,Request::CreatePlaylist{query,public:false} if query=="我的新歌单"));
     receive(
         &c,
         &ui,

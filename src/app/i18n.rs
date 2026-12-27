@@ -247,9 +247,15 @@ const CATALOG: &[(&str, &str, &str)] = &[
         "ログアウトしましたが、保存したキューを削除できませんでした",
     ),
     ("Manage playlists", "管理歌单", "プレイリスト管理"),
-    ("New private playlist", "新建私密歌单", "非公開リスト作成"),
+    ("New cloud playlist", "新建歌单", "プレイリストを作成"),
+    (
+        "Visibility · Private",
+        "可见范围 · 仅自己",
+        "公開範囲 · 非公開",
+    ),
+    ("Visibility · Public", "可见范围 · 公开", "公開範囲 · 公開"),
     ("Create and add song", "创建并添加歌曲", "作成して曲を追加"),
-    ("Create private playlist", "创建私密歌单", "非公開で作成"),
+    ("Create playlist", "创建歌单", "作成する"),
     ("Edit playlist name", "编辑歌单", "リストを編集"),
     ("Save playlist name", "保存歌单名称", "名前を保存"),
     (
@@ -268,9 +274,9 @@ const CATALOG: &[(&str, &str, &str)] = &[
         "編集できません",
     ),
     (
-        "Private playlist created",
-        "私密歌单已创建",
-        "非公開リストを作成しました",
+        "Cloud playlist created",
+        "歌单已创建",
+        "プレイリストを作成しました",
     ),
     ("Cloud playlist renamed", "歌单已改名", "名前を変更しました"),
     (

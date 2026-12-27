@@ -57,11 +57,18 @@ func (s *session) manage(r request, send func(request) (float64, []byte)) reply 
 	return reply{"managed": r.ID}
 }
 
+func playlistPrivacy(public bool) string {
+	if public {
+		return "0"
+	}
+	return "10"
+}
+
 func sendPlaylistChange(r request) (float64, []byte) {
 	id := strconv.FormatInt(r.ID, 10)
 	switch r.Op {
 	case "createplaylist":
-		return (&service.PlaylistCreateService{Name: r.Query, Privacy: "10"}).PlaylistCreate()
+		return (&service.PlaylistCreateService{Name: r.Query, Privacy: playlistPrivacy(r.Public)}).PlaylistCreate()
 	case "renameplaylist":
 		// The SDK's name update service hardcodes HTTP. Use its request
 		// implementation with the same endpoint over HTTPS.

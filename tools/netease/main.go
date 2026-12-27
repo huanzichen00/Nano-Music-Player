@@ -21,6 +21,7 @@ type request struct {
 	Query    string
 	ID       int64
 	Offset   int
+	Public   bool
 	Enabled  *bool
 	Playlist int64
 }
