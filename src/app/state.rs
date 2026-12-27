@@ -148,7 +148,7 @@ pub struct State {
     pub zoom: f32,
     pub home_page: usize,
     pub query: String,
-    pub(crate) search_history: super::search_history::SearchHistory,
+    pub search_history: super::search_history::SearchHistory,
     pub reference_open: bool,
     pub lyrics_visible: bool,
     pub overlay_visible: bool,

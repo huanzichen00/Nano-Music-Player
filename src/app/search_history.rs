@@ -10,7 +10,7 @@ const LIMIT: usize = 20;
 const FILE: &str = "search-history.json";
 
 #[derive(Default, Serialize, Deserialize)]
-pub(crate) struct SearchHistory(BTreeMap<String, Vec<String>>);
+pub struct SearchHistory(BTreeMap<String, Vec<String>>);
 
 fn scope(screen: &Screen) -> Option<&'static str> {
     Some(match screen {
