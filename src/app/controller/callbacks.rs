@@ -247,20 +247,7 @@ pub fn connect(ui: &AppWindow, controller: &Rc<RefCell<Controller>>) {
     let state = controller.clone();
     ui.on_remove_history(move |index| {
         if let Some(ui) = weak.upgrade() {
-            let mut c = state.borrow_mut();
-            let rows = c.state.rows();
-            if let Some(crate::app::state::Target::SearchHistory(term)) =
-                rows.get(index as usize).map(|r| &r.target)
-            {
-                c.update_search_history(term, true);
-                let selected = c
-                    .state
-                    .navigation
-                    .selected()
-                    .min(c.state.selection_count().saturating_sub(1));
-                c.state.navigation.select(selected);
-                c.sync(&ui);
-            }
+            state.borrow_mut().remove_history_row(&ui, index as usize);
         }
     });
     let weak = ui.as_weak();

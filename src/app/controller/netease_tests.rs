@@ -1852,6 +1852,35 @@ fn search_history_replays_and_deletes_without_resubmitting() {
 }
 
 #[test]
+fn d_deletes_only_the_selected_search_history_row() {
+    let (dir, ui, c, rx) = fixture();
+    search(&ui, &c, &rx);
+    ui.set_search_text("".into());
+    ui.invoke_query_changed("".into());
+    press(&ui, "d");
+    assert!(!ui.get_rows().iter().any(|row| row.title == "钢琴"));
+    assert!(!ui.get_track_details_open());
+    assert!(rx.try_recv().is_err());
+    assert!(
+        crate::app::search_history::SearchHistory::load(dir.path())
+            .items(&c.borrow().state.navigation.current().screen)
+            .is_empty()
+    );
+
+    c.borrow_mut().execute(&ui, Action::Search);
+    submit(&ui, "first");
+    press(&ui, "i");
+    submit(&ui, "second");
+    ui.set_search_text("".into());
+    ui.invoke_query_changed("".into());
+    press(&ui, "j");
+    press(&ui, "d");
+    assert_eq!(ui.get_rows().row_count(), 1);
+    assert_eq!(ui.get_rows().row_data(0).unwrap().title, "second");
+    assert_eq!(c.borrow().state.navigation.selected(), 0);
+}
+
+#[test]
 fn local_search_history_restores_filter_and_keeps_cloud_separate() {
     let (_dir, ui, c, rx) = fixture();
     c.borrow_mut().execute(&ui, Action::Search);

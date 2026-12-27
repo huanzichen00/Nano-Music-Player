@@ -150,6 +150,22 @@ pub struct Controller {
 }
 
 impl Controller {
+    fn remove_history_row(&mut self, ui: &AppWindow, index: usize) -> bool {
+        let rows = self.state.rows();
+        let Some(Target::SearchHistory(term)) = rows.get(index).map(|row| &row.target) else {
+            return false;
+        };
+        self.update_search_history(term, true);
+        let selected = self
+            .state
+            .navigation
+            .selected()
+            .min(self.state.selection_count().saturating_sub(1));
+        self.state.navigation.select(selected);
+        self.sync(ui);
+        true
+    }
+
     fn update_search_history(&mut self, query: &str, remove: bool) {
         if self
             .state

@@ -333,6 +333,18 @@ impl Controller {
             }
             Dispatch::Ignored => false,
             Dispatch::Consumed => true,
+            Dispatch::Action(Action::TrackDetails)
+                if !text_input
+                    && !self.state.reference_open
+                    && !self.state.presentation_mode
+                    && press.key == Key::Letter('d')
+                    && press.modifiers == Modifiers::default()
+                    && !press.repeat
+                    && ui.get_screen() == 3
+                    && self.remove_history_row(ui, self.state.navigation.selected()) =>
+            {
+                true
+            }
             Dispatch::Action(Action::FinishSearchEditing)
                 if press.key == Key::Enter
                     && self.state.navigation.current().screen.is_netease_search() =>
