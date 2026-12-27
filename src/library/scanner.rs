@@ -362,7 +362,9 @@ pub fn read_track(path: PathBuf) -> Result<Track, String> {
             .map(|v| v.into_owned())
             .unwrap_or_else(|| "Unknown Genre".to_owned()),
         number: tag.and_then(|t| t.track()).unwrap_or_default(),
-        duration: file.properties().duration().as_secs_f64(),
+        duration: crate::audio::trim::Trim::track_duration(&file)
+            .unwrap_or_else(|| file.properties().duration())
+            .as_secs_f64(),
         artwork: tag
             .and_then(|t| t.pictures().first())
             .map_or_else(Vec::new, |picture| picture.data().to_vec()),

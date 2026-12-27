@@ -427,14 +427,27 @@ fn actual_fixture_decoders_preserve_samples_at_same_sink_boundaries() {
         let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures")
             .join(format!("quiet.{format}"));
-        let expected = open_source(&path, GainConfig::default())
+        let raw = rodio::Decoder::try_from(std::fs::File::open(&path).unwrap())
             .unwrap()
             .collect::<Vec<_>>();
-        assert!(!expected.is_empty());
+        // All fixtures encode the same quarter second. The AAC fixture's
+        // iTunSMPB records 2112 priming frames and 175 trailing frames.
+        let expected = if format == "m4a" && raw.len() == 13_312 {
+            &raw[2112..raw.len() - 175]
+        } else {
+            &raw[..]
+        };
+        assert_eq!(expected.len(), 11_025);
+        let source = open_source(&path, GainConfig::default()).unwrap();
+        assert_eq!(
+            source.total_duration(),
+            Some(Duration::from_millis(250)),
+            "{format}"
+        );
         let mut h = Harness::new();
         let first = h.intent.prepare(load(1));
         let next = h.intent.prepare(append(2, 4));
-        h.queue(first, open_source(&path, GainConfig::default()).unwrap());
+        h.queue(first, source);
         h.queue(next, open_source(&path, GainConfig::default()).unwrap());
         let actual = h
             .output
@@ -443,7 +456,7 @@ fn actual_fixture_decoders_preserve_samples_at_same_sink_boundaries() {
             .collect::<Vec<_>>();
         assert_eq!(
             actual,
-            [expected.clone(), expected].concat(),
+            [expected, expected].concat(),
             "{format} queue boundary"
         );
         assert!(matches!(
@@ -454,7 +467,21 @@ fn actual_fixture_decoders_preserve_samples_at_same_sink_boundaries() {
                 token: 4
             }]
         ));
+        h.output.next();
+        assert!(matches!(h.poll().as_slice(), [AudioEvent::Finished(2)]));
     }
+}
+
+#[test]
+fn m4a_seek_uses_the_same_timeline_as_the_library() {
+    let path = fixture("m4a");
+    let track = crate::library::scanner::read_track(path.clone()).unwrap();
+    assert_eq!(track.duration, 0.25);
+    let mut source = open_source(&path, GainConfig::default()).unwrap();
+    source.try_seek(Duration::from_millis(100)).unwrap();
+    assert_eq!(source.by_ref().count(), 6615);
+    source.try_seek(Duration::from_millis(250)).unwrap();
+    assert_eq!(source.next(), None);
 }
 
 #[test]

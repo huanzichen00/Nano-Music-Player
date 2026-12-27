@@ -4,16 +4,16 @@ use super::{
     AudioCommand, AudioEvent, EventEnvelope,
     intent::{PlaybackIntent, QueuedCommand, SourceIdentity, SourceTicket},
     playback::{ActiveSource, PlaybackPhase, WorkerPlayback},
-    source::{EndNotifyingSource, WorkerEvent, open_decoder, open_source},
+    source::{EndNotifyingSource, TrackDecoder, WorkerEvent, open_decoder, open_source},
 };
 use crate::audio::{
     PlaybackStatus,
     gain::{GainConfig, GainSource},
+    trim::Trim,
 };
-use rodio::{Decoder, Sink, Source};
+use rodio::{Sink, Source};
 use std::collections::HashMap;
 use std::{
-    fs::File,
     path::PathBuf,
     sync::{
         Arc,
@@ -30,10 +30,11 @@ struct LoadOptions {
     speed: f32,
 }
 
-type DecodedSource = GainSource<Decoder<std::io::BufReader<File>>>;
+type DecodedSource = GainSource<TrackDecoder>;
 
 struct TrackRecord {
     path: PathBuf,
+    trim: Option<Trim>,
     gain: f32,
     prevent_clipping: bool,
     epoch: Arc<AtomicU64>,
@@ -138,7 +139,8 @@ impl AudioWorker {
         path: PathBuf,
         current: ActiveSource,
         token: Option<u64>,
-    ) -> EndNotifyingSource<Decoder<std::io::BufReader<File>>> {
+    ) -> EndNotifyingSource<TrackDecoder> {
+        let trim = source.inner().trim();
         let (gain, prevent_clipping) = source.processing();
         let source = EndNotifyingSource::new(
             source,
@@ -155,6 +157,7 @@ impl AudioWorker {
             current.source,
             TrackRecord {
                 path,
+                trim,
                 gain,
                 prevent_clipping,
                 epoch: Arc::clone(&source.epoch),
@@ -285,7 +288,8 @@ impl AudioWorker {
         let path = record.path.clone();
         let target = Duration::try_from_secs_f64(seconds.max(0.0)).map_err(|e| e.to_string())?;
         let prepared = (|| {
-            let mut source = open_decoder(&path, record.gain, record.prevent_clipping)?;
+            let mut source =
+                open_decoder(&path, record.trim, record.gain, record.prevent_clipping)?;
             let target = source
                 .total_duration()
                 .map_or(target, |duration| target.min(duration));

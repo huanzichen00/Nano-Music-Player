@@ -1,6 +1,9 @@
 //! Decoder opening, gain processing, and first-sample/EOF lifecycle.
 use super::intent::{PlaybackIntent, SourceIdentity, SourceTicket};
-use crate::audio::gain::{GainConfig, GainMode, GainSource, ReplayGainInfo};
+use crate::audio::{
+    gain::{GainConfig, GainMode, GainSource, ReplayGainInfo, read_audio_tags},
+    trim::{Trim, Trimmed},
+};
 use rodio::{Decoder, Source};
 use std::{
     fs::File,
@@ -159,20 +162,31 @@ impl<S: Source<Item = f32>> Source for EndNotifyingSource<S> {
     }
 }
 
+pub(super) type TrackDecoder = Trimmed<Decoder<std::io::BufReader<File>>>;
+
 pub(super) fn open_source(
     path: &std::path::Path,
     settings: GainConfig,
-) -> Result<GainSource<Decoder<std::io::BufReader<File>>>, String> {
-    // Off neither applies tags nor a final clipping guard. Avoid a second file
-    // open/tag parse on this common path without changing any decoded samples.
-    let info = if settings.mode == GainMode::Off {
-        ReplayGainInfo::default()
+) -> Result<GainSource<TrackDecoder>, String> {
+    // Share a single tag read for AAC trimming and ReplayGain. Other formats
+    // still skip metadata entirely with normalization disabled.
+    let m4a = path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("m4a"));
+    let tags = if m4a || settings.mode != GainMode::Off {
+        read_audio_tags(path)
     } else {
-        ReplayGainInfo::read(path)
+        None
     };
+    let trim = tags.as_ref().and_then(Trim::from_tags);
+    let info = tags
+        .as_ref()
+        .map(ReplayGainInfo::from_tags)
+        .unwrap_or_default();
     let gain = info.linear_gain(settings);
     open_decoder(
         path,
+        trim,
         gain,
         info.has_gain(settings.mode) && settings.prevent_clipping,
     )
@@ -180,15 +194,16 @@ pub(super) fn open_source(
 
 pub(super) fn open_decoder(
     path: &std::path::Path,
+    trim: Option<Trim>,
     gain: f32,
     prevent_clipping: bool,
-) -> Result<GainSource<Decoder<std::io::BufReader<File>>>, String> {
+) -> Result<GainSource<TrackDecoder>, String> {
     // Decoder::try_from(File) supplies the file length and seekability. Rodio
     // 0.21 enables Symphonia's encoder-delay/padding trim by default.
     let decoder = Decoder::try_from(File::open(path).map_err(|e| e.to_string())?)
         .map_err(|e| e.to_string())?;
     Ok(GainSource::with_clipping_prevention(
-        decoder,
+        Trimmed::new(decoder, trim),
         gain,
         prevent_clipping,
     ))
