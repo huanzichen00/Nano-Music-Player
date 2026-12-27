@@ -15,6 +15,10 @@ const COMMANDS: &[(&str, Action)] = &[
     ("mute", Action::ToggleMute),
     ("lyrics", Action::ToggleLyrics),
     ("shuffle", Action::ToggleShuffle),
+    ("repeat", Action::CycleRepeat),
+    ("seamless", Action::ToggleGaplessPlayback),
+    ("queue", Action::TrackList),
+    ("details", Action::TrackDetails),
 ];
 
 impl Controller {
@@ -37,11 +41,13 @@ impl Controller {
             row(":light", "Classic colors"),
             row(":q", "Close help or go back"),
         ];
-        rows.extend(
-            COMMANDS
-                .iter()
-                .map(|(name, action)| row(&format!(":{name}"), action.title())),
-        );
+        rows.extend(COMMANDS.iter().map(|(name, action)| {
+            let label = match action {
+                Action::TrackList => "NetEase queue / album tracks",
+                _ => action.title(),
+            };
+            row(&format!(":{name}"), label)
+        }));
         ui.set_manual_rows(ModelRc::new(VecModel::from(rows)));
     }
 

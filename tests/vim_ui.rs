@@ -9,7 +9,7 @@ use nano_music_player::{
     ui::AppWindow,
 };
 use slint::{
-    ComponentHandle,
+    ComponentHandle, Model,
     platform::{Key, WindowEvent},
 };
 use std::{cell::RefCell, rc::Rc, time::Duration};
@@ -134,6 +134,9 @@ fn desktop_vim_modes() {
     assert!(ui.get_manual_open());
     assert!(!ui.get_command_open());
     snapshot(&ui, "help");
+    for name in [":seamless", ":repeat", ":queue", ":details"] {
+        assert!(ui.get_manual_rows().iter().any(|row| row.keys == name));
+    }
     let selected = ui.get_selected();
     key(&ui, "j");
     assert!(ui.get_manual_scroll_y() < 0.0);
@@ -159,6 +162,24 @@ fn desktop_vim_modes() {
     type_keys(&ui, ":mute");
     key(&ui, Key::Escape);
     assert!(!controller.borrow().state.muted);
+    for (enabled, notice) in [
+        (false, "Gapless Playback: Off"),
+        (true, "Gapless Playback: On"),
+    ] {
+        command(&ui, "seamless");
+        assert!(!ui.get_command_open());
+        assert_eq!(controller.borrow().state.gapless_playback, enabled);
+        assert_eq!(ui.get_notice(), notice);
+        let saved =
+            nano_music_player::app::config::Settings::load(&directory.path().join("settings.json"))
+                .unwrap();
+        assert_eq!(saved.gapless_playback, enabled);
+    }
+    command(&ui, "repeat");
+    assert_eq!(
+        controller.borrow().state.repeat,
+        nano_music_player::audio::Repeat::All
+    );
     command(&ui, "mute");
     assert!(controller.borrow().state.muted);
     command(&ui, "search");

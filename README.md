@@ -124,6 +124,8 @@ In desktop text fields such as search, playlist names and feed URLs, type **`jk`
 
 On a regular screen, press `:`, type `help` and press Enter for the manual. Scroll with `j` / `k` and close with `h`, Escape or `:q`. Try `:home`, `:search`, `:now`, `:toggle` (play / pause), `:prev`, `:next`, `:mute`, `:lyrics` or `:keys`. Escape cancels command entry. Use `:black` for black mode and `:light` for classic colors. The choice persists across restarts. Playback remains accessible across screens and during background scanning. **Help → Keyboard Shortcuts** displays the currently loaded bindings, grouped into the three categories above.
 
+Use `:seamless` to toggle gapless playback for local music and NetEase. The setting persists across restarts. Use `:repeat` to cycle repeat modes, `:queue` to open the NetEase queue or current local album, and `:details` to view song details.
+
 On macOS, **Option + R** is a native global shortcut that restores and focuses the running player from other applications. **Option + Shift + R** hides the player while playback continues; Option + R brings it back. These work independently of AeroSpace and the in-app keymap. See [macOS integration](docs/MACOS_INTEGRATION.md#focus-with-option--r).
 
 Added desktop tools—including AI Services, shortcut dialogs, playlist editing, Genius, podcast subscription, subtitles and computer-side iPhone sync—share rounded surfaces and blue actions. See the [desktop UI previews and verification](docs/DESKTOP_UI.md). The classic iPod screens and iPhone interface keep their existing appearance.

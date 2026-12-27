@@ -1399,6 +1399,21 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ("Recently Played", "最近播放", "最近再生した曲"),
     ("Never Played", "从未播放", "未再生の曲"),
     ("Gapless Playback", "无缝播放", "ギャップレス再生"),
+    (
+        "Gapless Playback: On",
+        "无缝播放已开启",
+        "ギャップレス再生：オン",
+    ),
+    (
+        "Gapless Playback: Off",
+        "无缝播放已关闭",
+        "ギャップレス再生：オフ",
+    ),
+    (
+        "NetEase queue / album tracks",
+        "网易云队列 / 专辑曲目",
+        "NetEase キュー / アルバム曲一覧",
+    ),
     ("ReplayGain", "ReplayGain 音量均衡", "ReplayGain 音量調整"),
     (
         "ReplayGain Preamp",

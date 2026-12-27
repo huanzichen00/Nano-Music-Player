@@ -994,6 +994,12 @@ impl State {
             }
             ToggleGaplessPlayback => {
                 self.gapless_playback = !self.gapless_playback;
+                self.notice = if self.gapless_playback {
+                    "Gapless Playback: On"
+                } else {
+                    "Gapless Playback: Off"
+                }
+                .into();
                 return vec![Effect::WindowPreferencesChanged];
             }
             EditPlaylist => {
