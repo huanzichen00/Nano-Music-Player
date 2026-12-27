@@ -43,6 +43,14 @@ pub struct Album {
     pub count: usize,
 }
 
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub enum SongSource {
+    Playlist(u64),
+    Album(u64),
+    Daily,
+    Fm,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Song {
     pub id: u64,
@@ -55,6 +63,8 @@ pub struct Song {
     pub credits: Vec<Credit>,
     pub art: String,
     pub ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<SongSource>,
 }
 
 #[derive(Debug, Deserialize, PartialEq, Eq)]
@@ -85,6 +95,14 @@ pub struct Playlist {
 #[derive(Debug, Serialize)]
 #[serde(tag = "op", rename_all = "lowercase")]
 pub enum Request {
+    Report {
+        uid: u64,
+        id: u64,
+        phase: &'static str,
+        seconds: u64,
+        source: &'static str,
+        source_id: u64,
+    },
     Ranking {
         query: &'static str,
     },
@@ -208,6 +226,9 @@ pub struct RankedSong {
 #[derive(Debug, Deserialize)]
 #[serde(untagged)]
 pub enum Reply {
+    Reported {
+        reported: bool,
+    },
     Ranking {
         ranking: Vec<RankedSong>,
     },
@@ -460,7 +481,23 @@ impl Service {
                         }
                         continue;
                     }
-                    Ok(reply) => Event::Result(reply),
+                    Ok(mut reply) => {
+                        // Preserve the origin even when the user navigates away or
+                        // appends a song to another queue before playing it.
+                        if let Reply::Songs { songs, .. } = &mut reply {
+                            let source = match request {
+                                Request::Tracks { id, .. } => Some(SongSource::Playlist(id)),
+                                Request::Album { id } => Some(SongSource::Album(id)),
+                                Request::Daily => Some(SongSource::Daily),
+                                Request::Fm => Some(SongSource::Fm),
+                                _ => None,
+                            };
+                            for song in songs {
+                                song.source = source;
+                            }
+                        }
+                        Event::Result(reply)
+                    }
                 };
                 if send.send((token, result)).is_err() {
                     break;
@@ -479,6 +516,19 @@ impl Service {
             self.media.store(token, Ordering::Release);
         }
         self.work.send((token, request)).map_err(|_| HELPER)
+    }
+
+    pub(crate) fn wait_for_report(&self, token: u64) {
+        // Only called after the UI loop stops. Discard unrelated late results.
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while let Ok((received, _)) = self
+            .events
+            .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
+        {
+            if received == token {
+                break;
+            }
+        }
     }
 
     pub fn poll(&self) -> Option<(u64, Event)> {

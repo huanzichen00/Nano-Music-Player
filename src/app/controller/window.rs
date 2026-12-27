@@ -198,6 +198,7 @@ impl Controller {
             smooth_slides: self.state.smooth_slides,
             romaji_visible: self.state.romaji_visible,
             translation_target: self.settings.translation_target,
+            netease_reporting: self.state.netease_reporting,
             translation_visible: self.lyrics.visible(),
             lyrics_visible: self.settings.lyrics_visible,
             zoom: saved_zoom,

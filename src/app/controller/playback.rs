@@ -83,13 +83,21 @@ impl Controller {
                 self.media_marker = None;
                 self.failed_prefetch = None;
                 self.prefetched = None;
-                if let Some(session) = &mut self.playback_session {
+                if let Some(session) = self
+                    .playback_session
+                    .as_mut()
+                    .or_else(|| self.netease.report_clock())
+                {
                     session.seek_reset(self.listening_clock.elapsed());
                 }
                 AudioCommand::Seek(seconds)
             }
             AudioCommand::Pause(paused) => {
-                if let Some(session) = &mut self.playback_session {
+                if let Some(session) = self
+                    .playback_session
+                    .as_mut()
+                    .or_else(|| self.netease.report_clock())
+                {
                     session.set_paused(self.listening_clock.elapsed(), paused);
                 }
                 AudioCommand::Pause(paused)
@@ -136,6 +144,7 @@ impl Controller {
     pub(super) fn begin_playback_session(&mut self, id: usize) {
         let Some(track) = self.state.tracks.get(id) else {
             self.playback_session = None;
+            self.begin_netease_report(id);
             return;
         };
         let duration = (track.duration.is_finite() && track.duration > 0.0)
@@ -158,6 +167,7 @@ impl Controller {
             return;
         }
         let Some(track) = self.state.tracks.get(id) else {
+            self.observe_netease_report(id, status, position, observed_at);
             return;
         };
         if self
@@ -179,6 +189,7 @@ impl Controller {
     }
 
     pub(super) fn complete_playback_session(&mut self) {
+        self.finish_netease_report("playend");
         let play = self
             .playback_session
             .as_mut()

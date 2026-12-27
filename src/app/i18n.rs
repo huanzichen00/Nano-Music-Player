@@ -1395,6 +1395,7 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ("My Top Rated", "我的最高评分", "トップレート"),
     ("Genius Mixes", "Genius 混音", "Genius Mix"),
     ("Most Played", "播放次数最多", "再生回数の多い曲"),
+    ("Sync playback history", "同步播放记录", "再生履歴を同期"),
     ("Recently Played", "最近播放", "最近再生した曲"),
     ("Never Played", "从未播放", "未再生の曲"),
     ("Gapless Playback", "无缝播放", "ギャップレス再生"),

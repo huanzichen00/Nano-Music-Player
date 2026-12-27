@@ -27,6 +27,7 @@ pub enum Command {
     Edit { playlist: u64, enabled: bool },
     SubmitPlaylist,
     ToggleVisibility,
+    ToggleReporting,
     CheckLikes,
     ToggleLike(bool),
     Enqueue(bool),
@@ -167,7 +168,7 @@ pub(crate) struct PlaylistManagement {
 #[derive(Default)]
 pub struct NetEaseState {
     pub user: Option<String>,
-    uid: Option<u64>,
+    pub(crate) uid: Option<u64>,
     resume: Option<resume::SavedQueue>,
     resume_dirty: bool,
     pub(crate) favorites: std::collections::HashMap<Favorite, bool>,
@@ -465,6 +466,7 @@ impl State {
                     ] {
                         rows.push(open(title, "", page));
                     }
+                    rows.push(command("Sync playback history", Command::ToggleReporting));
                     rows.push(command("Sign out", Command::SignOut));
                 } else {
                     rows.push(command("Scan to sign in", Command::SignIn));

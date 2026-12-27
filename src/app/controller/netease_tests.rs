@@ -99,6 +99,7 @@ fn song(id: u64) -> Song {
             name: "示例乐队".into(),
         }],
         ms: 250,
+        source: None,
         art: String::new(),
     }
 }
@@ -1907,4 +1908,144 @@ fn listening_rankings_use_the_active_account_and_keep_song_identity() {
     );
     assert_eq!(ui.get_rows().row_count(), 1);
     assert!(rx.try_recv().is_err());
+}
+
+#[test]
+fn reports_only_elapsed_cloud_audio_and_keeps_the_previous_song_on_skip() {
+    let (dir, ui, c, rx) = fixture();
+    signed_in(&c, &ui);
+    c.borrow_mut().state.netease.load_resume(dir.path(), 7);
+    search(&ui, &c, &rx);
+    {
+        let mut c = c.borrow_mut();
+        let first = &mut c.state.navigation.catalog_mut().unwrap().songs[0];
+        first.source = Some(crate::netease::SongSource::Playlist(42));
+        first.ms = 180_000;
+    }
+    ui.invoke_item_clicked(0);
+    assert!(matches!(
+        rx.try_recv().unwrap().1,
+        Request::Play { id: 1, .. }
+    ));
+    let mut c = c.borrow_mut();
+    let slot = c.state.current.unwrap();
+    c.begin_playback_session(slot);
+    let base = Instant::now();
+    for (t, pos, status) in [
+        (0, 0., PlaybackStatus::Playing),
+        (1, 0., PlaybackStatus::Paused),
+        (12, 0., PlaybackStatus::Playing),
+        (13, 100., PlaybackStatus::Playing),
+        (16, 103., PlaybackStatus::Playing),
+        (20, 107., PlaybackStatus::Playing),
+    ] {
+        c.update_playback_session(slot, status, pos, base + Duration::from_secs(t));
+        if t < 16 {
+            assert!(rx.try_recv().is_err());
+        }
+    }
+    assert!(c.playback_session.is_none());
+    let (token, start) = rx.try_recv().unwrap();
+    assert!(matches!(
+        start,
+        Request::Report {
+            phase: "start",
+            uid: 7,
+            id: 1,
+            seconds: 0,
+            ..
+        }
+    ));
+    let notice = c.state.notice.clone();
+    c.netease_event(&ui, token, Event::Failed("offline"));
+    assert_eq!(c.state.notice, notice);
+    let effects = c.state.advance(true);
+    c.effects(&ui, effects);
+    c.poll_netease(&ui);
+    assert!(matches!(
+        rx.try_recv().unwrap().1,
+        Request::Play { id: 2, .. }
+    ));
+    let end = rx.try_recv().unwrap().1;
+    assert_eq!(
+        serde_json::to_value(end).unwrap(),
+        serde_json::json!({
+            "op":"report","id":1,"uid":7,"phase":"ui","seconds":7,"source":"list","source_id":42
+        })
+    );
+    c.shutdown_netease_reports();
+    assert!(rx.try_recv().is_err());
+}
+
+#[test]
+fn reports_completion_and_exit_once_and_drops_disabled_or_unowned_listens() {
+    let (dir, ui, c, rx) = fixture();
+    signed_in(&c, &ui);
+    let switch = || {
+        ui.get_rows()
+            .iter()
+            .find(|r| r.title == "同步播放记录")
+            .unwrap()
+    };
+    assert!(switch().setting && switch().toggle && switch().checked);
+    click_row(&ui, "同步播放记录");
+    assert!(!switch().checked);
+    let saved = || {
+        Settings::load(&dir.path().join("settings.json"))
+            .unwrap()
+            .netease_reporting
+    };
+    assert!(!saved());
+    click_row(&ui, "同步播放记录");
+    assert!(saved());
+    search(&ui, &c, &rx);
+    ui.invoke_item_clicked(0);
+    rx.try_recv().unwrap();
+    let mut c = c.borrow_mut();
+    let slot = c.state.current.unwrap();
+    let listen = |c: &mut Controller| {
+        c.begin_playback_session(slot);
+        let base = Instant::now();
+        for t in [0, 3] {
+            c.update_playback_session(
+                slot,
+                PlaybackStatus::Playing,
+                t as f64,
+                base + Duration::from_secs(t),
+            );
+        }
+    };
+    listen(&mut c);
+    assert!(rx.try_recv().is_err());
+    c.state.netease.load_resume(dir.path(), 7);
+    c.netease_command(&ui, Command::ToggleReporting);
+    listen(&mut c);
+    assert!(rx.try_recv().is_err());
+    c.netease_command(&ui, Command::ToggleReporting);
+    for phase in ["disabled", "changed", "playend", "interrupt"] {
+        listen(&mut c);
+        assert!(matches!(
+            rx.try_recv().unwrap().1,
+            Request::Report { phase: "start", .. }
+        ));
+        match phase {
+            "disabled" => {
+                c.netease_command(&ui, Command::ToggleReporting);
+                c.netease_command(&ui, Command::ToggleReporting);
+            }
+            "changed" => c.state.netease.load_resume(dir.path(), 8),
+            "playend" => {
+                c.complete_playback_session();
+                c.complete_playback_session();
+            }
+            _ => {}
+        }
+        c.shutdown_netease_reports();
+        if matches!(phase, "playend" | "interrupt") {
+            assert!(
+                matches!(rx.try_recv().unwrap().1,Request::Report{phase:p,seconds:3,..} if p==phase)
+            );
+        }
+        assert!(rx.try_recv().is_err());
+    }
 }

@@ -67,6 +67,12 @@ impl State {
     }
 
     pub(crate) fn setting_toggle(&self, target: &Target) -> Option<bool> {
+        if matches!(
+            target,
+            Target::NetEase(super::netease_state::Command::ToggleReporting)
+        ) {
+            return Some(self.netease_reporting);
+        }
         #[cfg(target_os = "macos")]
         if matches!(
             target,

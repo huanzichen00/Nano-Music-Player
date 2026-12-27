@@ -49,6 +49,8 @@ Open **NetEase Music** on the first Home page or under **Music**. Select **Searc
 
 Sign in to browse **Liked Songs**, **Daily songs**, **Daily playlists** and your NetEase **Recently Played** history. Select a song in **Personal FM** to start a queue that fetches more songs as you approach the end. You can also request more from Play Queue.
 
+**Sync playback history** on the NetEase home page is on by default when signed in. After one second of listening, the player sends a start event to NetEase. When a song ends, you skip, or you quit normally, it reports the song ID, source when available, end reason and whole seconds listened. Pauses and skipped time do not count. Guest sessions and local files are excluded. Switching sync off discards unsent session data. Switching it back on takes effect with the next track. Failed reports are not retried. NetEase determines what appears in Recently Played and listening rankings.
+
 When signed in, use the first row on an artist or album page to save it or remove it from your collection. Browse **Saved artists** and **Saved albums** on the NetEase home page.
 
 Clear the search field to see recent searches. Select a term to reuse it or click **×** to remove it. This device remembers up to 20 terms separately for the local library and for NetEase songs, artists, albums and playlists.

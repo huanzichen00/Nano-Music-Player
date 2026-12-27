@@ -95,6 +95,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     video_timer.stop();
     controller.borrow_mut().stop_wallpaper();
     controller.borrow().save_netease_queue();
+    controller.borrow_mut().shutdown_netease_reports();
     controller.borrow_mut().save_settings(&ui);
     result?;
     Ok(())

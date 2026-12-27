@@ -1,6 +1,8 @@
 use super::*;
 #[path = "netease_actions.rs"]
 mod actions;
+#[path = "netease_reports.rs"]
+mod reports;
 use crate::{
     app::{
         navigation::NetEasePage as Page,
@@ -14,6 +16,7 @@ use std::time::{Duration, Instant};
 pub(super) struct NetEase {
     service: Option<Service>,
     serial: u64,
+    reports: reports::Reports,
     checked: bool,
     account: Option<(u64, bool)>,
     change: Option<actions::Change>,
@@ -289,6 +292,13 @@ impl Controller {
         use Command::*;
         let nav = &mut self.state.navigation;
         match command {
+            ToggleReporting => {
+                self.state.netease_reporting = !self.state.netease_reporting;
+                self.netease.reports.clear();
+                self.save_settings(ui);
+                self.rows_dirty = true;
+                return;
+            }
             ToggleVisibility => {
                 if matches!(
                     nav.current().screen,
@@ -346,6 +356,10 @@ impl Controller {
                     return;
                 }
                 let logout = matches!(command, SignOut);
+                if logout {
+                    self.finish_netease_report("interrupt");
+                    self.flush_netease_report();
+                }
                 self.netease.checked = true;
                 match self.netease.send(if logout {
                     Request::Logout
@@ -460,6 +474,7 @@ impl Controller {
     }
 
     pub(super) fn leave_netease(&mut self) {
+        self.finish_netease_report("ui");
         if let Some(service) = &self.netease.service {
             service.cancel_media();
         }
@@ -573,6 +588,7 @@ impl Controller {
     }
 
     pub(super) fn poll_netease(&mut self, ui: &AppWindow) {
+        self.flush_netease_report();
         if let Some(covers) = &self.netease.covers
             && let Some(pixels) = covers.poll(self.netease.details.as_ref().map(|s| s.id))
         {
@@ -599,6 +615,18 @@ impl Controller {
     }
 
     fn netease_event(&mut self, ui: &AppWindow, token: u64, event: Event) {
+        if self.netease.reports.acknowledge(token) {
+            if matches!(event, Event::Result(Reply::Reported { reported: true })) {
+                for page in [
+                    Page::Recent,
+                    Page::Ranking { weekly: true },
+                    Page::Ranking { weekly: false },
+                ] {
+                    self.state.navigation.invalidate_cloud_page(page);
+                }
+            }
+            return;
+        }
         if self.netease.media == Some(token) {
             self.netease_media(event);
             return;

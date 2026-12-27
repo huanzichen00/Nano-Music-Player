@@ -180,6 +180,7 @@ impl Controller {
         state.cover_wallpaper = settings.cover_wallpaper;
         state.smooth_slides = settings.smooth_slides;
         state.romaji_visible = settings.romaji_visible;
+        state.netease_reporting = settings.netease_reporting;
         state.translation_visible = settings.translation_visible;
         state.zoom = settings.zoom;
         state.device_mode = settings.device_mode;

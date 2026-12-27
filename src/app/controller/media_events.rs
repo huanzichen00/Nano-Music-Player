@@ -108,6 +108,7 @@ impl Controller {
                     && (id.is_none() || id == self.state.current) =>
             {
                 self.practice.cancel();
+                self.finish_netease_report("exception");
                 self.state.status = PlaybackStatus::Error;
                 self.state.notice = format!("Playback error: {message}");
             }

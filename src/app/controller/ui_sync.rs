@@ -596,9 +596,11 @@ impl Controller {
             let rows = source_rows
                 .into_iter()
                 .map(|row| LibraryRow {
-                    setting: self.state.is_settings_list(),
-                    toggle: self.state.is_settings_list()
-                        && self.state.setting_toggle(&row.target).is_some(),
+                    setting: self.state.is_settings_list()
+                        || matches!(row.target, Target::NetEase(Cloud::ToggleReporting)),
+                    toggle: matches!(row.target, Target::NetEase(Cloud::ToggleReporting))
+                        || (self.state.is_settings_list()
+                            && self.state.setting_toggle(&row.target).is_some()),
                     checked: self.state.setting_selected(&row.target)
                         || self.state.setting_toggle(&row.target).unwrap_or(false),
                     value: self.text(&self.state.setting_value(&row.target)),

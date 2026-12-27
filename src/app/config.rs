@@ -16,6 +16,7 @@ pub struct Settings {
     pub lyrics_visible: bool,
     #[serde(default)]
     pub translation_target: crate::translation::TargetLanguage,
+    pub netease_reporting: bool,
     pub translation_visible: bool,
     pub zoom: f32,
     pub device_mode: bool,
@@ -47,6 +48,7 @@ impl Default for Settings {
             romaji_visible: true,
             lyrics_visible: true,
             translation_target: crate::translation::TargetLanguage::English,
+            netease_reporting: true,
             translation_visible: false,
             zoom: 1.25,
             device_mode: true,
