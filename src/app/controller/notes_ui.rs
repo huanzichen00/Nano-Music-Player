@@ -17,16 +17,6 @@ pub(super) fn connect(ui: &AppWindow, directory: &Path) {
             cursor,
         }
     });
-    view.on_exit_command(|text, pos, command| {
-        let pos = pos.max(0) as usize;
-        if let Some(prefix) = text
-            .get(..pos)
-            .and_then(|s| s.strip_suffix(command.as_str()))
-        {
-            return format!("{prefix}{}", &text[pos..]).into();
-        }
-        text
-    });
     let weak = ui.as_weak();
     view.on_action(move |action, arg| {
         if let Some(ui) = weak.upgrade() {

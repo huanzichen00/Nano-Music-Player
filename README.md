@@ -145,7 +145,8 @@ Open Notes on the second Home page. Each note is a UTF-8 text file under `Notes/
 - Move with `j` / `k`, jump to the first or last item with `g` / `G`, open with `l` or Enter, and go up with `h`.
 - Press `a` to create a file (`.txt` is added automatically) or end the name with `/` for a folder. Use `r` to rename or `d` then `y` to move an item to `Notes/.Trash/`.
 - Ctrl+A/E go to the start/end of a line, Ctrl+B/F move one character, and Ctrl+P/N move up/down a line. Tab and Shift+Tab indent and outdent the current or selected lines by four spaces.
-- Ctrl+S saves. Esc saves and returns to the directory, as do `:q` and `:wq` followed by Enter. Use `:q!` then Enter to discard changes since the last save. A newly created file remains on disk.
+- Press `:` to open the command bar, Esc to cancel it, or `::` to insert a literal colon.
+- Ctrl+S or `:w` followed by Enter saves. Esc saves and returns to the directory, as do `:q` and `:wq` followed by Enter. Use `:q!` then Enter to discard changes since the last save. A newly created file remains on disk.
 
 ## Practice Mode (desktop)
 
