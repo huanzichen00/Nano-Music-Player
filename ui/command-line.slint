@@ -1,6 +1,6 @@
 import { I18n } from "i18n.slint";
 import { DesktopStyle, SurfaceText } from "desktop-surfaces.slint";
-import { ElasticFlickable } from "overscroll.slint";
+import { ElasticAxis } from "overscroll.slint";
 import { VimInput } from "vim-input.slint";
 
 export struct ManualRow { keys: string, label: string }
@@ -11,7 +11,7 @@ export component CommandLine inherits Rectangle {
     out property <bool> editing;
     out property <bool> manual;
     out property <bool> invalid;
-    out property <length> scroll-y: pages.content-y;
+    out property <length> scroll-y: scroll.bounded-position;
     callback normal;
     callback submit(string) -> bool;
     visible: root.editing || root.manual;
@@ -50,7 +50,7 @@ export component CommandLine inherits Rectangle {
     public function show-manual() {
         root.cancel();
         root.manual = true;
-        pages.content-y = 0px;
+        scroll.reset(0px);
     }
     public function close() {
         root.manual = false;
@@ -83,11 +83,11 @@ export component CommandLine inherits Rectangle {
         else if event.text == "h" || event.text == Key.Escape || event.text == Key.LeftArrow {
             root.close();
         } else if event.text == "j" || event.text == Key.DownArrow {
-            pages.content-y = max(pages.height - pages.content-height, pages.content-y - root.line);
+            scroll.reset(root.scroll-y - root.line);
         } else if event.text == "k" || event.text == Key.UpArrow {
-            pages.content-y = min(0px, pages.content-y + root.line);
-        } else if event.text == Key.Home { pages.content-y = 0px; }
-        else if event.text == Key.End { pages.content-y = pages.height - pages.content-height; }
+            scroll.reset(root.scroll-y + root.line);
+        } else if event.text == Key.Home { scroll.reset(0px); }
+        else if event.text == Key.End { scroll.reset(scroll.minimum); }
         return accept;
     }
     private property <length> line: 50px * root.s;
@@ -108,11 +108,34 @@ export component CommandLine inherits Rectangle {
             SurfaceText { text: "×"; color: DesktopStyle.secondary; font-size: 21px * root.s; horizontal-alignment: center; vertical-alignment: center; }
             TouchArea { mouse-cursor: pointer; clicked => { root.close(); } }
         }
-        pages := ElasticFlickable {
-            y: root.header; height: parent.height - root.header - root.footer; s: root.s;
-            content-height: max(self.height, root.rows.length * root.line);
+        // Drive rows and progress from one axis. Keyboard steps cancel any
+        // unfinished wheel or drag motion, including after a focus change.
+        scroll := ElasticAxis {
+            minimum: min(0px, pages.height - root.rows.length * root.line);
+            extent: pages.height;
+            enabled: root.manual;
+        }
+        pages := Rectangle {
+            y: root.header; height: parent.height - root.header - root.footer; clip: true;
+            SwipeGestureHandler {
+                handle-swipe-up: true; handle-swipe-down: true;
+                private property <length> last-y;
+                private property <bool> dragging;
+                moved => {
+                    if !self.dragging {
+                        self.last-y = self.pressed-position.y;
+                        self.dragging = true;
+                        scroll.begin();
+                    }
+                    scroll.drag(self.current-position.y - self.last-y);
+                    self.last-y = self.current-position.y;
+                }
+                swiped => { self.dragging = false; scroll.release(); }
+                cancelled => { self.dragging = false; scroll.release(); }
+                TouchArea { scroll-event(event) => { scroll.wheel(event.delta-y); accept } }
+            }
             for row[index] in root.rows: Rectangle {
-                y: index * root.line; height: root.line;
+                y: scroll.position + index * root.line; height: root.line;
                 background: row.keys == "" ? DesktopStyle.selection : DesktopStyle.page;
                 Text {
                     x: 9px * root.s; width: root.label-x - self.x; height: parent.height;
@@ -138,7 +161,7 @@ export component CommandLine inherits Rectangle {
             }
             SurfaceText {
                 x: parent.width - 50px * root.s; width: 40px * root.s;
-                text: round(100 * abs(pages.content-y) / max(1px, pages.content-height - pages.height)) + "%";
+                text: round(100 * abs(root.scroll-y) / max(1px, -scroll.minimum)) + "%";
                 color: DesktopStyle.text; font-size: 13px * root.s;
                 horizontal-alignment: right; vertical-alignment: center;
             }

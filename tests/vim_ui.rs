@@ -169,11 +169,34 @@ fn desktop_vim_modes() {
         assert!(ui.get_manual_rows().iter().any(|row| row.keys == name));
     }
     let selected = ui.get_selected();
+    // Compare the list itself, excluding the changing progress footer.
+    let list_pixels = || {
+        let frame = ui.window().take_snapshot().unwrap();
+        let bytes = frame.as_bytes();
+        bytes[bytes.len() / 3..bytes.len() / 2].to_vec()
+    };
+    let top = list_pixels();
+    ui.window().dispatch_event(WindowEvent::PointerScrolled {
+        position: slint::LogicalPosition::new(150., 200.),
+        delta_x: 0.,
+        delta_y: -24.,
+    });
+    tick(16);
+    assert!(list_pixels() != top, "wheel must move the visible rows");
+    key(&ui, Key::Home);
+    assert!(list_pixels() == top);
+    ui.window()
+        .dispatch_event(WindowEvent::WindowActiveChanged(false));
+    tick(200);
+    ui.window()
+        .dispatch_event(WindowEvent::WindowActiveChanged(true));
     key(&ui, "j");
+    assert!(list_pixels() != top, "j must move the visible rows");
     assert!(ui.get_manual_scroll_y() < 0.0);
     key(&ui, "k");
     // Fractional display scales can leave a subpixel remainder after j then k.
     assert!(ui.get_manual_scroll_y().abs() < 0.01);
+    assert!(list_pixels() == top, "k must restore the visible rows");
     key(&ui, Key::End);
     assert!(ui.get_manual_scroll_y() < -100.0);
     assert_eq!(ui.get_selected(), selected);
