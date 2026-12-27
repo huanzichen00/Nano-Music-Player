@@ -17,13 +17,16 @@ import (
 )
 
 type request struct {
-	Op       string
-	Query    string
-	ID       int64
-	Offset   int
-	Public   bool
-	Enabled  *bool
-	Playlist int64
+	Op            string
+	Query         string
+	ID            int64
+	Offset        int
+	Public        bool
+	Enabled       *bool
+	Playlist      int64
+	UID, Seconds  int64
+	SourceID      int64 `json:"source_id"`
+	Source, Phase string
 }
 
 type session struct {
@@ -93,6 +96,8 @@ func (s *session) execute(r request) reply {
 		}
 		s.reset()
 		return reply{"status": 0}
+	case "report":
+		return s.report(r, sendReport)
 	case "ranking":
 		return s.ranking(r.Query)
 	case "createplaylist", "renameplaylist", "deleteplaylist":
