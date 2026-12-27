@@ -202,6 +202,45 @@ pub(super) fn destination(text: &str, cursor: i32, key: &str) -> i32 {
     target as i32
 }
 
+/// Indent logical lines, preserving selection direction and excluding a trailing
+/// line whose first byte is exactly the end of a nonempty selection.
+pub(super) fn indent(text: &str, anchor: i32, cursor: i32, remove: bool) -> (String, i32, i32) {
+    let clamp = |i: i32| text.floor_char_boundary((i.max(0) as usize).min(text.len()));
+    let (a, c) = (clamp(anchor), clamp(cursor));
+    let start = text[..a.min(c)].rfind('\n').map_or(0, |i| i + 1);
+    let mut result = text[..start].to_owned();
+    let (mut new_a, mut new_c) = (a, c);
+    let mut offset = start;
+    loop {
+        let tail = &text[offset..];
+        let end = tail.find('\n').map_or(text.len(), |n| offset + n + 1);
+        let skip = if !remove {
+            0
+        } else if tail.starts_with('\t') {
+            1
+        } else {
+            tail.bytes().take(4).take_while(|&b| b == b' ').count()
+        };
+        let prefix = if remove { "" } else { "    " };
+        let adjust = |pos: usize, updated: &mut usize| {
+            if pos >= offset {
+                *updated += prefix.len();
+                *updated -= skip.min(pos - offset);
+            }
+        };
+        adjust(a, &mut new_a);
+        adjust(c, &mut new_c);
+        result.push_str(prefix);
+        result.push_str(&text[offset + skip..end]);
+        offset = end;
+        if offset >= a.max(c) {
+            break;
+        }
+    }
+    result.push_str(&text[offset..]);
+    (result, new_a as i32, new_c as i32)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -233,6 +272,14 @@ mod tests {
         assert_eq!(book.up().unwrap(), "计划/");
         assert!(book.root.join(".Trash").read_dir()?.next().is_some());
         Ok(())
+    }
+    #[test]
+    fn indent_selection_and_empty_lines() {
+        let (text, a, c) = indent("你\nb\nc", 6, 0, false);
+        assert_eq!((&*text, a, c), ("    你\n    b\nc", 14, 4));
+        assert_eq!(indent(&text, a, c, true), ("你\nb\nc".into(), 6, 0));
+        assert_eq!(indent("a\n", 2, 2, false), ("a\n    ".into(), 6, 6));
+        assert_eq!(indent("\tx\n  y", 0, 6, true), ("x\ny".into(), 0, 3));
     }
     #[test]
     fn multiline_graphemes() {
