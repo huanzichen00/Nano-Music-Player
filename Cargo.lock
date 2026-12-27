@@ -3247,6 +3247,7 @@ dependencies = [
  "slint-build",
  "tempfile",
  "unicode-normalization",
+ "unicode-segmentation",
  "walkdir",
 ]
 

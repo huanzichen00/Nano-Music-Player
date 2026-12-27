@@ -1,3 +1,9 @@
+export global EditorKeys {
+    in property <bool> enabled;
+    in property <bool> control-is-meta;
+    pure callback destination(string, int, string) -> int;
+}
+
 // Keep the candidate local to this editor. In particular, a quick jk must
 // never submit an intermediate search or invalidate a podcast preview.
 export component VimInput inherits TextInput {
@@ -43,6 +49,15 @@ export component VimInput inherits TextInput {
             return accept;
         }
         root.flush();
+        let ctrl = EditorKeys.control-is-meta
+            ? event.modifiers.meta && !event.modifiers.control
+            : event.modifiers.control && !event.modifiers.meta;
+        if EditorKeys.enabled && ctrl && !event.modifiers.alt && !event.modifiers.shift
+            && (event.text == "a" || event.text == "e" || event.text == "b" || event.text == "f") {
+            let pos = EditorKeys.destination(root.text, root.cursor-position-byte-offset, event.text);
+            root.set-selection-offsets(pos, pos);
+            return accept;
+        }
         if plain && event.text == "j" {
             root.before = root.text;
             root.cursor = root.cursor-position-byte-offset;

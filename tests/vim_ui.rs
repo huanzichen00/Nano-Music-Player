@@ -27,6 +27,21 @@ fn key(ui: &AppWindow, text: impl Into<slint::SharedString>) {
     tick(0);
 }
 
+fn ctrl(ui: &AppWindow, letter: &str) {
+    let modifier = if cfg!(target_os = "macos") {
+        Key::Meta
+    } else {
+        Key::Control
+    };
+    ui.window().dispatch_event(WindowEvent::KeyPressed {
+        text: modifier.into(),
+    });
+    key(ui, letter);
+    ui.window().dispatch_event(WindowEvent::KeyReleased {
+        text: modifier.into(),
+    });
+}
+
 fn type_keys(ui: &AppWindow, text: &str) {
     for c in text.chars() {
         key(ui, c.to_string());
@@ -76,6 +91,19 @@ fn desktop_vim_modes() {
     controller.borrow_mut().execute(&ui, Action::Search);
 
     assert!(ui.get_search_focused());
+    type_keys(&ui, "春e\u{301}夏");
+    ctrl(&ui, "a");
+    ctrl(&ui, "b");
+    ctrl(&ui, "f");
+    key(&ui, "1");
+    ctrl(&ui, "e");
+    ctrl(&ui, "f");
+    ctrl(&ui, "b");
+    ctrl(&ui, "b");
+    key(&ui, "2");
+    assert_eq!(ui.get_search_text(), "春12e\u{301}夏");
+    ui.set_search_text("".into());
+    ui.invoke_query_changed("".into());
     type_keys(&ui, "春:h");
     key(&ui, Key::LeftArrow);
     type_keys(&ui, "jk");
@@ -129,7 +157,10 @@ fn desktop_vim_modes() {
     });
     assert!(ui.get_command_open());
     snapshot(&ui, "command");
-    type_keys(&ui, "help");
+    type_keys(&ui, "elp");
+    ctrl(&ui, "a");
+    key(&ui, "h");
+    ctrl(&ui, "e");
     key(&ui, Key::Return);
     assert!(ui.get_manual_open());
     assert!(!ui.get_command_open());

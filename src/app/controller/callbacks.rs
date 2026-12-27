@@ -64,6 +64,22 @@ pub fn connect(ui: &AppWindow, controller: &Rc<RefCell<Controller>>) {
             );
         }
     });
+    // Slint maps physical Control to Meta on macOS, reserving Control for Command.
+    let editor = ui.global::<crate::ui::EditorKeys>();
+    editor.set_control_is_meta(cfg!(target_os = "macos"));
+    editor.set_enabled(true);
+    editor.on_destination(|text, cursor, key| {
+        use unicode_segmentation::UnicodeSegmentation;
+        let pos = cursor.max(0) as usize;
+        let mut boundaries = text.grapheme_indices(true).map(|(offset, _)| offset);
+        match key.as_str() {
+            "a" => 0,
+            "e" => text.len() as i32,
+            "b" => boundaries.rfind(|&i| i < pos).unwrap_or(0) as i32,
+            "f" => boundaries.find(|&i| i > pos).unwrap_or(text.len()) as i32,
+            _ => cursor,
+        }
+    });
     ui.global::<I18n>().on_translate(|language, key| {
         translate(
             Language::ALL
