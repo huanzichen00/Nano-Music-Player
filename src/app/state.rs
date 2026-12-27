@@ -296,11 +296,12 @@ impl State {
     }
 
     fn start_shuffled(&mut self, ids: Vec<usize>) -> Vec<Effect> {
-        use rand::seq::IndexedRandom;
-        let Some(&start) = ids.choose(&mut rand::rng()) else {
+        if ids.is_empty() {
             return Vec::new();
-        };
-        self.set_local_queue(ids, start, true);
+        }
+        let slot = rand::random_range(0..ids.len());
+        let start = ids[slot];
+        self.set_local_queue_at(ids, slot, true);
         self.shuffle = true;
         self.navigation.open(Screen::NowPlaying);
         self.navigation.select(1);

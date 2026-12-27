@@ -111,7 +111,7 @@ impl State {
             Target::Action(Action::ShuffleList)
                 if matches!(self.navigation.current().screen, Screen::Songs(_)) =>
             {
-                self.start_shuffled(playable_ids(&rows))
+                self.start_shuffled(playable_ids(&rows).collect())
             }
             Target::Action(action) => self.apply(action),
             Target::GeniusPreview => vec![Effect::GeniusPreview],
@@ -126,7 +126,8 @@ impl State {
             Target::Podcast(command) => vec![Effect::Podcast(command)],
             Target::PlayVideo(id) => self.start_video(id),
             Target::Play(id) => {
-                self.set_local_queue(playable_ids(&rows), id, self.shuffle);
+                let slot = playable_ids(&rows[..selected]).count();
+                self.set_local_queue_at(playable_ids(&rows).collect(), slot, self.shuffle);
                 self.navigation.open(Screen::NowPlaying);
                 self.navigation.select(1);
                 self.start(id)
@@ -169,11 +170,9 @@ impl State {
     }
 }
 
-fn playable_ids(rows: &[Row]) -> Vec<usize> {
-    rows.iter()
-        .filter_map(|row| match row.target {
-            Target::Play(id) => Some(id),
-            _ => None,
-        })
-        .collect()
+fn playable_ids(rows: &[Row]) -> impl Iterator<Item = usize> {
+    rows.iter().filter_map(|row| match row.target {
+        Target::Play(id) => Some(id),
+        _ => None,
+    })
 }

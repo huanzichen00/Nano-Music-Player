@@ -170,6 +170,20 @@ fn saved_and_smart_playlists_keep_duplicate_slots_and_skip_unavailable_tracks() 
         assert_eq!(state.queue.order, [0, 2, 0]);
         assert_eq!(state.queue.position, 1);
         assert_eq!(state.current, Some(2));
+
+        state.apply(Action::Back);
+        let last = rows
+            .iter()
+            .rposition(|row| matches!(row.target, Target::Play(0)))
+            .unwrap();
+        state.navigation.select(last);
+        state.apply(Action::Activate);
+        assert_eq!(state.queue.position, 2);
+        assert_eq!(state.current, Some(0));
+        assert_eq!(state.gapless_successor(), None);
+        assert!(state.advance(false).is_empty());
+        state.apply(Action::SkipToPrevious);
+        assert_eq!(state.current, Some(2));
     }
 }
 

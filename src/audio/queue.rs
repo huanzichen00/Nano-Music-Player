@@ -10,9 +10,15 @@ pub struct Queue {
 
 impl Queue {
     pub fn set(&mut self, tracks: Vec<usize>, start: usize, shuffle: bool) {
+        let slot = tracks.iter().position(|id| *id == start).unwrap_or(0);
+        self.set_at(tracks, slot, shuffle);
+    }
+
+    /// Start at a specific occurrence, even if several slots have the same track ID.
+    pub(crate) fn set_at(&mut self, tracks: Vec<usize>, slot: usize, shuffle: bool) {
+        self.position = if slot < tracks.len() { slot } else { 0 };
         self.canonical_order = tracks.clone();
         self.order = tracks;
-        self.position = self.order.iter().position(|id| *id == start).unwrap_or(0);
         if shuffle {
             self.shuffle();
         }

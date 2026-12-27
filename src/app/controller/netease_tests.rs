@@ -1814,7 +1814,7 @@ fn local_playback_keeps_guest_queue_and_corrupt_records_are_ignored() {
     let mut controller = c.borrow_mut();
     let state = &mut controller.state;
     state.position = 0.25;
-    state.set_local_queue(vec![0], 0, false);
+    state.set_local_queue_at(vec![0], 0, false);
     state.current = Some(0);
     state.save_netease_queue(directory.path()).unwrap();
     state.netease = Default::default();

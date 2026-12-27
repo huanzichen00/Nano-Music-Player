@@ -128,12 +128,12 @@ impl NetEaseState {
 }
 
 impl State {
-    pub(crate) fn set_local_queue(&mut self, ids: Vec<usize>, start: usize, shuffle: bool) {
+    pub(crate) fn set_local_queue_at(&mut self, ids: Vec<usize>, slot: usize, shuffle: bool) {
         if let Some(saved) = SavedQueue::capture(self) {
             self.netease.resume = Some(saved);
             self.netease.resume_dirty = true;
         }
-        self.queue.set(ids, start, shuffle);
+        self.queue.set_at(ids, slot, shuffle);
     }
 
     pub(crate) fn save_netease_queue(&self, directory: &Path) -> io::Result<()> {
