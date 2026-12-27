@@ -1,6 +1,6 @@
 export { EditorKeys } from "vim-input.slint";
-import { CommandLine, ManualRow } from "command-line.slint";
-export { ManualRow }
+import { CommandLine, ManualRow, ManualSection } from "command-line.slint";
+export { ManualRow, ManualSection }
 import { BlackShell, DesktopStyle, DesktopSurface, SurfaceText } from "desktop-surfaces.slint";
 import { DesktopBattery, DesktopStatusPanel } from "desktop-status.slint";
 import { BackScroll } from "back-scroll.slint";
@@ -497,7 +497,9 @@ export component AppWindow inherits Window {
         }
         Menu { title: I18n.tr("Help"); MenuItem { title: I18n.tr("Keyboard Shortcuts…"); activated => { root.command("show_shortcuts"); } } }
     }
-    in property <[ManualRow]> manual-rows;
+    in property <[ManualSection]> manual-sections;
+    out property <int> manual-selection: vim.selected;
+    out property <bool> manual-detail: vim.detail;
     out property <bool> manual-open: vim.manual;
     out property <bool> command-open: vim.editing;
     out property <bool> command-invalid: vim.invalid;
@@ -1088,7 +1090,7 @@ export component AppWindow inherits Window {
             y: root.presentation-mode ? presentation-view.y : root.screen == 9 ? video-device.display-y : display.y;
             width: root.presentation-mode ? presentation-view.width : root.screen == 9 ? video-device.display-width : display.width;
             height: root.presentation-mode ? presentation-view.height : root.screen == 9 ? video-device.display-height : display.height;
-            s: root.s; rows: root.manual-rows;
+            s: root.s; sections: root.manual-sections;
             normal => { keyboard.focus(); }
             submit(text) => { return root.run-command(text); }
         }

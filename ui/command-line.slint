@@ -5,9 +5,14 @@ import { VimInput } from "vim-input.slint";
 
 export struct ManualRow { keys: string, label: string }
 
+export struct ManualSection { title: string, preview: string, rows: [ManualRow] }
+
 export component CommandLine inherits Rectangle {
     in property <float> s;
-    in property <[ManualRow]> rows;
+    in property <[ManualSection]> sections;
+    out property <int> selected;
+    out property <bool> detail;
+    private property <[ManualRow]> rows: root.detail ? root.sections[root.selected].rows : [];
     out property <bool> editing;
     out property <bool> manual;
     out property <bool> invalid;
@@ -49,10 +54,22 @@ export component CommandLine inherits Rectangle {
     }
     public function show-manual() {
         root.cancel();
+        root.selected = 0;
+        root.detail = false;
         root.manual = true;
         scroll.reset(0px);
     }
+    function open-section(index: int) {
+        root.selected = index;
+        root.detail = true;
+        scroll.reset(0px);
+    }
+    function back() {
+        if root.detail { root.detail = false; }
+        else { root.close(); }
+    }
     public function close() {
+        root.detail = false;
         root.manual = false;
         root.cancel();
     }
@@ -81,7 +98,16 @@ export component CommandLine inherits Rectangle {
         }
         if event.text == ":" && !event.repeat { root.start(); }
         else if event.text == "h" || event.text == Key.Escape || event.text == Key.LeftArrow {
-            root.close();
+            if !event.repeat { root.back(); }
+        } else if !root.detail {
+            let last = max(0, root.sections.length - 1);
+            if event.text == "j" || event.text == Key.DownArrow { root.selected = min(last, root.selected + 1); }
+            else if event.text == "k" || event.text == Key.UpArrow { root.selected = max(0, root.selected - 1); }
+            else if event.text == Key.Home { root.selected = 0; }
+            else if event.text == Key.End { root.selected = last; }
+            else if event.text == "l" || event.text == Key.Return || event.text == Key.RightArrow {
+                root.open-section(root.selected);
+            }
         } else if event.text == "j" || event.text == Key.DownArrow {
             scroll.reset(root.scroll-y - root.line);
         } else if event.text == "k" || event.text == Key.UpArrow {
@@ -90,7 +116,9 @@ export component CommandLine inherits Rectangle {
         else if event.text == Key.End { scroll.reset(scroll.minimum); }
         return accept;
     }
-    private property <length> line: 50px * root.s;
+    // Keep full rows visible at both ends, including fractional window scales.
+    private property <length> line: pages.height / max(1, round(pages.height / (46px * root.s)));
+    private property <color> ink: DesktopStyle.black-mode ? DesktopStyle.accent : #0059b8;
     private property <length> header: 44px * root.s;
     private property <length> footer: 38px * root.s;
     private property <length> label-x: 96px * root.s;
@@ -98,24 +126,66 @@ export component CommandLine inherits Rectangle {
         visible: root.manual;
         background: DesktopStyle.black-mode ? black : #edf1f6;
         TouchArea { scroll-event(event) => { accept } }
+        if root.detail: Rectangle {
+            x: 0px; y: 0px; width: 34px * root.s; height: root.header;
+            Image {
+                width: 10px * root.s; height: 17px * root.s;
+                source: @image-url("../assets/icons/chevron-left.svg"); colorize: root.ink;
+            }
+            TouchArea { mouse-cursor: pointer; clicked => { root.back(); } }
+        }
         SurfaceText {
-            x: 12px * root.s; y: 0px; width: parent.width - 58px * root.s; height: root.header;
-            text: I18n.tr("User manual"); color: DesktopStyle.text;
-            font-size: 19px * root.s; font-weight: 700; vertical-alignment: center;
+            x: (root.detail ? 33px : 12px) * root.s; y: 0px;
+            width: parent.width - self.x - 36px * root.s; height: root.header;
+            text: root.detail ? root.sections[root.selected].title : I18n.tr("User manual");
+            color: DesktopStyle.text; overflow: elide;
+            font-size: (root.detail ? 17px : 19px) * root.s; font-weight: 700; vertical-alignment: center;
         }
         Rectangle {
             y: 0px; x: parent.width - 40px * root.s; width: 40px * root.s; height: root.header;
             SurfaceText { text: "×"; color: DesktopStyle.secondary; font-size: 21px * root.s; horizontal-alignment: center; vertical-alignment: center; }
             TouchArea { mouse-cursor: pointer; clicked => { root.close(); } }
         }
+        if !root.detail: Rectangle {
+            y: root.header; height: parent.height - root.header - root.footer;
+            for section[index] in root.sections: Rectangle {
+                height: parent.height / max(1, root.sections.length);
+                y: index * self.height;
+                private property <bool> current: index == root.selected;
+                background: self.current ? DesktopStyle.selection : hit.has-hover ? DesktopStyle.surface : DesktopStyle.page;
+                if self.current: Rectangle { x: 0px; width: 3px * root.s; background: DesktopStyle.accent; }
+                SurfaceText {
+                    x: 14px * root.s; width: parent.width - 44px * root.s;
+                    y: parent.height / 2 - (parent.height > 48px * root.s ? 23px : 12px) * root.s;
+                    height: 24px * root.s; text: section.title;
+                    font-size: 16px * root.s; font-weight: 700; vertical-alignment: center;
+                    color: parent.current ? root.ink : DesktopStyle.text;
+                }
+                Text {
+                    visible: parent.height > 48px * root.s;
+                    x: 14px * root.s; y: parent.height / 2 + 4px * root.s;
+                    width: parent.width - 44px * root.s; height: 18px * root.s;
+                    text: section.preview; font-family: "JetBrains Mono"; font-size: 12px * root.s;
+                    color: parent.current ? root.ink : DesktopStyle.muted(#535f70); vertical-alignment: center;
+                }
+                Image {
+                    x: parent.width - 22px * root.s; width: 8px * root.s; height: 14px * root.s;
+                    source: @image-url("../assets/icons/chevron-right.svg");
+                    colorize: parent.current ? root.ink : DesktopStyle.secondary;
+                }
+                Rectangle { x: 14px * root.s; y: parent.height - 1px; height: 1px; background: DesktopStyle.separator; }
+                hit := TouchArea { mouse-cursor: pointer; clicked => { root.open-section(index); } }
+            }
+        }
         // Drive rows and progress from one axis. Keyboard steps cancel any
         // unfinished wheel or drag motion, including after a focus change.
         scroll := ElasticAxis {
             minimum: min(0px, pages.height - root.rows.length * root.line);
             extent: pages.height;
-            enabled: root.manual;
+            enabled: root.manual && root.detail;
         }
         pages := Rectangle {
+            visible: root.detail; background: DesktopStyle.page;
             y: root.header; height: parent.height - root.header - root.footer; clip: true;
             SwipeGestureHandler {
                 handle-swipe-up: true; handle-swipe-down: true;
@@ -136,17 +206,17 @@ export component CommandLine inherits Rectangle {
             }
             for row[index] in root.rows: Rectangle {
                 y: scroll.position + index * root.line; height: root.line;
-                background: row.keys == "" ? DesktopStyle.selection : DesktopStyle.page;
+                background: DesktopStyle.page;
                 Text {
                     x: 9px * root.s; width: root.label-x - self.x; height: parent.height;
                     text: row.keys; font-family: "JetBrains Mono"; font-weight: 600;
-                    font-size: 15px * root.s; color: DesktopStyle.black-mode ? DesktopStyle.accent : #0059b8; vertical-alignment: center;
+                    font-size: 14px * root.s; color: root.ink; vertical-alignment: center;
                 }
                 SurfaceText {
-                    x: row.keys == "" ? 10px * root.s : root.label-x;
+                    x: root.label-x;
                     width: parent.width - self.x - 7px * root.s; height: parent.height;
                     text: row.label; color: DesktopStyle.text; vertical-alignment: center;
-                    font-size: 15px * root.s; font-weight: row.keys == "" ? 700 : 500;
+                    font-size: 14px * root.s; font-weight: 500;
                     wrap: word-wrap; overflow: elide;
                 }
                 Rectangle { x: 12px * root.s; y: parent.height - 1px; height: 1px; background: DesktopStyle.separator; }
@@ -156,12 +226,13 @@ export component CommandLine inherits Rectangle {
             y: parent.height - root.footer; height: root.footer;
             SurfaceText {
                 x: 10px * root.s; width: parent.width - 60px * root.s;
-                text: I18n.tr("j / k  Scroll     h  Back");
+                text: root.detail ? I18n.tr("j / k  Scroll     h  Back") : I18n.tr("j/k  Select    Enter  Open");
                 color: DesktopStyle.text; font-size: 14px * root.s; vertical-alignment: center;
             }
             SurfaceText {
                 x: parent.width - 50px * root.s; width: 40px * root.s;
-                text: round(100 * abs(root.scroll-y) / max(1px, -scroll.minimum)) + "%";
+                text: root.detail ? (scroll.minimum == 0px ? 100 : round(100 * abs(root.scroll-y) / -scroll.minimum)) + "%"
+                    : (root.selected + 1) + " / " + root.sections.length;
                 color: DesktopStyle.text; font-size: 13px * root.s;
                 horizontal-alignment: right; vertical-alignment: center;
             }

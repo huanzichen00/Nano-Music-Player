@@ -122,7 +122,9 @@ On desktop, **B** toggles the device-information panel. **D** opens a rounded Tr
 
 In desktop text fields such as search, playlist names and feed URLs, type **`jk` within 250 ms** to leave editing without changing the text. Type slowly or paste for a literal `jk`. Password fields are exempt. Press `i` to edit search again or `h` to go back. Other app shortcuts pause during editing. Search retains its Enter and Escape behavior.
 
-On a regular screen, press `:`, type `help` and press Enter for the manual. Scroll with `j` / `k` and close with `h`, Escape or `:q`. Try `:home`, `:search`, `:now`, `:toggle` (play / pause), `:prev`, `:next`, `:mute`, `:lyrics` or `:keys`. Escape cancels command entry. Use `:black` for black mode and `:light` for classic colors. The choice persists across restarts. Playback remains accessible across screens and during background scanning. **Help → Keyboard Shortcuts** displays the currently loaded bindings, grouped into the three categories above.
+On a regular screen, type `:help` and press Enter. Choose **Default navigation**, **Commands**, **Playback & lyrics** or **Search & editing** with `j` / `k`, then press `l` or Enter. You can also click a section. Inside a section, scroll with `j` / `k` or jump to the top or bottom with Home / End. Press `h` or Escape to go back one level, or use `:q` to close the manual.
+
+Try `:home`, `:search`, `:now`, `:toggle` (play / pause), `:prev`, `:next`, `:mute`, `:lyrics` or `:keys`. Escape cancels command entry. Use `:black` for black mode and `:light` for classic colors. The choice persists across restarts. Playback remains accessible across screens and during background scanning. **Help → Keyboard Shortcuts** displays the currently loaded bindings, grouped into the three categories above.
 
 Use `:seamless` to toggle gapless playback for local music and NetEase. The setting persists across restarts. Use `:repeat` to cycle repeat modes, `:queue` to open the NetEase queue or current local album, and `:details` to view song details.
 

@@ -10,7 +10,7 @@ use nano_music_player::{
 };
 use slint::{
     ComponentHandle, Model,
-    platform::{Key, WindowEvent},
+    platform::{Key, PointerEventButton, WindowEvent},
 };
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
@@ -24,6 +24,16 @@ fn key(ui: &AppWindow, text: impl Into<slint::SharedString>) {
         .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
     ui.window()
         .dispatch_event(WindowEvent::KeyReleased { text });
+    tick(0);
+}
+
+fn click(ui: &AppWindow, x: f32, y: f32) {
+    let position = slint::LogicalPosition::new(x, y);
+    let button = PointerEventButton::Left;
+    ui.window()
+        .dispatch_event(WindowEvent::PointerPressed { position, button });
+    ui.window()
+        .dispatch_event(WindowEvent::PointerReleased { position, button });
     tick(0);
 }
 
@@ -165,10 +175,34 @@ fn desktop_vim_modes() {
     assert!(ui.get_manual_open());
     assert!(!ui.get_command_open());
     snapshot(&ui, "help");
-    for name in [":seamless", ":repeat", ":queue", ":details"] {
-        assert!(ui.get_manual_rows().iter().any(|row| row.keys == name));
-    }
     let selected = ui.get_selected();
+    assert!(!ui.get_manual_detail());
+    assert_eq!(ui.get_manual_selection(), 0);
+    let sections = ui.get_manual_sections();
+    assert_eq!(sections.row_count(), 4);
+    let nav = sections.row_data(0).unwrap();
+    assert_eq!(nav.title, "Default navigation");
+    for keys in ["[ / ]", "x / v", "Shift+X/V"] {
+        assert!(nav.rows.iter().any(|row| row.keys == keys));
+    }
+    key(&ui, "j");
+    assert_eq!(ui.get_manual_selection(), 1);
+    let commands = sections.row_data(1).unwrap();
+    assert_eq!(commands.title, "Commands");
+    for name in [
+        ":seamless",
+        ":repeat",
+        ":queue",
+        ":details",
+        ":font",
+        ":playlist",
+        ":nlist",
+    ] {
+        assert!(commands.rows.iter().any(|row| row.keys == name));
+    }
+    key(&ui, Key::Return);
+    assert!(ui.get_manual_detail());
+    snapshot(&ui, "commands");
     // Compare the list itself, excluding the changing progress footer.
     let list_pixels = || {
         let frame = ui.window().take_snapshot().unwrap();
@@ -200,6 +234,23 @@ fn desktop_vim_modes() {
     key(&ui, Key::End);
     assert!(ui.get_manual_scroll_y() < -100.0);
     assert_eq!(ui.get_selected(), selected);
+    key(&ui, "h");
+    assert!(ui.get_manual_open() && !ui.get_manual_detail());
+    assert_eq!(ui.get_manual_selection(), 1);
+    key(&ui, "k");
+    key(&ui, "l");
+    assert!(ui.get_manual_detail());
+    assert_eq!(ui.get_manual_scroll_y(), 0.);
+    snapshot(&ui, "navigation");
+    key(&ui, Key::Escape);
+    assert!(!ui.get_manual_detail());
+    click(&ui, 150., 405.);
+    assert!(ui.get_manual_detail());
+    assert_eq!(ui.get_manual_selection(), 2);
+    snapshot(&ui, "playback");
+    click(&ui, 55., 110.);
+    assert!(ui.get_manual_open() && !ui.get_manual_detail());
+    assert_eq!(ui.get_manual_selection(), 2);
     key(&ui, "h");
     assert!(!ui.get_manual_open());
     assert_eq!(ui.get_search_text(), text);
@@ -315,7 +366,16 @@ fn desktop_vim_modes() {
     assert!(ui.get_manual_open());
     snapshot(&ui, "black-zh");
     key(&ui, Key::End);
+    assert_eq!(ui.get_manual_selection(), 3);
+    key(&ui, Key::RightArrow);
+    assert!(ui.get_manual_detail());
+    snapshot(&ui, "black-zh-edit");
+    key(&ui, Key::End);
     snapshot(&ui, "black-zh-end");
+    key(&ui, Key::LeftArrow);
+    key(&ui, Key::Home);
+    key(&ui, "l");
+    snapshot(&ui, "black-zh-navigation");
 
     // A new controller and window must pick up the saved preference.
     ui.hide().unwrap();

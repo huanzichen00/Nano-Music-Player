@@ -44,6 +44,61 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ("Black mode", "黑色模式", "ブラックモード"),
     ("Classic colors", "恢复经典配色", "標準の配色に戻す"),
     ("User manual", "使用手册", "使い方"),
+    ("Playback & lyrics", "播放与歌词", "再生と歌詞"),
+    ("Search & editing", "搜索与编辑", "検索と編集"),
+    (
+        "Previous / next track",
+        "上一首 / 下一首",
+        "前の曲 / 次の曲",
+    ),
+    (
+        "Back 1s / ahead 5s",
+        "快退 1 秒 / 快进 5 秒",
+        "1 秒戻る / 5 秒進む",
+    ),
+    (
+        "Back 5s / ahead 10s",
+        "快退 5 秒 / 快进 10 秒",
+        "5 秒戻る / 10 秒進む",
+    ),
+    (
+        "Volume down / up",
+        "减小 / 增大音量",
+        "音量を下げる / 上げる",
+    ),
+    (
+        "Shuffle / video subtitles",
+        "随机播放 / 视频字幕",
+        "シャッフル / 動画字幕",
+    ),
+    (
+        "Find lyrics in Now Playing",
+        "播放页查找歌词",
+        "再生中に歌詞を検索",
+    ),
+    (
+        "Delete selected search",
+        "删除选中的搜索记录",
+        "選択した検索履歴を削除",
+    ),
+    ("Move back one character", "向左移动一个字符", "1 文字左へ"),
+    (
+        "Move forward one character",
+        "向右移动一个字符",
+        "1 文字右へ",
+    ),
+    ("Start of line", "移到行首", "行頭へ"),
+    ("End of line", "移到行尾", "行末へ"),
+    (
+        "Cycle :font choices",
+        "循环补全 :font 字体名",
+        ":font の候補を切り替え",
+    ),
+    (
+        "j/k  Select    Enter  Open",
+        "j/k  选择    回车  打开",
+        "j/k  選択    Enter  開く",
+    ),
     ("Default navigation", "默认导航键", "基本操作"),
     (
         "Leave input · within 250 ms",
@@ -63,8 +118,8 @@ const CATALOG: &[(&str, &str, &str)] = &[
         "コマンドを入力して Enter",
     ),
     (
-        "Cancel command or close help",
-        "取消命令或关闭手册",
+        "Cancel command or go back",
+        "取消命令或返回",
         "コマンドを中止 / 戻る",
     ),
     ("Commands", "命令", "コマンド"),
