@@ -64,6 +64,20 @@ fn notes_keyboard_workflow() {
     let notes = ui.global::<Notes>();
     assert!(notes.get_active());
     snapshot(&ui, "empty");
+    let size = ui.window().size().to_logical(ui.window().scale_factor());
+    let scale = ui.get_display_scale();
+    let position = slint::LogicalPosition::new(
+        size.width / 2.0,
+        size.height - ui.get_content_height() / 2.0
+            + (36.0 + 26.0 + 330.0 - 296.0 * 76.5 / 79.2) * scale,
+    );
+    let button = slint::platform::PointerEventButton::Left;
+    ui.window()
+        .dispatch_event(WindowEvent::PointerPressed { position, button });
+    ui.window()
+        .dispatch_event(WindowEvent::PointerReleased { position, button });
+    assert_eq!(notes.get_mode(), "new");
+    tap(&ui, Key::Escape);
     type_keys(&ui, "aideas/");
     snapshot(&ui, "create");
     tap(&ui, Key::Return);
