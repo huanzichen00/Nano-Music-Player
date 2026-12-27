@@ -37,7 +37,10 @@ pub struct StatisticsDetailInfo {
     pub artwork_id: Option<usize>,
 }
 
-fn plays(language: Language, count: u64) -> String {
+pub(crate) fn plays(language: Language, count: u64) -> String {
+    if count == 1 && language == Language::English {
+        return "1 play".into();
+    }
     translate(language, "{0} plays").replace("{0}", &grouped_number(count))
 }
 
@@ -272,6 +275,7 @@ impl State {
                 );
                 e.rank = index as i32 + 1;
                 e.value = plays(self.language, t.plays);
+                e.ratio = bar_ratio(t.plays, s.top_tracks[0].plays);
                 e
             })
             .collect()
@@ -343,10 +347,10 @@ impl State {
             })
             .chain(
                 [
-                    (StatisticsPage::Overview, "Summary and charts", 1),
                     (StatisticsPage::Artists, "Most played artists", 2),
                     (StatisticsPage::Albums, "Most played albums", 3),
                     (StatisticsPage::Tracks, "Most played songs", 4),
+                    (StatisticsPage::Overview, "Summary and charts", 1),
                     (StatisticsPage::Recent, "Latest retained plays", 5),
                     (StatisticsPage::Daily, "Last 30 Days", 6),
                     (StatisticsPage::Range, self.statistics.range.label(), 7),
@@ -359,6 +363,28 @@ impl State {
                         None,
                         Target::Screen(Screen::Statistics(p)),
                     );
+                    if let Some(snapshot) = self.statistics.snapshot.as_ref() {
+                        let leader = match p {
+                            StatisticsPage::Artists => {
+                                snapshot.top_artists.first().map(|a| (&a.name, a.plays))
+                            }
+                            StatisticsPage::Albums => {
+                                snapshot.top_albums.first().map(|a| (&a.name, a.plays))
+                            }
+                            StatisticsPage::Tracks => snapshot
+                                .top_tracks
+                                .first()
+                                .map(|a| (&a.track.title, a.plays)),
+                            _ => None,
+                        };
+                        if let Some((name, count)) = leader {
+                            e.row.subtitle = format!("{} · {name}", plays(self.language, count));
+                        } else if p == StatisticsPage::Recent
+                            && let Some(last) = snapshot.recently_played.first()
+                        {
+                            e.row.subtitle.clone_from(&last.track.title);
+                        }
+                    }
                     e.icon = icon;
                     e
                 }),

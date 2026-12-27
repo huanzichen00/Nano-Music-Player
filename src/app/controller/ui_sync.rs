@@ -195,9 +195,10 @@ impl Controller {
         self.statistics_items = Rc::new(VecModel::from(items));
         ui.set_statistics_items(self.statistics_items.clone().into());
         let snapshot = self.state.statistics.snapshot.as_ref();
-        let maximum = chart_ceiling(snapshot.map_or(0, |s| {
+        let peak = snapshot.map_or(0, |s| {
             s.daily_plays.iter().map(|d| d.plays).max().unwrap_or(0)
-        }));
+        });
+        let maximum = if peak == 0 { 0 } else { chart_ceiling(peak) };
         let days = snapshot.map_or_else(Vec::new, |s| {
             s.daily_plays
                 .iter()

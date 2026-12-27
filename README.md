@@ -51,7 +51,9 @@ Sign in to browse **Liked Songs**, **Daily songs**, **Daily playlists** and your
 
 When signed in, use the first row on an artist or album page to save it or remove it from your collection. Browse **Saved artists** and **Saved albums** on the NetEase home page.
 
-**Manage playlists** lists editable playlists you own. New playlists are private. Open an existing playlist here to rename it or confirm permanent deletion. These changes affect your NetEase account.
+Clear the search field to see recent searches. Select a term to reuse it or click **×** to remove it. This device remembers up to 20 terms separately for the local library and for NetEase songs, artists, albums and playlists.
+
+**Manage playlists** lists editable playlists you own. New playlists default to private. Click **Visibility** to switch between private and public. From **Add to playlist**, choose **New cloud playlist** and confirm **Create and add song** to include the selected track. Open an existing playlist here to rename it or confirm permanent deletion. These changes affect your NetEase account.
 
 Use **Search playlists** for public playlists. **Discover music** opens charts, popular playlists by category, popular artists and new releases by region. These pages work without signing in. Open a result to browse it, then select a song to play.
 
@@ -71,7 +73,7 @@ Lyrics open automatically. Press **Y** to hide or show them. By default, the lin
 
 NetEase supplies the translations and romanization. Language and availability vary by song. Each line follows the original timestamp and unmatched lines show only the original. Switching views works without DeepSeek and never starts a generation request.
 
-The [Musicfox NetEase SDK](https://github.com/go-musicfox/netease-music) requests standard quality and accepts only songs authorized for full playback. Each song buffers to a temporary file before playback. Switching sources or quitting normally removes the file. Online tracks stay out of the local library, listening statistics and iPhone sync. Availability depends on the network, account permissions and upstream API changes.
+The [Musicfox NetEase SDK](https://github.com/go-musicfox/netease-music) requests standard quality and accepts only songs authorized for full playback. Each song buffers to a temporary file before playback. Switching sources or quitting normally removes the file. Online tracks stay out of the local library, local play counts and iPhone sync. Availability depends on the network, account permissions and upstream API changes.
 
 The macOS packaging script uses Go 1.22 or later to build and bundle `nano-netease`. The packaged app runs without Go or Musicfox installed. For `cargo run`, first run `scripts/build-netease.sh --debug` to put the helper beside the player. Omit `--debug` for `cargo run --release`.
 
@@ -198,7 +200,9 @@ On macOS, the player publishes metadata, duration, playback position and optiona
 
 The desktop library uses cached startup followed by a finite background refresh of imported folders. Use **File → Refresh Library** or **Settings → Refresh Library** to discover new files, update metadata and remove confirmed missing entries. Unavailable volumes and incomplete scans preserve cached songs; valid active playback and stable queue slots are retained. Persistent filesystem monitoring has been removed. Imported roots survive restarts and older settings migrate automatically. See [library refresh behavior](docs/LIBRARY_REFRESH.md).
 
-Desktop **Home → second page → Statistics** opens a blue Total Plays card and compact list. **Overview** has Total Plays, Artists, Albums and Tracks counters, a native 30-day bar chart and a Top Artists preview. Ranked lists show covers, play counts and proportional bars; artist/album detail pages lead to Play Artist/Album, Albums, Top Tracks and the existing song-list/playback flow. Recently Played shows relative times; Daily Plays combines a fixed 30-day chart with date/count rows. All Time uses cumulative counts; 7/30-day views and daily totals can be incomplete because history retains only the latest **1,000 qualified plays**, as the persistent footer explains. Queries run on the existing background worker. The reference-inspired Statistics UI keeps the current Home icon grid, status bar, Back controls and device proportions; these UI and shortcut changes leave iOS unchanged. See [desktop listening statistics](docs/DESKTOP_LISTENING_STATISTICS.md) for range, timezone and album-identity details.
+Desktop **Home → second page → Statistics** shows local play counts, a 30-day trend and shortcuts to artist, album and track rankings. Open **NetEase Music** here for weekly and all-time rankings and recent plays from the signed-in account. These lists stay separate from local counts.
+
+**Overview** shows the local counts and a preview of your top artists. **Daily Plays** lists the last 30 days. All Time uses cumulative counts. The local history retains the latest **1,000 qualified plays**, so daily totals and the 7-day and 30-day views may be incomplete. See [desktop listening statistics](docs/DESKTOP_LISTENING_STATISTICS.md) for details.
 
 Desktop album imports and startup library publication automatically enqueue artist-photo lookups. **Statistics → Artist Images** shows progress and retries; unfinished and failed jobs persist across restarts. Verified photos replace artist cover fallbacks in Statistics, with clickable author/license credits. Public MusicBrainz/Wikidata/Commons lookup works without a key; ambiguous names can use configured DeepSeek to select a real candidate, followed by album-ownership verification. This sends artist names and album context to the providers and can consume DeepSeek account usage. See [artist images and queue semantics](docs/ARTIST_IMAGES.md) for persistence, recovery and limitations.
 

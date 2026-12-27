@@ -65,8 +65,8 @@ component StatisticsRange inherits Rectangle {
         for label[index] in [I18n.tr("7 Days"), I18n.tr("30 Days"), I18n.tr("All Time")]: Rectangle {
             x: index * parent.width / 3; width: parent.width / 3; height: parent.height;
             border-radius: 4px * root.s;
-            background: root.selected == index ? @linear-gradient(180deg, #64b6ff, #0582ee) : transparent;
-            if index > 0 && root.selected != index && root.selected != index - 1: Rectangle { y: 3px * root.s; width: 1px * root.s; height: parent.height - 6px * root.s; background: #c1cad3; }
+            background: root.selected == index ? @linear-gradient(180deg, #2475ad, #155780) : transparent;
+            if index > 0 && root.selected != index && root.selected != index - 1: Rectangle { x: 0px; y: 3px * root.s; width: 1px * root.s; height: parent.height - 6px * root.s; background: #c1cad3; }
             Text { text: label; font-size: 10px * root.s; color: root.selected == index ? white : DesktopStyle.ink(#263847); horizontal-alignment: center; vertical-alignment: center; }
             TouchArea { enabled: root.enabled; clicked => { root.changed(index); } }
         }
@@ -97,7 +97,7 @@ component StatisticsChart inherits Rectangle {
         x: 25px * root.s + index * root.step; y: root.plot-top + root.plot-height - self.height;
         width: max(1px * root.s, root.step - 2px * root.s);
         height: day.ratio > 0 ? max(1px * root.s, root.plot-height * clamp(day.ratio, 0, 1)) : 0px;
-        border-radius: 1px * root.s; background: @linear-gradient(180deg, #61afff, #0789f6);
+        border-radius: 1px * root.s; background: @linear-gradient(180deg, #2dbcc0, #1480bf);
     }
     for tick in 5: Text {
         x: 16px * root.s + tick * (root.plot-width - 14px * root.s) / 4; y: root.plot-top + root.plot-height + 3px * root.s;
@@ -129,7 +129,11 @@ component StatisticsRow inherits Rectangle {
     private property <color> subtitle-color: root.highlighted ? #e0efff : DesktopStyle.muted(#7b838c);
     background: root.highlighted ? @linear-gradient(180deg, #4aa1ef, #0c7cde) : DesktopStyle.page;
     Rectangle { y: parent.height - 1px * root.s; height: 1px * root.s; background: root.highlighted ? #257bc8 : DesktopStyle.rule(#e4e7ea); }
-    if root.page == 0: Rectangle {
+    if root.page == 0 && root.item.icon == 15: Image {
+        x: 7px * root.s; y: 6px * root.s; width: 36px * root.s; height: self.width;
+        source: @image-url("../assets/icons/netease.svg"); image-fit: contain;
+    }
+    if root.page == 0 && root.item.icon != 15: Rectangle {
         x: 7px * root.s; y: 6px * root.s; width: 36px * root.s; height: self.width; border-radius: 4px * root.s;
         background: root.item.icon == 1 ? @linear-gradient(180deg, #9d8fff, #5d4cbd)
             : root.item.icon == 2 ? @linear-gradient(180deg, #45c5e5, #007eab)
@@ -138,7 +142,7 @@ component StatisticsRow inherits Rectangle {
             : root.item.icon == 5 ? @linear-gradient(180deg, #ffcb55, #dc7108) : @linear-gradient(180deg, #67b9f4, #2785ca);
         StatisticsGlyph { x: 7px * root.s; y: 7px * root.s; width: 22px * root.s; height: self.width; icon: root.item.icon; colorize: white; }
     }
-    if root.page == 0: Text { x: 52px * root.s; y: 6px * root.s; width: parent.width - 73px * root.s; height: 20px * root.s; text: root.item.title; font-size: 13px * root.s; font-weight: 600; color: root.title-color; overflow: elide; }
+    if root.page == 0: Text { x: 52px * root.s; y: (root.item.subtitle == "" ? 14px : 6px) * root.s; width: parent.width - 73px * root.s; height: 20px * root.s; text: root.item.title; font-size: 13px * root.s; font-weight: 600; color: root.title-color; overflow: elide; }
     if root.page == 0: Text { x: 52px * root.s; y: 26px * root.s; width: parent.width - 73px * root.s; height: 15px * root.s; text: root.item.subtitle; font-size: 10px * root.s; color: root.subtitle-color; overflow: elide; }
     if root.ranking || root.tracks || (root.detail && !root.action): Text {
         x: 4px * root.s; width: 17px * root.s; height: parent.height; text: root.item.rank > 0 ? root.item.rank : "";
@@ -163,6 +167,11 @@ component StatisticsRow inherits Rectangle {
     if root.tracks || root.recent: Text {
         x: (root.recent ? 52px : 65px) * root.s; y: 26px * root.s; width: parent.width - self.x - (root.recent ? 77px : 60px) * root.s; height: 14px * root.s;
         text: root.item.subtitle; font-size: 10px * root.s; color: root.subtitle-color; overflow: elide;
+    }
+    if root.tracks && root.item.ratio > 0: Rectangle {
+        x: 65px * root.s; y: parent.height - 5px * root.s; height: 2px * root.s;
+        width: (parent.width - self.x - 9px * root.s) * root.item.ratio;
+        background: root.highlighted ? #e5fcff : #179eae;
     }
     if root.tracks || root.recent: Text {
         x: parent.width - (root.recent ? 78px : 61px) * root.s; y: 7px * root.s; width: (root.recent ? 65px : 54px) * root.s; height: parent.height - 14px * root.s;
@@ -219,8 +228,8 @@ export component StatisticsView inherits Rectangle {
     in-out property <length> scroll-y;
     private property <bool> artist-photo: root.page == 8 && root.summary.photo-credit != "" && root.summary.detail-artwork.width > 0;
     private property <bool> portrait-photo: root.artist-photo && root.summary.detail-artwork.width < root.summary.detail-artwork.height;
-    out property <length> row-height: (root.page == 6 ? 24px : root.page == 8 || root.page == 9 ? 36px : root.page == 7 ? 42px : root.page == 1 ? 44px : 48px) * root.s;
-    out property <length> header-height: (root.page == 0 ? 118px : root.page == 1 ? 254px : root.page >= 2 && root.page <= 4 ? 34px : root.page == 6 ? 146px : root.page == 8 ? (root.artist-photo && !root.portrait-photo ? 184px : 126px) : root.page == 9 ? 92px : 0px) * root.s;
+    out property <length> row-height: (root.page == 0 ? 46px : root.page == 6 ? 24px : root.page == 8 || root.page == 9 ? 36px : root.page == 7 ? 42px : root.page == 1 ? 44px : 48px) * root.s;
+    out property <length> header-height: (root.page == 0 ? 156px : root.page == 1 ? 254px : root.page >= 2 && root.page <= 4 ? 34px : root.page == 6 ? 146px : root.page == 8 ? (root.artist-photo && !root.portrait-photo ? 184px : 126px) : root.page == 9 ? 92px : 0px) * root.s;
     out property <length> list-height: max(0px, root.height - root.header-height - 26px * root.s);
     out property <int> first-visible-row: max(0, floor(-root.scroll-y / max(1px, root.row-height)));
     out property <int> visible-row-count: ceil(root.list-height / max(1px, root.row-height)) + 1;
@@ -238,17 +247,45 @@ export component StatisticsView inherits Rectangle {
     clip: true;
 
     if root.page == 0: Rectangle {
-        x: 6px * root.s; y: 6px * root.s; width: parent.width - 12px * root.s; height: 104px * root.s;
-        border-radius: 5px * root.s; clip: true; background: DesktopStyle.black-mode ? DesktopStyle.selection : #4c95ef;
-        Image { width: parent.width; height: parent.height; source: @image-url("../assets/statistics/listening-landscape.svg"); image-fit: cover; }
-        Text { x: 10px * root.s; y: 10px * root.s; width: parent.width - 20px * root.s; height: 21px * root.s; text: I18n.tr("Total Plays"); font-size: 15px * root.s; color: white; }
-        Text { x: 10px * root.s; y: 32px * root.s; width: parent.width - 20px * root.s; height: 40px * root.s; text: root.summary.total; font-size: 32px * root.s; font-weight: 700; color: white; overflow: elide; }
-        Rectangle { y: parent.height - 25px * root.s; height: 25px * root.s; background: #175cbb60; }
-        Text { x: 10px * root.s; y: parent.height - 25px * root.s; width: parent.width - 35px * root.s; height: 25px * root.s; text: root.summary.range-label; font-size: 10px * root.s; color: white; vertical-alignment: center; }
-        Image { x: parent.width - 16px * root.s; y: parent.height - 18px * root.s; width: 6px * root.s; height: 10px * root.s; source: @image-url("../assets/icons/chevron-right.svg"); colorize: white; }
-        TouchArea { enabled: root.enabled; clicked => { root.open-page(1); } }
+        x: 0px; y: 34px * root.s; width: root.width; height: 122px * root.s;
+        background: @linear-gradient(90deg, #102945, #18677a);
+        Text {
+            x: 10px * root.s; y: 8px * root.s; width: 110px * root.s; height: 16px * root.s;
+            text: I18n.tr("Local plays"); color: #cde5ff; font-size: 11px * root.s; font-weight: 600;
+        }
+        Text {
+            x: 9px * root.s; y: 24px * root.s; width: 108px * root.s; height: 39px * root.s;
+            text: root.summary.total; font-size: (root.summary.total.character-count > 7 ? 18px : root.summary.total.character-count > 5 ? 24px : 31px) * root.s;
+            font-weight: 700; color: white; overflow: elide; vertical-alignment: center;
+        }
+        TouchArea { x: 0px; y: 0px; width: parent.width / 2; height: 70px * root.s; enabled: root.enabled; clicked => { root.open-page(1); } }
+        Rectangle {
+            x: 121px * root.s; y: 8px * root.s; width: parent.width - 131px * root.s; height: 54px * root.s;
+            Text {
+                x: 0px; y: 0px; width: parent.width; height: 16px * root.s;
+                text: I18n.tr("Last 30 Days"); color: #cde5ff; font-size: 10px * root.s; horizontal-alignment: right;
+            }
+            for day[index] in root.days: Rectangle {
+                x: index * parent.width / 30; y: parent.height - self.height;
+                width: parent.width / 30 - 1px * root.s; height: max(2px, 34px * root.s * day.ratio);
+                border-radius: 0.7px * root.s; background: day.ratio == 0 ? #ffffff55 : #77eed9;
+            }
+            TouchArea { enabled: root.enabled; clicked => { root.open-page(6); } }
+        }
+        Rectangle { x: 10px * root.s; y: 70px * root.s; width: parent.width - 20px * root.s; height: 1px; background: #ffffff38; }
+        for metric[index] in [
+            {label: I18n.tr("Artists"), value: root.summary.artists},
+            {label: I18n.tr("Albums"), value: root.summary.albums},
+            {label: I18n.tr("Tracks"), value: root.summary.tracks},
+        ]: Rectangle {
+            x: index * parent.width / 3; y: 71px * root.s; width: parent.width / 3; height: 51px * root.s;
+            if index > 0: Rectangle { x: 0px; y: 10px * root.s; height: parent.height - 20px * root.s; width: 1px; background: #ffffff38; }
+            Text { x: 3px * root.s; y: 5px * root.s; width: parent.width - 6px * root.s; height: 22px * root.s; text: metric.value; font-size: 16px * root.s; font-weight: 600; color: white; horizontal-alignment: center; overflow: elide; }
+            Text { x: 0px; y: 29px * root.s; width: parent.width; height: 15px * root.s; text: metric.label; font-size: 10px * root.s; color: #d2e8ff; horizontal-alignment: center; }
+            TouchArea { enabled: root.enabled; clicked => { root.open-page(index + 2); } }
+        }
     }
-    if root.page >= 1 && root.page <= 4: StatisticsRange { x: 0px; y: 0px; width: root.width; height: 34px * root.s; s: root.s; selected: root.range-index; enabled: root.enabled; changed(index) => { root.range-selected(index); } }
+    if root.page <= 4: StatisticsRange { x: 0px; y: 0px; width: root.width; height: 34px * root.s; s: root.s; selected: root.range-index; enabled: root.enabled; changed(index) => { root.range-selected(index); } }
     if root.page == 1: Rectangle {
         x: 0px; y: 34px * root.s; width: root.width; height: 220px * root.s; background: DesktopStyle.black-mode ? black : #f9fafb;
         for entry[index] in [

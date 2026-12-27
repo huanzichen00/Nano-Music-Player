@@ -497,10 +497,12 @@ impl State {
             }
             Page::Ranking { .. } => {
                 for (index, song) in n.songs.iter().enumerate() {
-                    let plays = n.plays.get(index).copied().flatten().map(|plays| {
-                        super::i18n::translate(self.language, "{0} plays")
-                            .replace("{0}", &super::statistics_projection::grouped_number(plays))
-                    });
+                    let plays = n
+                        .plays
+                        .get(index)
+                        .copied()
+                        .flatten()
+                        .map(|plays| super::statistics_state::plays(self.language, plays));
                     rows.push(row(
                         &format!("{}   {}", index + 1, song.title),
                         &joined(&[plays.as_deref().unwrap_or(""), &song.artist]),

@@ -414,7 +414,7 @@ fn desktop_statistics_load_refresh_navigate_and_render_in_both_modes() {
     assert_eq!(ui.get_statistics_items().row_count(), 10);
     assert_eq!(ui.get_statistics_summary().total, "0");
     snapshot(&ui, "empty-home");
-    click(&ui, 80.0, 120.0); // The illustrated total-play banner opens Overview.
+    click(&ui, 80.0, 120.0); // Local play count opens Overview.
     assert_eq!(
         c.borrow().state.navigation.current().screen,
         Screen::Statistics(StatisticsPage::Overview)
@@ -499,6 +499,18 @@ fn desktop_statistics_load_refresh_navigate_and_render_in_both_modes() {
         8
     );
     snapshot(&ui, "overview");
+    open(&c, &ui, StatisticsPage::Home);
+    ready(&c, &ui);
+    snapshot(&ui, "dashboard");
+    assert!(
+        ui.get_statistics_items()
+            .iter()
+            .any(|r| r.title == "Top Tracks" && r.subtitle.contains("8 plays"))
+    );
+    click(&ui, 40., 194.);
+    assert_eq!(ui.get_statistics_kind(), 2);
+    open(&c, &ui, StatisticsPage::Overview);
+    ready(&c, &ui);
     assert_eq!(c.borrow().state.status, PlaybackStatus::Playing);
     assert_eq!(c.borrow().state.position, 42.0);
     assert_eq!(c.borrow().state.queue.order, [0, 1]);

@@ -709,6 +709,7 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ("Yesterday {0}", "昨天 {0}", "昨日 {0}"),
     ("Statistics", "播放统计", "再生統計"),
     ("Overview", "概览", "概要"),
+    ("Local plays", "本地播放次数", "端末での再生数"),
     ("Total Plays", "总播放次数", "総再生回数"),
     ("Top Artists", "艺术家排行", "アーティストランキング"),
     ("Top Albums", "专辑排行", "アルバムランキング"),

@@ -177,10 +177,11 @@ fn artist_images_append_to_statistics_navigation_and_all_copy_is_localized() {
             .map(|row| row.title.as_str())
             .collect::<Vec<_>>(),
         [
-            "Overview",
+            "NetEase Music",
             "Top Artists",
             "Top Albums",
             "Top Tracks",
+            "Overview",
             "Recently Played",
             "Daily Plays",
             "Time Range",
@@ -188,7 +189,7 @@ fn artist_images_append_to_statistics_navigation_and_all_copy_is_localized() {
             "Artist Images",
         ]
     );
-    state.navigation.select(8);
+    state.navigation.select(9);
     assert!(state.apply(Action::Activate).is_empty());
     assert_eq!(state.navigation.current().screen.statistics_kind(), 10);
     state.apply(Action::Back);
@@ -196,7 +197,7 @@ fn artist_images_append_to_statistics_navigation_and_all_copy_is_localized() {
         state.navigation.current().screen,
         Screen::Statistics(StatisticsPage::Home)
     );
-    assert_eq!(state.navigation.selected(), 8);
+    assert_eq!(state.navigation.selected(), 9);
     for text in [
         "Artist Images",
         "Background image queue",
