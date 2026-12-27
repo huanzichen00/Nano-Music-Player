@@ -11,8 +11,7 @@ use std::{
     io::{self, BufRead, BufReader, Read, Write},
     process::{Child, ChildStdin, ChildStdout, Command, Stdio},
     sync::{
-        Arc,
-        atomic::{AtomicU64, Ordering},
+        Arc, Mutex,
         mpsc::{self, Receiver, Sender},
     },
     thread,
@@ -373,10 +372,24 @@ impl Bridge {
     }
 }
 
+// A successor may finish downloading before its lyrics or artwork arrive.
+// Promote both slots under one lock so those requests never see a false cancellation.
+#[derive(Default)]
+struct MediaRequests {
+    active: Option<u64>,
+    next: Option<u64>,
+}
+
+impl MediaRequests {
+    fn live(&self, token: u64) -> bool {
+        self.active == Some(token) || self.next == Some(token)
+    }
+}
+
 pub struct Service {
     work: Sender<(u64, Request)>,
     events: Receiver<(u64, Event)>,
-    media: Arc<AtomicU64>,
+    media: Arc<Mutex<MediaRequests>>,
 }
 
 impl Drop for Service {
@@ -403,14 +416,12 @@ impl Service {
     pub fn start() -> Self {
         let (work, requests) = mpsc::channel::<(u64, Request)>();
         let (send, events) = mpsc::channel();
-        let media = Arc::new(AtomicU64::new(0));
+        let media = Arc::new(Mutex::new(MediaRequests::default()));
         let active = media.clone();
         thread::spawn(move || {
             let mut bridge = None;
             while let Ok((token, request)) = requests.recv() {
-                if matches!(request, Request::Play { .. })
-                    && active.load(Ordering::Acquire) != token
-                {
+                if matches!(request, Request::Play { .. }) && !active.lock().unwrap().live(token) {
                     continue;
                 }
                 if bridge.is_none() {
@@ -442,13 +453,13 @@ impl Service {
                         let Request::Play { id, art } = request else {
                             continue;
                         };
-                        if active.load(Ordering::Acquire) != token {
+                        if !active.lock().unwrap().live(token) {
                             continue;
                         }
                         let sender = send.clone();
                         let current = active.clone();
                         thread::spawn(move || {
-                            let live = || current.load(Ordering::Acquire) == token;
+                            let live = || current.lock().unwrap().live(token);
                             let result = buffer_audio(&url, live)
                                 .map(Event::Audio)
                                 .unwrap_or(Event::Failed(MEDIA));
@@ -461,14 +472,14 @@ impl Service {
                             let current = active.clone();
                             thread::spawn(move || {
                                 if let Ok(data) = cover(&art)
-                                    && current.load(Ordering::Acquire) == token
+                                    && current.lock().unwrap().live(token)
                                 {
                                     let _ = sender.send((token, Event::Artwork(data)));
                                 }
                             });
                         }
                         let response = api.call(&Request::Lyrics { id });
-                        if active.load(Ordering::Acquire) == token {
+                        if active.lock().unwrap().live(token) {
                             let event = match response {
                                 Ok(Reply::Lyrics {
                                     lyrics,
@@ -513,7 +524,10 @@ impl Service {
 
     pub fn send(&self, token: u64, request: Request) -> Result<(), &'static str> {
         if matches!(request, Request::Play { .. }) {
-            self.media.store(token, Ordering::Release);
+            *self.media.lock().unwrap() = MediaRequests {
+                active: Some(token),
+                next: None,
+            };
         }
         self.work.send((token, request)).map_err(|_| HELPER)
     }
@@ -535,8 +549,34 @@ impl Service {
         self.events.try_recv().ok()
     }
 
+    pub(crate) fn prefetch(&self, token: u64, song: &Song) -> Result<(), &'static str> {
+        self.media.lock().unwrap().next = Some(token);
+        let request = Request::Play {
+            id: song.id,
+            art: song.art.clone(),
+        };
+        self.work.send((token, request)).map_err(|_| {
+            self.cancel_prefetch(token);
+            HELPER
+        })
+    }
+
+    pub(crate) fn cancel_prefetch(&self, token: u64) {
+        let mut media = self.media.lock().unwrap();
+        if media.next == Some(token) {
+            media.next = None;
+        }
+    }
+
+    pub(crate) fn promote_prefetch(&self, token: u64) {
+        let mut media = self.media.lock().unwrap();
+        if media.next == Some(token) {
+            media.active = media.next.take();
+        }
+    }
+
     pub fn cancel_media(&self) {
-        self.media.store(0, Ordering::Release);
+        *self.media.lock().unwrap() = MediaRequests::default();
     }
 }
 
@@ -645,6 +685,42 @@ fn spool(mut input: impl Read, limit: u64, live: impl Fn() -> bool) -> Result<Na
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cloud_prefetch_does_not_cancel_the_active_download_or_late_metadata() {
+        let (service, requests) = Service::fixture();
+        let song: Song = serde_json::from_str(
+            r#"{"id":2,"title":"test","artist":"","album":"","art":"","ms":250}"#,
+        )
+        .unwrap();
+        let live = |token| service.media.lock().unwrap().live(token);
+        let play = || Request::Play {
+            id: 1,
+            art: String::new(),
+        };
+        service.send(1, play()).unwrap();
+        service.prefetch(2, &song).unwrap();
+        assert!(live(1) && live(2));
+        assert!(matches!(
+            requests.try_iter().nth(1),
+            Some((2, Request::Play { id: 2, .. }))
+        ));
+        service.prefetch(3, &song).unwrap();
+        service.cancel_prefetch(2);
+        service.promote_prefetch(2);
+        assert!(live(1) && !live(2) && live(3));
+        service.promote_prefetch(3);
+        service.cancel_prefetch(3);
+        assert!(!live(1) && live(3));
+        service.prefetch(4, &song).unwrap();
+        service.cancel_prefetch(4);
+        assert!(live(3) && !live(4));
+        service.prefetch(5, &song).unwrap();
+        service.send(6, play()).unwrap();
+        assert!(!live(3) && !live(5) && live(6));
+        service.cancel_media();
+        assert!(!live(6));
+    }
 
     #[test]
     fn cdn_is_https_only_and_host_bounded() {
