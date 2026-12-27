@@ -618,6 +618,11 @@ export component AppWindow inherits Window {
                 home-touch := TouchArea { clicked => { root.command("home"); keyboard.focus(); } }
             }
         }
+        if root.device-mode && root.black-mode && root.screen != 9: Rectangle {
+            x: display.x - self.border-width; y: display.y - self.border-width;
+            width: display.width + 2 * self.border-width; height: display.height + 2 * self.border-width;
+            border-width: 1px * root.s; border-color: #51545b;
+        }
         display := Rectangle {
             visible: root.screen != 9;
             x: (parent.width - self.width) / 2;
