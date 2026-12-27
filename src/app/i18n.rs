@@ -2144,6 +2144,12 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ("Genres", "流派", "ジャンル"),
     ("Playlists", "播放列表", "プレイリスト"),
     ("Songs", "歌曲", "曲"),
+    ("Remove search", "删除搜索记录", "検索履歴から削除"),
+    (
+        "Could not save search history",
+        "无法保存搜索历史",
+        "検索履歴を保存できません",
+    ),
     ("Search", "搜索", "検索"),
     ("Now Playing", "正在播放", "再生中"),
     ("Shortcuts", "快捷键", "ショートカット"),

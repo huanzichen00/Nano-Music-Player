@@ -791,6 +791,12 @@ impl State {
         } else if n.more.is_some() {
             rows.push(command("Load more", Command::More));
         } else if rows.is_empty() && self.navigation.current().screen.is_netease_search() {
+            if n.query.trim().is_empty() {
+                let history = self.search_history.rows(&self.navigation.current().screen);
+                if !history.is_empty() {
+                    return history;
+                }
+            }
             let prompt = if n.query.trim().is_empty() {
                 match page {
                     Page::SearchArtists => "Enter an artist name",

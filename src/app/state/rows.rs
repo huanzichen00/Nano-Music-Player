@@ -11,6 +11,9 @@ impl State {
 
     pub fn rows(&self) -> Vec<Row> {
         let mut rows = self.list_rows();
+        if self.navigation.current().screen == Screen::Search && self.query.trim().is_empty() {
+            rows.splice(0..0, self.search_history.rows(&Screen::Search));
+        }
         if self.supports_list_shuffle() {
             rows.insert(
                 0,
@@ -572,7 +575,15 @@ impl State {
                         |paths| self.available_path_count(paths),
                     ),
                 };
+                let recent = if self.query.trim().is_empty() {
+                    self.search_history
+                        .items(&self.navigation.current().screen)
+                        .len()
+                } else {
+                    0
+                };
                 count
+                    + recent
                     + usize::from(self.supports_list_shuffle())
                     + usize::from(matches!(
                         self.navigation.current().screen,

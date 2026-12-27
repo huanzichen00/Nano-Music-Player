@@ -371,6 +371,7 @@ export component AppWindow inherits Window {
     callback subtitle-command(string);
     callback subtitle-select(int);
     callback item-clicked(int);
+    callback remove-history(int);
     callback query-changed(string);
     callback volume-changed(float);
     callback rating-changed(string, int);
@@ -789,6 +790,7 @@ export component AppWindow inherits Window {
                 activated(index) => { root.item-clicked(index); if !root.practice-open && !root.playlist-editor-open && !root.podcast-subscribe-open && root.screen != 3 { keyboard.focus(); } }
                 edited(text) => { root.query-changed(text); }
                 normal => { keyboard.focus(); root.keyboard-navigation = true; }
+                remove-history(index) => { root.remove-history(index); }
                 details(index) => {
                     if root.rows[index].icon == 12 { root.netease-details(index); }
                     else { root.podcast-details(index); }

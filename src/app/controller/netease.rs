@@ -329,6 +329,7 @@ impl Controller {
                     return;
                 }
                 let query = std::mem::take(&mut list.query);
+                self.update_search_history(&query, false);
                 self.netease_edit(query);
                 ui.invoke_focus_screen();
             }

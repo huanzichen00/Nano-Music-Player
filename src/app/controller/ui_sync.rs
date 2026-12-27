@@ -603,6 +603,7 @@ impl Controller {
                     value: self.text(&self.state.setting_value(&row.target)),
                     icon: self.podcast_row_icon(&row.target).unwrap_or({
                         match (&row.target, screen) {
+                            (Target::SearchHistory(_), _) => 24,
                             (Target::PlayVideo(_), _) => 9,
                             (Target::NetEase(Cloud::Play(_)), _) => 12,
                             (
@@ -697,7 +698,7 @@ impl Controller {
                             _ => 0,
                         }
                     }),
-                    title: if matches!(
+                    title: if matches!(row.target, Target::SearchHistory(_)) || matches!(
                         row.target,
                         Target::NetEase(
                             Cloud::Play(_)

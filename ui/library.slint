@@ -106,6 +106,7 @@ export component LibraryView inherits Rectangle {
         : ListMetrics.setting-row-height;
     out property <length> row-height: (root.rows.length > 0 && root.rows[0].setting ? root.setting-row-height : root.video-list || (root.rows.length > root.prefix-count && root.rows[root.prefix-count].show-artwork) ? ListMetrics.artwork-row-height : ListMetrics.text-row-height) * 1px * root.s;
     callback activated(int);
+    callback remove-history(int);
     callback edited(string);
     callback normal;
     public function flush-search() { input.flush(); }
@@ -211,7 +212,7 @@ export component LibraryView inherits Rectangle {
                     : row-item.row-data.icon == 23 ? @image-url("../assets/icons/comments.svg")
                     : row-item.row-data.icon == 22 ? @image-url("../assets/icons/statistics.svg")
                     : row-item.row-data.icon == 20 ? @image-url("../assets/icons/song-link.svg")
-                    : row-item.row-data.icon == 16 ? @image-url("../assets/icons/clock.svg")
+                    : row-item.row-data.icon == 16 || row-item.row-data.icon == 24 ? @image-url("../assets/icons/clock.svg")
                     : row-item.row-data.icon == 1 ? @image-url("../assets/icons/nano/genius.png")
                     : row-item.row-data.icon == 2 ? @image-url("../assets/icons/nano/playlist.png")
                     : row-item.row-data.icon == 3 ? @image-url("../assets/icons/nano/artists.png")
@@ -240,7 +241,7 @@ export component LibraryView inherits Rectangle {
             if !row-item.row-data.setting: Text {
                 x: row-item.row-data.show-artwork ? (row-item.row-data.icon == 9 ? (ListMetrics.video-thumbnail-width + 2 * ListMetrics.video-thumbnail-padding) * 1px * root.s : root.row-height + 6px * root.s) : (row-item.has-icon ? 38px : 8px) * root.s;
                 y: row-item.row-data.subtitle == "" ? 0px : (parent.height - 40px * root.s) / 2;
-                width: parent.width - self.x - (row-item.row-data.icon == 12 ? 32px : 25px) * root.s; height: row-item.row-data.subtitle == "" ? parent.height : 23px * root.s;
+                width: parent.width - self.x - (row-item.row-data.icon == 12 || row-item.row-data.icon == 24 ? 32px : 25px) * root.s; height: row-item.row-data.subtitle == "" ? parent.height : 23px * root.s;
                 text: row-item.row-data.title; color: root.rating-visible || (root.selected == row-item.row-index && root.keyboard-navigation) ? white : DesktopStyle.ink(#111);
                 font-family: row-item.row-data.font-family == "" ? root.text-font-family : row-item.row-data.font-family;
                 font-size: (root.compact-title ? 13px : 16px) * root.s; font-weight: 600; overflow: elide; vertical-alignment: center;
@@ -253,7 +254,7 @@ export component LibraryView inherits Rectangle {
             if !row-item.row-data.setting && row-item.row-data.subtitle != "": Text {
                 x: (row-item.row-data.icon == 11 ? 12px * root.s : 0px) + (row-item.row-data.show-artwork ? (row-item.row-data.icon == 9 ? (ListMetrics.video-thumbnail-width + 2 * ListMetrics.video-thumbnail-padding) * 1px * root.s : root.row-height + 6px * root.s) : (row-item.has-icon ? 38px : 8px) * root.s);
                 y: (parent.height - 40px * root.s) / 2 + 23px * root.s;
-                width: parent.width - self.x - (row-item.row-data.icon == 12 ? 32px : 25px) * root.s; height: 17px * root.s;
+                width: parent.width - self.x - (row-item.row-data.icon == 12 || row-item.row-data.icon == 24 ? 32px : 25px) * root.s; height: 17px * root.s;
                 text: row-item.row-data.subtitle; color: (root.selected == row-item.row-index && root.keyboard-navigation) ? #e1efff : DesktopStyle.muted(#929292); font-size: (row-item.row-data.show-artwork || root.music-list || root.playlist-list ? 14px : 11px) * root.s; overflow: elide;
                 font-family: row-item.row-data.font-family == "" ? root.text-font-family : row-item.row-data.font-family;
             }
@@ -311,8 +312,21 @@ export component LibraryView inherits Rectangle {
                 x: parent.width - 18px * root.s; y: (parent.height - self.height) / 2; width: 7px * root.s; height: 12px * root.s;
                 source: @image-url("../assets/icons/chevron-right.svg"); colorize: (root.selected == row-item.row-index && root.keyboard-navigation) ? #fff : #aaa;
             }
+            if row-item.row-data.icon == 24: TouchArea {
+                x: parent.width - self.width; width: 30px * root.s; height: parent.height;
+                enabled: root.enabled;
+                accessible-role: button;
+                accessible-label: I18n.tr("Remove search") + " " + row-item.row-data.title;
+                accessible-action-default => { if root.enabled { root.remove-history(row-item.row-index); } }
+                clicked => { root.remove-history(row-item.row-index); }
+                Text {
+                    text: "×"; font-size: 19px * root.s; horizontal-alignment: center; vertical-alignment: center;
+                    color: root.selected == row-item.row-index && root.keyboard-navigation ? white : parent.has-hover ? #d34040 : DesktopStyle.muted(#758090);
+                }
+            }
             row-touch := TouchArea {
-                width: parent.width - (row-item.row-data.icon >= 10 && row-item.row-data.icon <= 12 && !row-item.row-data.show-artwork ? 30px * root.s : 0px);
+                x: 0px;
+                width: parent.width - (row-item.row-data.icon == 24 || (row-item.row-data.icon >= 10 && row-item.row-data.icon <= 12 && !row-item.row-data.show-artwork) ? 30px * root.s : 0px);
                 clicked => { root.activated(row-item.row-index); }
             }
             if row-item.row-data.icon >= 10 && row-item.row-data.icon <= 12 && !row-item.row-data.show-artwork: Rectangle {

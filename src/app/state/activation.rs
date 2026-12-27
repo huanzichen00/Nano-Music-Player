@@ -64,6 +64,7 @@ impl State {
             return Vec::new();
         };
         match row.target.clone() {
+            Target::SearchHistory(term) => vec![Effect::RecallSearch(term)],
             Target::None => Vec::new(),
             Target::RefreshStatistics => vec![Effect::RefreshStatistics],
             Target::RetryArtistImages => vec![Effect::RetryArtistImages],

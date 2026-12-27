@@ -20,6 +20,7 @@ use std::{
 
 #[derive(Clone)]
 pub enum Target {
+    SearchHistory(String),
     None,
     RefreshStatistics,
     RetryArtistImages,
@@ -52,6 +53,7 @@ pub struct Row {
 }
 
 pub enum Effect {
+    RecallSearch(String),
     RetryArtistImages,
     DeviceInformation,
     TrackDetails,
@@ -146,6 +148,7 @@ pub struct State {
     pub zoom: f32,
     pub home_page: usize,
     pub query: String,
+    pub(crate) search_history: super::search_history::SearchHistory,
     pub reference_open: bool,
     pub lyrics_visible: bool,
     pub overlay_visible: bool,
@@ -211,6 +214,7 @@ impl Default for State {
             zoom: 1.25,
             home_page: 0,
             query: String::new(),
+            search_history: Default::default(),
             reference_open: false,
             lyrics_visible: false,
             overlay_visible: false,

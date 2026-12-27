@@ -150,12 +150,30 @@ pub struct Controller {
 }
 
 impl Controller {
+    fn update_search_history(&mut self, query: &str, remove: bool) {
+        if self
+            .state
+            .search_history
+            .update(
+                &self.directory,
+                &self.state.navigation.current().screen,
+                query,
+                remove,
+            )
+            .is_err()
+        {
+            self.state.notice = "Could not save search history".into();
+        }
+        self.rows_dirty = true;
+    }
+
     pub fn new(directory: PathBuf) -> Self {
         let mut state = State::default();
         let settings = Settings::load(&directory.join("settings.json")).unwrap_or_else(|message| {
             state.notice = message;
             Settings::default()
         });
+        state.search_history = super::search_history::SearchHistory::load(&directory);
         state.language = settings.language;
         state.font = settings.font;
         state.always_on_top = settings.always_on_top;
@@ -419,6 +437,11 @@ impl Controller {
         if action == Action::ToggleShuffle && self.state.netease_active() {
             self.rows_dirty = true;
         }
+        if self.state.navigation.current().screen == Screen::Search
+            && matches!(action, Action::Activate | Action::FinishSearchEditing)
+        {
+            self.update_search_history(&self.state.query.clone(), false);
+        }
         let effects = self.state.apply(action);
         if self.gain_config() != previous_gain {
             self.cancel_gapless_prefetch();
@@ -483,6 +506,19 @@ impl Controller {
                         self.state.importing = false;
                         self.state.notice = "Refreshing library…".into();
                     }
+                }
+                Effect::RecallSearch(term) => {
+                    ui.set_search_text(term.as_str().into());
+                    self.state.navigation.select(0);
+                    ui.set_list_scroll_y(0.);
+                    if self.state.navigation.current().screen == Screen::Search {
+                        self.state.query = term;
+                        ui.invoke_focus_screen();
+                    } else {
+                        self.netease_edit(term);
+                        self.netease_command(ui, super::netease_state::Command::Search);
+                    }
+                    self.sync(ui);
                 }
                 Effect::FocusSearch => ui.invoke_focus_search(),
                 Effect::FocusScreen => ui.invoke_focus_screen(),

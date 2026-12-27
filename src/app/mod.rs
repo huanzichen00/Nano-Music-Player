@@ -6,6 +6,7 @@ mod iphone_sync;
 pub mod netease_state;
 mod podcast_state;
 pub mod practice;
+mod search_history;
 mod settings;
 pub mod state;
 pub mod statistics_projection;
