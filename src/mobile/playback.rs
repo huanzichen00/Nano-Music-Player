@@ -3,7 +3,7 @@ use crate::{
     audio::{PlaybackStatus, Repeat, queue::Queue},
     library::Track,
 };
-use std::{collections::HashMap, path::PathBuf};
+use std::collections::HashMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Load {
@@ -37,44 +37,41 @@ impl Playback {
     }
 
     /// Imports may reorder tracks. Map both runs by path without starting a new session.
-    pub(super) fn remap_library(
-        &mut self,
-        previous: &[Track],
-        updated: &[Track],
-        canonical_paths: &[PathBuf],
-    ) -> Option<usize> {
+    pub(super) fn remap_library(&mut self, previous: &[Track], updated: &[Track]) -> Option<usize> {
         let current = previous.get(self.current?)?;
         let mut by_path = HashMap::with_capacity(updated.len());
         for (id, track) in updated.iter().enumerate() {
             by_path.entry(&track.path).or_insert(id);
         }
         let &id = by_path.get(&current.path)?;
-        let mut order = Vec::with_capacity(self.queue.order.len());
+        // Compact original slots once, then apply the same removals to the
+        // playback order. Equal track IDs may have different original slots.
+        let mut canonical = Vec::with_capacity(self.queue.order.len());
+        let remapped: Vec<_> = self
+            .queue
+            .canonical()
+            .iter()
+            .map(|&old| {
+                let &track = by_path.get(&previous.get(old)?.path)?;
+                canonical.push(track);
+                Some(canonical.len() - 1)
+            })
+            .collect();
+        let mut slots = Vec::with_capacity(remapped.len());
         let mut position = None;
-        for (slot, &old) in self.queue.order.iter().enumerate() {
-            let Some(&track) = previous.get(old).and_then(|track| by_path.get(&track.path)) else {
-                continue;
-            };
-            // Count surviving slots, including earlier copies of the same song.
-            if track == id && (position.is_none() || slot == self.queue.position) {
-                position = Some(order.len());
+        for (index, old) in self.queue.original_slots().enumerate() {
+            let Some(new) = remapped[old] else { continue };
+            if canonical[new] == id && (position.is_none() || index == self.queue.position) {
+                position = Some(slots.len());
             }
-            order.push(track);
+            slots.push(new);
         }
         let position = position.unwrap_or_else(|| {
-            order.push(id);
-            order.len() - 1
-        });
-        let mut canonical: Vec<_> = canonical_paths
-            .iter()
-            .filter_map(|path| by_path.get(path).copied())
-            .collect();
-        if !canonical.contains(&id) {
+            slots.push(canonical.len());
             canonical.push(id);
-        }
-        self.queue.set(canonical, id, false);
-        self.queue.order = order;
-        self.queue.position = position;
+            slots.len() - 1
+        });
+        self.queue = Queue::from_permutation(&canonical, slots, position);
         self.current = Some(id);
         Some(id)
     }

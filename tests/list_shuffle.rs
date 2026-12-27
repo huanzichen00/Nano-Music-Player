@@ -205,3 +205,23 @@ fn artist_shuffle_keeps_folded_album_order_and_excludes_unavailable_songs() {
     state.apply(Action::ToggleShuffle);
     assert_eq!(state.queue.order, [5, 4, 3, 6, 1]);
 }
+
+#[test]
+fn shuffle_round_trip_keeps_each_duplicate_in_its_original_slot() {
+    let mut state = fixture(Screen::Songs(Filter::All));
+    state.queue.set(vec![0, 2, 0, 1], 0, false);
+    state.queue.position = 2;
+    state.start(0);
+    state.apply(Action::ToggleShuffle);
+    assert_eq!(state.queue.position, 0);
+    assert_eq!(state.queue.current(), Some(0));
+    state.apply(Action::ToggleShuffle);
+    assert_eq!(state.queue.position, 2);
+    assert_eq!(state.gapless_successor(), Some((3, 1)));
+
+    state.apply(Action::ToggleShuffle);
+    state.queue.position = state.queue.order.iter().rposition(|&id| id == 0).unwrap();
+    state.apply(Action::ToggleShuffle);
+    assert_eq!(state.queue.position, 0);
+    assert_eq!(state.gapless_successor(), Some((1, 2)));
+}

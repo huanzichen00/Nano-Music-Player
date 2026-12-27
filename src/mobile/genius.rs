@@ -101,8 +101,6 @@ impl Controller {
                             | crate::audio::PlaybackStatus::Loading
                     )
                 {
-                    self.canonical_paths =
-                        ids.iter().map(|&id| self.tracks[id].path.clone()).collect();
                     self.playback.shuffle = false;
                     self.playback.queue.set(ids, first, false);
                     self.set_playing(ui, true);

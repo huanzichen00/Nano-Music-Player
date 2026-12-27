@@ -2,7 +2,6 @@
 use super::{Effect, FIRST, NetEaseState, Screen, Song, State};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::HashMap,
     fs,
     io::{self, Read, Write},
     path::Path,
@@ -29,22 +28,16 @@ impl SavedQueue {
             return None;
         }
         let uid = state.netease.uid?;
-        let mut slots = HashMap::new();
-        let mut songs = Vec::new();
-        for &id in state.queue.canonical() {
-            slots.insert(id, songs.len());
-            songs.push(state.netease.song(id)?.clone());
-        }
-        let order = state
+        let songs = state
             .queue
-            .order
+            .canonical()
             .iter()
-            .map(|id| slots.get(id).copied())
+            .map(|&id| state.netease.song(id).cloned())
             .collect::<Option<_>>()?;
         Self {
             uid,
             songs,
-            order,
+            order: state.queue.original_slots().collect(),
             index: state.queue.position,
             position: state.position,
             shuffle: state.shuffle,
@@ -157,13 +150,9 @@ impl State {
         self.netease.fm_pending = None;
         self.netease.queue = saved.songs;
         let id = FIRST + saved.order[saved.index];
-        self.queue.set(
-            (FIRST..FIRST + self.netease.queue.len()).collect(),
-            id,
-            false,
-        );
-        self.queue.order = saved.order.into_iter().map(|slot| FIRST + slot).collect();
-        self.queue.position = saved.index;
+        let canonical: Vec<_> = (FIRST..FIRST + self.netease.queue.len()).collect();
+        self.queue =
+            crate::audio::queue::Queue::from_permutation(&canonical, saved.order, saved.index);
         self.navigation.open(Screen::NowPlaying);
         self.navigation.select(1);
         let effects = self.start(id);

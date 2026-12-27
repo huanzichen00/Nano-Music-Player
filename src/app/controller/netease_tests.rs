@@ -1755,7 +1755,8 @@ fn queue_resume_requires_same_account_and_explicit_play_and_keeps_slots() {
         let removed = state.queue.order[3];
         assert!(state.queue.remove_other(removed));
         state.shuffle = true;
-        state.queue.order.swap(0, 3);
+        state.queue =
+            crate::audio::queue::Queue::from_permutation(&state.queue.order, vec![3, 1, 2, 0], 1);
         state.position = 0.125;
         controller.save_netease_queue();
         controller.leave_netease();

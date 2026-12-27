@@ -83,7 +83,6 @@ struct Controller {
     transfer: Option<Transfer>,
     transfer_status: String,
     pending_refresh: bool,
-    canonical_paths: Vec<PathBuf>,
     published_urls: Vec<String>,
     deferred_seek: Option<f64>,
     import_notice: Option<String>,
@@ -147,7 +146,6 @@ impl Controller {
             transfer: None,
             transfer_status: String::new(),
             pending_refresh: false,
-            canonical_paths: Vec::new(),
             published_urls: Vec::new(),
             deferred_seek: None,
             import_notice: None,
@@ -410,10 +408,7 @@ impl Controller {
     fn library_loaded(&mut self, ui: &MobileWindow, result: ScanResult) {
         self.cancel_gapless();
         if self.playback.current.is_some() {
-            if let Some(id) =
-                self.playback
-                    .remap_library(&self.tracks, &result.tracks, &self.canonical_paths)
-            {
+            if let Some(id) = self.playback.remap_library(&self.tracks, &result.tracks) {
                 if let Some(load) = self.deferred_load.as_mut() {
                     load.track = id;
                 }
@@ -449,10 +444,6 @@ impl Controller {
             return;
         }
         self.playback.shuffle = shuffle || self.playback.shuffle;
-        self.canonical_paths = order
-            .iter()
-            .map(|id| self.tracks[*id].path.clone())
-            .collect();
         let load = self.playback.select(id, order);
         self.navigation.open(Page::NowPlaying);
         self.load_user(ui, load);
