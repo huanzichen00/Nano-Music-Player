@@ -39,11 +39,15 @@ impl Controller {
                     status
                 };
             }
-            AudioEvent::Transitioned { from, to, token: _ }
+            AudioEvent::Transitioned { from, to, token }
                 if !self.state.video_active
                     && self.pending_media.is_none()
                     && self.state.current == Some(from) =>
             {
+                if self.state.netease_active() {
+                    self.transition_netease(from, to, token);
+                    return;
+                }
                 let Some(has_lyrics) = self.state.tracks.get(to).map(|t| !t.lyrics.is_empty())
                 else {
                     return;
@@ -75,6 +79,9 @@ impl Controller {
                 self.begin_playback_session(to);
                 self.rows_dirty = true;
                 self.schedule_gapless_prefetch();
+            }
+            AudioEvent::PrefetchFailed { id, token, .. } if self.state.netease_active() => {
+                self.netease_decode_failed(id, token);
             }
             AudioEvent::PrefetchFailed { id, token, message }
                 if self

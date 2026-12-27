@@ -82,6 +82,7 @@ impl Controller {
             AudioCommand::Seek(seconds) => {
                 self.media_marker = None;
                 self.failed_prefetch = None;
+                self.unqueue_netease_next();
                 self.prefetched = None;
                 if let Some(session) = self
                     .playback_session
@@ -222,6 +223,10 @@ impl Controller {
             self.cancel_gapless_prefetch();
             return;
         };
+        if self.state.netease_active() {
+            self.schedule_netease_next(current);
+            return;
+        }
         let Some((_, next)) = self.state.gapless_successor() else {
             self.cancel_gapless_prefetch();
             return;
@@ -256,6 +261,7 @@ impl Controller {
     }
 
     pub(super) fn cancel_gapless_prefetch(&mut self) {
+        self.cancel_netease_next();
         if let Some((_, _, token)) = self.prefetched.take() {
             let _ = self.engine.send(AudioCommand::CancelPrefetch { token });
         }

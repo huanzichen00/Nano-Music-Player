@@ -6,6 +6,9 @@ use crate::{
 use slint::platform::WindowEvent;
 use std::{io::Write, sync::mpsc::Receiver};
 
+#[path = "netease_gapless_tests.rs"]
+mod gapless_tests;
+
 type TestController = Rc<RefCell<Controller>>;
 
 fn fixture() -> (

@@ -340,9 +340,9 @@ impl State {
         self.start(id)
     }
 
-    pub(super) fn start_netease(&mut self, id: usize) -> Vec<Effect> {
+    pub(super) fn select_netease_track(&mut self, id: usize) -> bool {
         let Some(s) = self.netease.song(id) else {
-            return Vec::new();
+            return false;
         };
         self.netease.playing = Some(Track {
             path: format!("netease://song/{}", s.id).into(),
@@ -359,10 +359,17 @@ impl State {
         self.video_active = false;
         self.current = Some(id);
         self.position = 0.0;
-        self.status = PlaybackStatus::Loading;
-        self.paused = false;
         self.lyrics_visible = true;
         self.overlay_visible = true;
+        true
+    }
+
+    pub(super) fn start_netease(&mut self, id: usize) -> Vec<Effect> {
+        if !self.select_netease_track(id) {
+            return Vec::new();
+        }
+        self.status = PlaybackStatus::Loading;
+        self.paused = false;
         self.notice = "Loading NetEase audio…".into();
         vec![Effect::NetEase(Command::Load(id))]
     }

@@ -1162,3 +1162,32 @@ fn replacement_retires_a_decoder_still_preparing_its_first_sample() {
     assert!(rx.try_recv().is_err());
     assert_eq!(intent.snapshot().playing.unwrap().source, replacement);
 }
+
+#[cfg(not(any(target_os = "ios", feature = "mobile")))]
+impl Engine {
+    /// Drive the production command and event paths synchronously with a mono
+    /// 44.1 kHz mixer, without opening a device or advancing a wall clock.
+    pub(crate) fn offline() -> (Self, impl FnMut(usize) -> Vec<f32>) {
+        let WorkerHarness {
+            mut worker,
+            intent,
+            events,
+            mut output,
+            ..
+        } = WorkerHarness::new();
+        let (commands, receiver) = mpsc::channel();
+        let engine = Self {
+            commands,
+            events,
+            intent,
+        };
+        (engine, move |samples| {
+            for command in receiver.try_iter() {
+                worker.process(command);
+            }
+            let samples = output.by_ref().take(samples).collect();
+            worker.poll();
+            samples
+        })
+    }
+}

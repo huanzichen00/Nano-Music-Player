@@ -160,6 +160,16 @@ impl Engine {
             .store(true, std::sync::atomic::Ordering::Release);
     }
 
+    /// Check after synchronous cancellation to retain a temporary file when
+    /// its first sample won the race with a queue edit.
+    #[cfg(not(any(target_os = "ios", feature = "mobile")))]
+    pub(crate) fn prefetch_started(&self, token: u64) -> bool {
+        self.intent
+            .snapshot()
+            .playing
+            .is_some_and(|ticket| ticket.token == Some(token))
+    }
+
     pub fn send(&self, command: AudioCommand) -> Result<(), String> {
         if let AudioCommand::Speed(speed) | AudioCommand::LoadAt { speed, .. } = &command
             && (!speed.is_finite() || !(0.5..=2.0).contains(speed))

@@ -99,6 +99,7 @@ impl Controller {
                 if self.state.netease_active()
                     && let Some(id) = n.queue_id
                     && self.state.netease.song(id).is_some_and(|s| s.id == song.id)
+                    && self.can_remove_netease_slot(id)
                     && self.state.queue.remove_other(id)
                 {
                     self.state.navigation.back();

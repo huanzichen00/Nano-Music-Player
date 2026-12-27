@@ -1,6 +1,8 @@
 use super::*;
 #[path = "netease_actions.rs"]
 mod actions;
+#[path = "netease_gapless.rs"]
+mod gapless;
 #[path = "netease_reports.rs"]
 mod reports;
 use crate::{
@@ -23,6 +25,7 @@ pub(super) struct NetEase {
     pub(super) details: Option<Song>,
     covers: Option<DetailCovers>,
     check_at: Option<Instant>,
+    next: Option<gapless::Next>,
     media: Option<u64>,
     file: Option<tempfile::NamedTempFile>,
 }
@@ -475,9 +478,11 @@ impl Controller {
 
     pub(super) fn leave_netease(&mut self) {
         self.finish_netease_report("ui");
+        self.unqueue_netease_next();
         if let Some(service) = &self.netease.service {
             service.cancel_media();
         }
+        self.netease.next = None;
         self.netease.media = None;
         self.netease.file = None;
     }
@@ -503,7 +508,13 @@ impl Controller {
             id: song.id,
             art: song.art.clone(),
         };
-        self.leave_netease();
+        let prepared = self.take_netease_next(id, song.id);
+        if prepared.is_some() {
+            self.finish_netease_report("ui");
+        } else {
+            self.leave_netease();
+        }
+        self.failed_prefetch = None;
         self.leave_podcast();
         self.practice.set_enabled(false);
         self.cancel_gapless_prefetch();
@@ -526,14 +537,16 @@ impl Controller {
         let _ = self.video_engine.send(crate::video::engine::Command::Stop {
             handoff: self.handoff,
         });
-        match self.netease.send(request) {
-            Ok(token) => {
-                self.netease.media = Some(token);
-                if self.state.queue.position + 3 >= self.state.queue.order.len() {
-                    self.refill_fm();
-                }
+        if let Some(next) = prepared {
+            self.adopt_netease_next(next, false);
+        } else {
+            match self.netease.send(request) {
+                Ok(token) => self.netease.media = Some(token),
+                Err(error) => return self.media_error(error.into()),
             }
-            Err(error) => self.media_error(error.into()),
+        }
+        if self.state.queue.position + 3 >= self.state.queue.order.len() {
+            self.refill_fm();
         }
     }
 
@@ -629,6 +642,15 @@ impl Controller {
         }
         if self.netease.media == Some(token) {
             self.netease_media(event);
+            return;
+        }
+        if self
+            .netease
+            .next
+            .as_ref()
+            .is_some_and(|next| next.request == token)
+        {
+            self.netease_next_event(event);
             return;
         }
         if self.state.netease.likes_pending == Some(token)

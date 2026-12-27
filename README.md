@@ -77,6 +77,8 @@ NetEase supplies the translations and romanization. Language and availability va
 
 The [Musicfox NetEase SDK](https://github.com/go-musicfox/netease-music) requests standard quality and accepts only songs authorized for full playback. Each song buffers to a temporary file before playback. Switching sources or quitting normally removes the file. Online tracks stay out of the local library, local play counts and iPhone sync. Availability depends on the network, account permissions and upstream API changes.
 
+With **Settings → Playback → Gapless Playback** enabled, the desktop player buffers one upcoming NetEase song while the current one plays. If the file is ready, playback continues on the same audio output. A slow connection or an unavailable song can still cause a pause. Repeat One reuses the current file.
+
 The macOS packaging script uses Go 1.22 or later to build and bundle `nano-netease`. The packaged app runs without Go or Musicfox installed. For `cargo run`, first run `scripts/build-netease.sh --debug` to put the helper beside the player. Omit `--debug` for `cargo run --release`.
 
 ## Keyboard and mouse
