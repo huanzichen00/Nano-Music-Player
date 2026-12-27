@@ -21,6 +21,7 @@ impl State {
                     (_, 0) => Screen::Placeholder("Clock".into()),
                     (_, 1) => Screen::Settings,
                     (_, 2) => Screen::Statistics(StatisticsPage::Home),
+                    (_, 4) => return vec![Effect::OpenNotes],
                     _ => Screen::Placeholder("Fitness".into()),
                 };
                 self.navigation.open(screen);

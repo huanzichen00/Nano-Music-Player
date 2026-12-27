@@ -138,6 +138,15 @@ On macOS, **Settings → Appearance → Song Cover Wallpaper** follows the curre
 
 Apple's [NSWorkspace wallpaper API](https://developer.apple.com/documentation/appkit/nsworkspace/setdesktopimageurl(_:for:options:)) applies to the current desktop of connected displays; this feature does not traverse every Space. Return to the desktop where you enabled it before disabling or quitting. Dynamic wallpaper restoration uses the image URL and options returned by macOS; animation state is not guaranteed. Ultrawide and portrait displays fit the complete generated wallpaper, with dark borders when needed.
 
+## Notes (desktop)
+
+Open Notes on the second Home page. Each note is a UTF-8 text file under `Notes/` in the current profile.
+
+- Move with `j` / `k`, jump to the first or last item with `g` / `G`, open with `l` or Enter, and go up with `h`.
+- Press `a` to create a file (`.txt` is added automatically) or end the name with `/` for a folder. Use `r` to rename or `d` then `y` to move an item to `Notes/.Trash/`.
+- Ctrl+A/E go to the start/end of a line, Ctrl+B/F move one character, and Ctrl+P/N move up/down a line. Tab and Shift+Tab indent and outdent the current or selected lines by four spaces.
+- Ctrl+S saves. Esc saves and returns to the directory, as do `:q` and `:wq` followed by Enter. Use `:q!` then Enter to discard changes since the last save. A newly created file remains on disk.
+
 ## Practice Mode (desktop)
 
 Open **Playback → Practice Mode**, or choose **Practice** at the top right of the music Now Playing screen. Enable practice, set **Start delay** from 0 to 30 seconds (default 3) and **Lead-in** from 0 to 10 seconds (default 0), then press **Space** or choose **Start practice**. The song stays paused while audio is prepared and the countdown runs. Lead-in starts playback before the selected position so you can hear the preceding music; it is separate from the silent countdown. In practice mode, Space starts the countdown directly over the current screen without opening the practice panel; during playback it pauses, and during a countdown it cancels. Outside practice mode, pause/resume continues immediately.

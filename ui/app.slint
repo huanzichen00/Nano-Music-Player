@@ -7,6 +7,8 @@ import { BackScroll } from "back-scroll.slint";
 export { BackScroll }
 import { ElasticFlickable, WheelGesture } from "overscroll.slint";
 export { WheelGesture }
+import { NotesView, Notes, NoteEdit } from "notes.slint";
+export { Notes, NoteEdit }
 import { HomeView } from "home.slint";
 import { StatisticsView, StatisticsItem, StatisticsDay, StatisticsSummary } from "statistics.slint";
 import { CommentReader, CommentData } from "comment-reader.slint";
@@ -378,7 +380,9 @@ export component AppWindow inherits Window {
     callback rating-changed(string, int);
     callback seek-changed(float);
     callback home-swipe(bool);
+    public function finish-notes() -> bool { return notes-panel.finish(); }
     public function focus-screen() {
+        if Notes.active { notes-panel.restore-focus(); return; }
         if root.presentation-mode { keyboard.focus(); }
         else if root.podcast-subscribe-open { podcast-dialog.focus-editor(); }
         else if root.deepseek-settings-open { deepseek-dialog.focus-editor(); }
@@ -459,7 +463,7 @@ export component AppWindow inherits Window {
             MenuItem { title: I18n.tr("Sync to iPhone…"); activated => { root.command("sync_iphone"); } }
             MenuItem { title: I18n.tr("Import / Replace Lyrics…"); activated => { root.command("import_lyrics"); } }
             MenuItem { title: I18n.tr("Search Library…"); activated => { root.command("search"); } }
-            MenuItem { title: I18n.tr("Quit"); activated => { root.close(); } }
+            MenuItem { title: I18n.tr("Quit"); activated => { if !Notes.active || root.finish-notes() { root.close(); } } }
         }
         Menu {
             title: I18n.tr("Playback");
@@ -481,11 +485,11 @@ export component AppWindow inherits Window {
             MenuItem { title: I18n.tr("Translation: English"); activated => { root.command("translation_target_en"); } }
             MenuItem { title: I18n.tr("Translation: 简体中文"); activated => { root.command("translation_target_zh"); } }
             MenuItem { title: I18n.tr("Translation: 日本語"); activated => { root.command("translation_target_ja"); } }
-            MenuItem { title: I18n.tr("Genius Preview…"); enabled: root.has-track && !root.netease-active && !root.practice-open && !root.playlist-editor-open && !root.deepseek-settings-open && !root.shortcut-editor-open && !root.reference-open; activated => { root.open-genius-preview(); } }
+            MenuItem { title: I18n.tr("Genius Preview…"); enabled: !Notes.active && root.has-track && !root.netease-active && !root.practice-open && !root.playlist-editor-open && !root.deepseek-settings-open && !root.shortcut-editor-open && !root.reference-open; activated => { root.open-genius-preview(); } }
         }
         Menu {
             title: I18n.tr("View");
-            MenuItem { title: I18n.tr("Device Status…"); enabled: root.screen != 9; activated => { root.native-status-open = !root.native-status-open; keyboard.focus(); } }
+            MenuItem { title: I18n.tr("Device Status…"); enabled: !Notes.active && root.screen != 9; activated => { root.native-status-open = !root.native-status-open; keyboard.focus(); } }
             MenuItem { title: I18n.tr("Settings…"); activated => { root.command("settings"); } }
             MenuItem { title: I18n.tr("Landscape Lyrics"); checked: root.presentation-mode; activated => { root.command("presentation_mode"); } }
             MenuItem { title: I18n.tr("Device Mode"); activated => { root.command("device_mode"); } }
@@ -513,6 +517,7 @@ export component AppWindow inherits Window {
     keyboard := FocusScope {
         // The sole keyboard entry point for the entire application.
         capture-key-pressed(event) => {
+            if Notes.active { return notes-panel.handle(event); }
             if vim.editing || vim.manual { return vim.handle(event); }
             if root.presentation-mode { return root.key-event(event, false) ? accept : reject; }
             if root.native-status-open && event.text == Key.Escape { root.native-status-open = false; return accept; }
@@ -618,7 +623,7 @@ export component AppWindow inherits Window {
                 background: DesktopStyle.black-mode ? (home-touch.pressed ? #303237 : #191a1e) : home-touch.pressed ? #deddd5 : #eeede5;
                 border-width: 1px * root.s; border-color: DesktopStyle.rule(#b9bdc2);
                 Rectangle { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: 30px * root.s; height: self.width; border-radius: self.width / 2; border-width: 1.5px * root.s; border-color: DesktopStyle.black-mode ? #71747d : #a7adb5; background: transparent; }
-                home-touch := TouchArea { clicked => { root.command("home"); keyboard.focus(); } }
+                home-touch := TouchArea { clicked => { root.command("home"); root.focus-screen(); } }
             }
         }
         if root.device-mode && root.black-mode && root.screen != 9: Rectangle {
@@ -658,7 +663,7 @@ export component AppWindow inherits Window {
                 if root.playing: Image { x: 191px * root.s; y: 8px * root.s; width: 8px * root.s; height: 8px * root.s; source: @image-url("../assets/icons/play.svg"); colorize: root.black-mode || root.previous-screen == 0 || root.previous-screen == 2 ? #eee : #2a73be; }
                 if root.audio-output-headphones: Image { x: 176px * root.s; y: 7px * root.s; width: 11px * root.s; height: 11px * root.s; source: @image-url("../assets/icons/headphones.svg"); colorize: root.black-mode || root.previous-rating-visible || root.previous-screen == 0 || root.previous-screen == 2 ? #eee : #496b8b; }
                 DesktopBattery { x: 212px * root.s; y: 8px * root.s; s: root.s; level: root.battery-level; charging: root.battery-charging; dark: root.black-mode || root.previous-rating-visible || root.previous-screen == 0 || root.previous-screen == 2; }
-                TouchArea { x: 206px * root.s; width: 34px * root.s; height: parent.height; clicked => { root.native-status-open = !root.native-status-open; keyboard.focus(); } }
+                TouchArea { enabled: !Notes.active; x: 206px * root.s; width: 34px * root.s; height: parent.height; clicked => { root.native-status-open = !root.native-status-open; keyboard.focus(); } }
             }
             Rectangle {
                 visible: root.previous-screen != 0 && root.previous-screen != 2 && !root.previous-artwork-list && !root.previous-playlist-list && !root.previous-playlist-content && !root.previous-music-list;
@@ -726,7 +731,7 @@ export component AppWindow inherits Window {
             home := HomeView {
                 visible: root.screen == 0; y: 26px * root.s; height: 406px * root.s; s: root.s;
                 desktop-entries: true;
-                navigation-enabled: root.screen == 0 && !root.transition-active && !root.reference-open && !root.shortcut-editor-open && !root.deepseek-settings-open && !root.genius-preview-open && !root.practice-open && !root.playlist-editor-open && !root.podcast-subscribe-open;
+                navigation-enabled: !Notes.active && root.screen == 0 && !root.transition-active && !root.reference-open && !root.shortcut-editor-open && !root.deepseek-settings-open && !root.genius-preview-open && !root.practice-open && !root.playlist-editor-open && !root.podcast-subscribe-open;
                 page: root.home-page; selected: root.selected; page-direction: root.home-transition-direction; smooth-slides: root.smooth-slides;
                 activated(index) => { root.item-clicked(index); keyboard.focus(); }
                 swipe(next) => { root.home-swipe(next); }
@@ -746,7 +751,7 @@ export component AppWindow inherits Window {
                 if root.playing: Image { x: 191px * root.s; y: 8px * root.s; width: 8px * root.s; height: 8px * root.s; source: @image-url("../assets/icons/play.svg"); colorize: root.black-mode || (root.screen == 0 || root.screen == 2 || root.screen == 10) ? #eee : #2a73be; }
                 if root.audio-output-headphones: Image { x: 176px * root.s; y: 7px * root.s; width: 11px * root.s; height: 11px * root.s; source: @image-url("../assets/icons/headphones.svg"); colorize: root.black-mode || root.rating-visible || root.screen == 0 || root.screen == 2 || root.screen == 10 ? #eee : #496b8b; }
                 DesktopBattery { x: 212px * root.s; y: 8px * root.s; s: root.s; level: root.battery-level; charging: root.battery-charging; dark: root.black-mode || root.rating-visible || root.screen == 0 || root.screen == 2 || root.screen == 10; }
-                TouchArea { x: 206px * root.s; width: 34px * root.s; height: parent.height; clicked => { root.native-status-open = !root.native-status-open; keyboard.focus(); } }
+                TouchArea { enabled: !Notes.active; x: 206px * root.s; width: 34px * root.s; height: parent.height; clicked => { root.native-status-open = !root.native-status-open; keyboard.focus(); } }
             }
             Rectangle {
                 visible: root.screen != 0 && root.screen != 2 && root.screen != 10 && !root.artwork-list && !root.playlist-list && !root.playlist-content && !root.music-list;
@@ -887,13 +892,17 @@ export component AppWindow inherits Window {
                 volume-changed(value) => { root.volume-changed(value); }
                 back => { root.command("back"); keyboard.focus(); }
             }
+            notes-panel := NotesView {
+                visible: Notes.active; y: 26px * root.s; height: 406px * root.s; s: root.s;
+                unfocus => { keyboard.focus(); }
+            }
             }
         }
         video-device := VideoDeviceFrame {
             visible: root.screen == 9;
             x: 0px; y: 0px; width: keyboard.width; height: keyboard.height;
             device-mode: root.device-mode; landscape: root.video-landscape;
-            home => { root.command("home"); keyboard.focus(); }
+            home => { root.command("home"); root.focus-screen(); }
             VideoView {
                 x: 0px; y: 0px; width: video-device.display-width; height: video-device.display-height; s: video-device.scale;
                 frame: root.video-frame; title: root.video-title;
@@ -1036,7 +1045,7 @@ export component AppWindow inherits Window {
             command(name) => { root.deepseek-command(name); }
         }
         // Status stays inside the display; the window has no surrounding panel or footer.
-        if !root.statistics-page && !root.track-details-open && root.notice != "" && root.notice != "Ready" && !root.podcast-subscribe-open && !root.deepseek-settings-open && !root.genius-preview-open && !root.practice-open && !root.playlist-editor-open: Rectangle {
+        if !Notes.active && !root.statistics-page && !root.track-details-open && root.notice != "" && root.notice != "Ready" && !root.podcast-subscribe-open && !root.deepseek-settings-open && !root.genius-preview-open && !root.practice-open && !root.playlist-editor-open: Rectangle {
             x: (root.screen == 9 ? video-device.display-x : display.x) + 4px * root.s; y: root.screen == 9 ? video-device.display-y + video-device.display-height - 24px * root.s : display.y + (root.screen == 2 ? 296px : 408px) * root.s;
             width: (root.screen == 9 ? video-device.display-width : display.width) - 8px * root.s; height: 20px * root.s; background: #222d;
             Text { x: 5px * root.s; width: parent.width - 10px * root.s; text: root.notice; color: white; font-size: 10px * root.s; overflow: elide; vertical-alignment: center; }

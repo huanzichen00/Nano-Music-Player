@@ -1,0 +1,228 @@
+import { DesktopStyle } from "desktop-surfaces.slint";
+import { EditorKeys } from "vim-input.slint";
+import { I18n } from "i18n.slint";
+
+export struct NoteEdit { body: string, anchor: int, cursor: int }
+export global Notes {
+    in-out property <bool> active;
+    in-out property <[string]> entries;
+    in-out property <int> selected;
+    in-out property <string> folder;
+    in-out property <string> error;
+    in-out property <string> mode: "list";
+    in-out property <string> body;
+    out property <string> current: self.entries.length > 0 ? self.entries[self.selected] : "";
+    callback action(string, string);
+    callback destination(string, int, string) -> int;
+    callback indent(string, int, int, bool) -> NoteEdit;
+    callback exit-command(string, int, string) -> string;
+}
+
+component NoteButton inherits Rectangle {
+    in property <float> s;
+    in property <string> label;
+    callback clicked;
+    height: 36px * s;
+    background: area.pressed ? #e7ad2333 : transparent;
+    Text {
+        text: root.label; font-size: 14px * root.s; font-weight: 600;
+        color: DesktopStyle.black-mode ? #ffd05b : #946000;
+        horizontal-alignment: center; vertical-alignment: center;
+    }
+    area := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+export component NotesView inherits Rectangle {
+    in property <float> s;
+    private property <bool> editing: Notes.mode == "edit";
+    private property <bool> naming: Notes.mode == "new" || Notes.mode == "rename";
+    private property <string> pending;
+    private property <string> saved;
+    changed editing => { if root.editing { root.saved = Notes.body; } }
+    callback unfocus;
+    background: DesktopStyle.panel(#faf8f1);
+    TouchArea {}
+    public function restore-focus() {
+        if root.editing { editor.focus(); }
+        else if root.naming { name.focus(); }
+        else { root.unfocus(); }
+    }
+    function run(action: string, arg: string) {
+        root.pending = "";
+        Notes.action(action, arg);
+        if action == "save" && Notes.error == "" { root.saved = editor.text; }
+        if root.editing && Notes.error == "" && action != "save" {
+            editor.set-selection-offsets(0,0);
+            paper.content-y = 0px;
+        }
+        if Notes.mode == "list" { root.select(Notes.selected); }
+        root.restore-focus();
+    }
+    function prompt(mode: string) {
+        if mode != "new" && Notes.current == "" { return; }
+        Notes.error = "";
+        Notes.mode = mode;
+        name.text = mode == "rename" ? Notes.current : "";
+        root.restore-focus();
+        if root.naming { name.select-all(); }
+    }
+    public function back() {
+        if root.editing { root.run("done", editor.text); }
+        else if Notes.mode == "list" { root.run("up", ""); }
+        else { Notes.mode = "list"; Notes.error = ""; root.unfocus(); }
+    }
+    public function finish() -> bool {
+        if root.editing { root.back(); }
+        if root.editing { return false; }
+        Notes.active = false; Notes.mode = "list"; root.unfocus();
+        return true;
+    }
+    function select(index: int) {
+        Notes.selected = clamp(index,0,max(0,Notes.entries.length - 1));
+        let top = Notes.selected * 38px * root.s;
+        list.content-y = clamp(list.content-y, -top, max(-top,list.height - top - 38px * root.s));
+    }
+    public function handle(event: KeyEvent) -> EventResult {
+        let key = event.text;
+        if key == Key.Escape { if !event.repeat { root.back(); } return accept; }
+        if root.editing {
+            let ctrl = EditorKeys.control-is-meta ? event.modifiers.meta : event.modifiers.control;
+            let command = root.pending;
+            root.pending = "";
+            if key == Key.Tab || key == Key.Backtab {
+                let change = Notes.indent(editor.text, editor.anchor-position-byte-offset, editor.cursor-position-byte-offset, event.modifiers.shift || key == Key.Backtab);
+                editor.text = change.body;
+                editor.set-selection-offsets(change.anchor,change.cursor);
+                return accept;
+            }
+            if ctrl && !event.modifiers.alt && !event.modifiers.shift
+                && (key == "a" || key == "b" || key == "e" || key == "f" || key == "p" || key == "n") {
+                let pos = Notes.destination(editor.text, editor.cursor-position-byte-offset, key);
+                editor.set-selection-offsets(pos,pos);
+                return accept;
+            }
+            if key == "s" && (ctrl || event.modifiers.control) { root.run("save",editor.text); return accept; }
+            if key == Key.Return && (command == ":q" || command == ":wq" || command == ":q!") {
+                let cleaned = Notes.exit-command(editor.text,editor.cursor-position-byte-offset,command);
+                if cleaned != editor.text {
+                    if command == ":q!" { root.run("discard",""); return accept; }
+                    editor.text = cleaned;
+                    root.back(); return accept;
+                }
+            }
+            if key == ":" { root.pending = ":"; }
+            else if key == "w" && command == ":" { root.pending = ":w"; }
+            else if key == "q" && (command == ":" || command == ":w") { root.pending = command + "q"; }
+            else if key == "!" && command == ":q" { root.pending = ":q!"; }
+            else if key == Key.Shift { root.pending = command; }
+            return reject;
+        }
+        if Notes.mode != "list" {
+            if key == Key.Return { if !event.repeat { root.run(Notes.mode,name.text); } return accept; }
+            if Notes.mode == "trash" {
+                if key == "y" { root.run("trash",""); }
+                if key == "n" { root.back(); }
+                return accept;
+            }
+            return reject;
+        }
+        if key == "j" || key == Key.DownArrow { root.select(Notes.selected + 1); }
+        else if key == "k" || key == Key.UpArrow { root.select(Notes.selected - 1); }
+        else if key == "G" || key == Key.End { root.select(Notes.entries.length - 1); }
+        else if key == "g" || key == Key.Home { root.select(0); }
+        else if !event.repeat {
+            if key == "h" || key == Key.LeftArrow { root.back(); }
+            else if key == "l" || key == Key.RightArrow || key == Key.Return { root.run("open",""); }
+            else if key == "a" { root.prompt("new"); }
+            else if key == "r" { root.prompt("rename"); }
+            else if key == "d" { root.prompt("trash"); }
+        }
+        return accept;
+    }
+
+    NoteButton { s: root.s; y: 0px; x: 2px * root.s; width: 52px * root.s; label: root.editing ? I18n.tr("Done") : "‹"; clicked => { root.back(); } }
+    Text {
+        y: 0px; x: 54px * root.s; width: 132px * root.s; height: 36px * root.s;
+        text: root.editing ? Notes.current : Notes.folder == "" ? I18n.tr("Notes") : Notes.folder;
+        font-size: 16px * root.s; font-weight: 700; color: DesktopStyle.text;
+        horizontal-alignment: center; vertical-alignment: center; overflow: elide;
+    }
+    NoteButton {
+        y: 0px; x: 186px * root.s; width: 52px * root.s; s: root.s;
+        label: root.editing ? (editor.text == root.saved ? "✓" : I18n.tr("Save")) : "＋";
+        clicked => { if root.editing { root.run("save",editor.text); } else { root.prompt("new"); } }
+    }
+    Rectangle { y: 36px * root.s; height: 1px * root.s; background: DesktopStyle.rule(#ded8c8); }
+    list := Flickable {
+        visible: !root.editing; x: 8px * root.s; y: 43px * root.s;
+        width: 224px * root.s; height: 304px * root.s;
+        content-width: self.width; content-height: max(self.height,Notes.entries.length * 38px * root.s);
+        for entry[i] in Notes.entries: Rectangle {
+            x: 0px; y: i * 38px * root.s; height: 37px * root.s; width: list.width;
+            border-radius: 7px * root.s;
+            background: Notes.selected == i ? DesktopStyle.black-mode ? #55421c : #ffe397 : DesktopStyle.card;
+            Rectangle {
+                x: 10px * root.s; y: 11px * root.s; width: (entry.ends-with("/") ? 17px : 13px) * root.s;
+                height: (entry.ends-with("/") ? 13px : 16px) * root.s; border-radius: 2px * root.s;
+                background: entry.ends-with("/") ? #e7aa25 : white; border-color: #b17a11; border-width: 1px * root.s;
+                Rectangle { x: 2px * root.s; y: 3px * root.s; width: parent.width - 4px * root.s; height: 2px * root.s; background: #d4a133; }
+            }
+            Text { x: 35px * root.s; width: 179px * root.s; height: parent.height; vertical-alignment: center;
+                text: entry; color: DesktopStyle.text; overflow: elide; font-size: 14px * root.s; }
+            TouchArea { clicked => { Notes.selected = i; root.run("open",""); } }
+        }
+    }
+    if Notes.entries.length == 0: Text {
+        y: 142px * root.s; text: I18n.tr("Press a to create a note");
+        horizontal-alignment: center; color: DesktopStyle.secondary; font-size: 14px * root.s;
+    }
+    paper := Flickable {
+        visible: root.editing; x: 11px * root.s; y: 44px * root.s;
+        width: 218px * root.s; height: 321px * root.s; content-width: self.width;
+        content-height: max(self.height,editor.preferred-height + 26px * root.s);
+        editor := TextInput {
+            x: 0px; y: 0px; text <=> Notes.body;
+            width: paper.width; height: paper.content-height;
+            font-size: 15px * root.s; color: DesktopStyle.text;
+            single-line: false; wrap: char-wrap; vertical-alignment: top;
+            cursor-position-changed(pos) => {
+                paper.content-y = clamp(paper.content-y,-pos.y,max(-pos.y,paper.height - pos.y - 24px * root.s));
+            }
+        }
+    }
+    if !root.editing: HorizontalLayout {
+        y: 348px * root.s; height: 30px * root.s;
+        NoteButton { s: root.s; label: "r  " + I18n.tr("Rename"); clicked => { root.prompt("rename"); } }
+        NoteButton { s: root.s; label: "d  " + I18n.tr("Trash"); clicked => { root.prompt("trash"); } }
+    }
+    Text {
+        y: 380px * root.s; height: 22px * root.s; color: DesktopStyle.secondary; font-size: 11px * root.s;
+        horizontal-alignment: center;
+        text: root.editing ? "Tab   ⇧Tab     ·     :q   :wq   :q!   ↵" : "h  ←     j  ↓     k  ↑     l  →     a  ＋";
+    }
+    if root.naming || Notes.mode == "trash": Rectangle { background: #0006; TouchArea {} }
+    dialog := Rectangle {
+        visible: root.naming || Notes.mode == "trash";
+        x: 10px * root.s; y: 107px * root.s; width: 220px * root.s; height: 143px * root.s;
+        border-radius: 12px * root.s; background: DesktopStyle.field;
+        Text { y: 12px * root.s; text: Notes.mode == "trash" ? I18n.tr("Move to Trash?") : Notes.mode == "new" ? I18n.tr("New note") : I18n.tr("Rename");
+            color: DesktopStyle.text; font-weight: 700; font-size: 15px * root.s; horizontal-alignment: center; }
+        Rectangle {
+            x: 10px * root.s; y: 40px * root.s; height: 32px * root.s; width: 200px * root.s;
+            border-radius: 6px * root.s; background: DesktopStyle.surface;
+            name := TextInput { visible: root.naming; x: 6px * root.s; width: parent.width - 12px * root.s;
+                single-line: true; font-size: 14px * root.s; color: DesktopStyle.text; vertical-alignment: center; }
+            if !root.naming: Text { text: Notes.current; color: DesktopStyle.text; font-size: 14px * root.s; overflow: elide; horizontal-alignment: center; vertical-alignment: center; }
+        }
+        if Notes.mode == "new": Text { y: 80px * root.s; text: I18n.tr("End with / for a folder"); font-size: 11px * root.s; color: DesktopStyle.secondary; horizontal-alignment: center; }
+        HorizontalLayout {
+            y: 104px * root.s; height: 36px * root.s;
+            NoteButton { s: root.s; label: I18n.tr("Cancel"); clicked => { root.back(); } }
+            NoteButton { s: root.s; label: Notes.mode == "trash" ? I18n.tr("Trash") : I18n.tr("Done"); clicked => { root.run(Notes.mode,name.text); } }
+        }
+    }
+    if Notes.error != "": Rectangle {
+        y: 354px * root.s; height: 52px * root.s; background: DesktopStyle.field;
+        Text { text: Notes.error; color: #df533b; font-size: 12px * root.s; wrap: word-wrap; horizontal-alignment: center; vertical-alignment: center; }
+    }
+}

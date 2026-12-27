@@ -10,6 +10,7 @@ mod lyrics_ui;
 mod media_events;
 mod native_status;
 mod netease;
+mod notes_ui;
 mod playback;
 mod playlists;
 mod podcasts;
@@ -323,6 +324,25 @@ impl Controller {
     }
 
     pub fn execute(&mut self, ui: &AppWindow, action: Action) {
+        if ui.global::<crate::ui::Notes>().get_active()
+            && !matches!(
+                action,
+                Action::TogglePlay
+                    | Action::NextTrack
+                    | Action::PreviousTrack
+                    | Action::SkipToPrevious
+                    | Action::VolumeUp
+                    | Action::VolumeDown
+                    | Action::ToggleMute
+                    | Action::ToggleShuffle
+                    | Action::CycleRepeat
+                    | Action::SeekBackward
+                    | Action::SeekForward
+            )
+            && !ui.invoke_finish_notes()
+        {
+            return;
+        }
         if self.handle_presentation_action(ui, action) {
             return;
         }
@@ -478,6 +498,9 @@ impl Controller {
     fn effects(&mut self, ui: &AppWindow, effects: Vec<Effect>) {
         for effect in effects {
             match effect {
+                Effect::OpenNotes => ui
+                    .global::<crate::ui::Notes>()
+                    .invoke_action("start".into(), "".into()),
                 Effect::RetryArtistImages => {
                     self.artist_images.retry_failed();
                 }

@@ -53,6 +53,7 @@ pub struct Row {
 }
 
 pub enum Effect {
+    OpenNotes,
     RecallSearch(String),
     RetryArtistImages,
     DeviceInformation,

@@ -5,6 +5,7 @@ pub fn connect(ui: &AppWindow, controller: &Rc<RefCell<Controller>>) {
         EventResult, WinitWindowAccessor,
         winit::event::{MouseScrollDelta, TouchPhase, WindowEvent},
     };
+    super::notes_ui::connect(ui, &controller.borrow().directory);
     // Native wheel activity must survive temporarily disabled/translating views.
     // Observe only: ordinary scrolling and Slint event dispatch remain unchanged.
     let scroll_activity_ui = ui.as_weak();

@@ -534,7 +534,7 @@ impl State {
                 if self.home_page == 0 {
                     6
                 } else {
-                    4
+                    5
                 }
             }
             Screen::NowPlaying => self.now_playing_order().len(),
