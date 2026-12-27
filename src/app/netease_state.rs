@@ -63,6 +63,7 @@ pub(crate) struct Catalog {
     pub artists: Vec<Artist>,
     pub albums: Vec<Album>,
     pub songs: Vec<Song>,
+    pub plays: Vec<Option<u64>>,
     pub more: Option<usize>,
     pub pending: Option<u64>,
     pub error: Option<&'static str>,
@@ -84,6 +85,10 @@ impl Catalog {
             Page::Recommended => Request::Recommended,
             Page::Fm => Request::Fm,
             Page::Recent => Request::Recent,
+            Page::Listening => return None,
+            Page::Ranking { weekly } => Request::Ranking {
+                query: if *weekly { "week" } else { "all" },
+            },
             Page::PlaylistName { .. } | Page::DeletePlaylist { .. } => return None,
             Page::Manage | Page::Playlists | Page::AddTo { .. } => Request::Playlists { offset },
             Page::Tracks { id, .. } => Request::Tracks { id: *id, offset },
@@ -456,6 +461,7 @@ impl State {
                         ("Daily playlists", Page::Recommended),
                         ("Personal FM", Page::Fm),
                         ("Recently Played", Page::Recent),
+                        ("Listening rankings", Page::Listening),
                     ] {
                         rows.push(open(title, "", page));
                     }
@@ -471,6 +477,39 @@ impl State {
                     ));
                 }
                 return rows;
+            }
+            Page::Listening => {
+                if self.netease.account_busy {
+                    return vec![row("Loading…", "", Target::None)];
+                }
+                if self.netease.user.is_none() {
+                    if self.netease.restore_failed {
+                        rows.push(command("Retry sign-in", Command::Restore));
+                    }
+                    rows.push(command("Scan to sign in", Command::SignIn));
+                    return rows;
+                }
+                return vec![
+                    open("Weekly ranking", "", Page::Ranking { weekly: true }),
+                    open("All-time ranking", "", Page::Ranking { weekly: false }),
+                    open("Recently Played", "", Page::Recent),
+                ];
+            }
+            Page::Ranking { .. } => {
+                for (index, song) in n.songs.iter().enumerate() {
+                    let plays = n.plays.get(index).copied().flatten().map(|plays| {
+                        super::i18n::translate(self.language, "{0} plays")
+                            .replace("{0}", &super::statistics_projection::grouped_number(plays))
+                    });
+                    rows.push(row(
+                        &format!("{}   {}", index + 1, song.title),
+                        &joined(&[plays.as_deref().unwrap_or(""), &song.artist]),
+                        Target::NetEase(Command::Play(index)),
+                    ));
+                }
+                if rows.is_empty() && n.error.is_none() && n.pending.is_none() {
+                    rows.push(row("No plays yet", "", Target::None));
+                }
             }
             Page::Manage | Page::AddTo { .. } => {
                 if self.netease.changing && matches!(page, Page::AddTo { .. }) {

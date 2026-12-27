@@ -83,6 +83,10 @@ const CATALOG: &[(&str, &str, &str)] = &[
         "未知命令，输入 :help 查看手册",
         "不明なコマンドです。:help で確認",
     ),
+    ("NetEase listening", "网易云听歌统计", "NetEase 再生統計"),
+    ("Weekly ranking", "最近一周排行", "週間ランキング"),
+    ("All-time ranking", "所有时间排行", "全期間ランキング"),
+    ("Listening rankings", "听歌排行", "再生ランキング"),
     ("NetEase Music", "网易云音乐", "NetEase Music"),
     ("Loading lyrics…", "正在加载歌词…", "歌詞を読み込み中…"),
     (

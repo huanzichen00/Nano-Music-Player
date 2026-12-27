@@ -170,6 +170,10 @@ pub enum NetEasePage {
     Recommended,
     Fm,
     Recent,
+    Listening,
+    Ranking {
+        weekly: bool,
+    },
     Playlists,
     Tracks {
         id: u64,
@@ -299,6 +303,9 @@ impl Screen {
                 NetEasePage::Daily => "Daily songs",
                 NetEasePage::Recommended => "Daily playlists",
                 NetEasePage::Fm => "Personal FM",
+                NetEasePage::Listening => "NetEase listening",
+                NetEasePage::Ranking { weekly: true } => "Weekly ranking",
+                NetEasePage::Ranking { weekly: false } => "All-time ranking",
                 NetEasePage::Recent => "Recently Played",
                 NetEasePage::Playlists => "My playlists",
                 NetEasePage::Tracks { name, .. } => name,

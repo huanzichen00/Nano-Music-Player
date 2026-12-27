@@ -752,6 +752,12 @@ impl Controller {
                 n.more = (more && offset > n.more.unwrap_or(0)).then_some(offset);
                 n.message = "No albums found";
             }
+            Event::Result(Reply::Ranking { ranking }) => {
+                (n.songs, n.plays) = ranking
+                    .into_iter()
+                    .map(|item| (item.song, item.plays))
+                    .unzip();
+            }
             Event::Result(Reply::Songs {
                 songs,
                 more,
@@ -854,7 +860,7 @@ impl Controller {
                 }
             } else if *screen == Screen::Search {
                 ui.set_search_text(self.state.query.as_str().into());
-            } else if *screen == Screen::NetEase(Page::Home) {
+            } else if matches!(screen, Screen::NetEase(Page::Home | Page::Listening)) {
                 if !matches!(
                     self.state.notice.as_str(),
                     "Signed in" | "Signed in for this session"

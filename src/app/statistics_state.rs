@@ -331,26 +331,38 @@ impl State {
     pub fn statistics_entries(&self) -> Vec<StatisticsEntry> {
         let tr = |key| translate(self.language, key);
         let mut rows = match &self.navigation.current().screen {
-            Screen::Statistics(StatisticsPage::Home) => [
-                (StatisticsPage::Overview, "Summary and charts", 1),
-                (StatisticsPage::Artists, "Most played artists", 2),
-                (StatisticsPage::Albums, "Most played albums", 3),
-                (StatisticsPage::Tracks, "Most played songs", 4),
-                (StatisticsPage::Recent, "Latest retained plays", 5),
-                (StatisticsPage::Daily, "Last 30 Days", 6),
-                (StatisticsPage::Range, self.statistics.range.label(), 7),
-            ]
-            .into_iter()
-            .map(|(p, subtitle, icon)| {
-                let mut e = entry(
-                    tr(p.title()),
-                    tr(subtitle),
+            Screen::Statistics(StatisticsPage::Home) => std::iter::once({
+                let mut cloud = entry(
+                    tr("NetEase Music"),
+                    tr("Listening rankings"),
                     None,
-                    Target::Screen(Screen::Statistics(p)),
+                    Target::Screen(Screen::NetEase(super::navigation::NetEasePage::Listening)),
                 );
-                e.icon = icon;
-                e
+                cloud.icon = 15;
+                cloud
             })
+            .chain(
+                [
+                    (StatisticsPage::Overview, "Summary and charts", 1),
+                    (StatisticsPage::Artists, "Most played artists", 2),
+                    (StatisticsPage::Albums, "Most played albums", 3),
+                    (StatisticsPage::Tracks, "Most played songs", 4),
+                    (StatisticsPage::Recent, "Latest retained plays", 5),
+                    (StatisticsPage::Daily, "Last 30 Days", 6),
+                    (StatisticsPage::Range, self.statistics.range.label(), 7),
+                ]
+                .into_iter()
+                .map(|(p, subtitle, icon)| {
+                    let mut e = entry(
+                        tr(p.title()),
+                        tr(subtitle),
+                        None,
+                        Target::Screen(Screen::Statistics(p)),
+                    );
+                    e.icon = icon;
+                    e
+                }),
+            )
             .chain(std::iter::once({
                 let mut e = entry(
                     tr("Refresh"),

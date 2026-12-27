@@ -85,6 +85,9 @@ pub struct Playlist {
 #[derive(Debug, Serialize)]
 #[serde(tag = "op", rename_all = "lowercase")]
 pub enum Request {
+    Ranking {
+        query: &'static str,
+    },
     Search {
         query: String,
         offset: usize,
@@ -197,8 +200,17 @@ pub enum Request {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct RankedSong {
+    pub song: Song,
+    pub plays: Option<u64>,
+}
+
+#[derive(Debug, Deserialize)]
 #[serde(untagged)]
 pub enum Reply {
+    Ranking {
+        ranking: Vec<RankedSong>,
+    },
     Artists {
         artists: Vec<Artist>,
         more: bool,

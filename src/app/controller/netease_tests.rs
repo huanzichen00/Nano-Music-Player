@@ -1859,3 +1859,52 @@ fn local_search_history_restores_filter_and_keeps_cloud_separate() {
     assert_eq!(c.borrow().state.query, "local");
     assert!(rx.try_recv().is_err());
 }
+
+#[test]
+fn listening_rankings_use_the_active_account_and_keep_song_identity() {
+    let (_dir, ui, c, rx) = fixture();
+    c.borrow_mut().state.navigation.open(Screen::Statistics(
+        crate::app::navigation::StatisticsPage::Home,
+    ));
+    c.borrow_mut().sync(&ui);
+    click_row(&ui, "网易云音乐");
+    assert!(ui.get_rows().iter().any(|row| row.title == "扫码登录"));
+    assert!(rx.try_recv().is_err());
+    signed_in(&c, &ui);
+    click_row(&ui, "最近一周排行");
+    let (token, req) = rx.try_recv().unwrap();
+    assert!(matches!(req, Request::Ranking { query: "week" }));
+    receive(&c, &ui, token, Event::Failed("NetEase request failed"));
+    ui.invoke_item_clicked(0);
+    let (token, _) = rx.try_recv().unwrap();
+    let result =
+        serde_json::json!({"ranking":[{"song":song(2),"plays":23},{"song":song(1),"plays":null}]});
+    receive(
+        &c,
+        &ui,
+        token,
+        Event::Result(serde_json::from_value(result).unwrap()),
+    );
+    assert!(
+        ui.get_rows()
+            .row_data(0)
+            .unwrap()
+            .subtitle
+            .contains("23 次播放")
+    );
+    assert_eq!(ui.get_rows().row_data(1).unwrap().subtitle, "示例乐队");
+    snapshot(&ui, "weekly.png");
+    assert_eq!(c.borrow().state.selected_netease_song().unwrap().id, 2);
+    c.borrow_mut().execute(&ui, Action::Back);
+    click_row(&ui, "所有时间排行");
+    let (token, req) = rx.try_recv().unwrap();
+    assert!(matches!(req, Request::Ranking { query: "all" }));
+    receive(
+        &c,
+        &ui,
+        token,
+        Event::Result(Reply::Ranking { ranking: vec![] }),
+    );
+    assert_eq!(ui.get_rows().row_count(), 1);
+    assert!(rx.try_recv().is_err());
+}

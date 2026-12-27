@@ -605,6 +605,7 @@ impl Controller {
                         match (&row.target, screen) {
                             (Target::SearchHistory(_), _) => 24,
                             (Target::PlayVideo(_), _) => 9,
+                            (Target::NetEase(Cloud::Open(NetEasePage::Listening | NetEasePage::Ranking { .. })), _) => 22,
                             (Target::NetEase(Cloud::Play(_)), _) => 12,
                             (
                                 Target::NetEase(
