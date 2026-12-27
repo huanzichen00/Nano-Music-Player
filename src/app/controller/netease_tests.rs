@@ -1894,6 +1894,35 @@ fn local_search_history_restores_filter_and_keeps_cloud_separate() {
 }
 
 #[test]
+fn playlist_commands_open_local_and_account_lists() {
+    let (_dir, ui, c, rx) = fixture();
+    assert!(ui.invoke_run_command("playlist".into()));
+    assert_eq!(
+        c.borrow().state.navigation.current().screen,
+        Screen::Groups(Group::Playlists)
+    );
+    assert!(ui.invoke_run_command("nlist".into()));
+    assert_eq!(
+        c.borrow().state.navigation.current().screen,
+        Screen::NetEase(Page::Playlists)
+    );
+    assert!(ui.get_rows().iter().any(|row| row.title == "扫码登录"));
+    assert!(rx.try_recv().is_err());
+    signed_in(&c, &ui);
+    assert!(matches!(
+        rx.try_recv().unwrap().1,
+        Request::Playlists { offset: 0 }
+    ));
+    assert!(ui.invoke_run_command("playlist".into()));
+    assert!(ui.invoke_run_command("nlist".into()));
+    assert!(matches!(
+        rx.try_recv().unwrap().1,
+        Request::Playlists { offset: 0 }
+    ));
+    assert!(rx.try_recv().is_err());
+}
+
+#[test]
 fn listening_rankings_use_the_active_account_and_keep_song_identity() {
     let (_dir, ui, c, rx) = fixture();
     c.borrow_mut().state.navigation.open(Screen::Statistics(

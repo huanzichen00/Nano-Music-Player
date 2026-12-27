@@ -862,6 +862,7 @@ impl Controller {
 
     pub(super) fn sync_netease(&mut self, ui: &AppWindow, screen: &Screen, changed: bool) {
         if let Screen::NetEase(page) = screen
+            && (*page != Page::Playlists || self.state.netease.user.is_some())
             && self
                 .state
                 .navigation
@@ -910,7 +911,10 @@ impl Controller {
                 }
             } else if *screen == Screen::Search {
                 ui.set_search_text(self.state.query.as_str().into());
-            } else if matches!(screen, Screen::NetEase(Page::Home | Page::Listening)) {
+            } else if matches!(
+                screen,
+                Screen::NetEase(Page::Home | Page::Listening | Page::Playlists)
+            ) {
                 if !matches!(
                     self.state.notice.as_str(),
                     "Signed in" | "Signed in for this session"

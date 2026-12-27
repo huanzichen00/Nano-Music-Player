@@ -487,17 +487,19 @@ impl State {
                 }
                 return rows;
             }
-            Page::Listening => {
+            Page::Listening | Page::Playlists
+                if self.netease.account_busy || self.netease.user.is_none() =>
+            {
                 if self.netease.account_busy {
                     return vec![row("Loading…", "", Target::None)];
                 }
-                if self.netease.user.is_none() {
-                    if self.netease.restore_failed {
-                        rows.push(command("Retry sign-in", Command::Restore));
-                    }
-                    rows.push(command("Scan to sign in", Command::SignIn));
-                    return rows;
+                if self.netease.restore_failed {
+                    rows.push(command("Retry sign-in", Command::Restore));
                 }
+                rows.push(command("Scan to sign in", Command::SignIn));
+                return rows;
+            }
+            Page::Listening => {
                 return vec![
                     open("Weekly ranking", "", Page::Ranking { weekly: true }),
                     open("All-time ranking", "", Page::Ranking { weekly: false }),

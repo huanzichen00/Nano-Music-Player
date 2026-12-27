@@ -1,5 +1,5 @@
 use super::*;
-use crate::app::typography::Font;
+use crate::app::{navigation::NetEasePage, netease_state::Command, typography::Font};
 use crate::ui::ManualRow;
 
 // One table for execution and the localized in-app manual.
@@ -38,6 +38,8 @@ impl Controller {
             row("Esc", "Cancel command or close help"),
             row("", "Commands"),
             row(":help", "User manual"),
+            row(":playlist", "Playlists"),
+            row(":nlist", "My playlists"),
             row(":font", "Tab · classic / jetbrains / maple"),
             row(":black", "Black mode"),
             row(":light", "Classic colors"),
@@ -67,6 +69,26 @@ impl Controller {
                 };
                 ui.invoke_close_command();
                 self.effects(ui, vec![Effect::FontChanged]);
+            }
+            "playlist" | "nlist" => {
+                ui.invoke_close_manual();
+                ui.set_keyboard_navigation(true);
+                self.letter_jump = None;
+                if name == "playlist" {
+                    self.state.navigation.open(Screen::Groups(Group::Playlists));
+                } else if self.state.netease.user.is_some() {
+                    self.netease_command(ui, Command::Open(NetEasePage::Playlists));
+                } else {
+                    self.state
+                        .navigation
+                        .open(Screen::NetEase(NetEasePage::Playlists));
+                    // Load this page once session restoration or QR sign-in succeeds.
+                    if let Some(catalog) = self.state.navigation.catalog_mut() {
+                        catalog.stale = true;
+                    }
+                }
+                self.sync(ui);
+                ui.invoke_focus_screen();
             }
             "black" | "light" => {
                 ui.invoke_close_command();
