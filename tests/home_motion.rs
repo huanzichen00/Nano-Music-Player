@@ -90,6 +90,9 @@ fn home_pages_render_real_intermediate_frames_and_ignore_boundary_momentum() {
             .as_chunks::<4>()
             .0
             .iter()
+            // Music slides horizontally in the first row. The Notes icon in
+            // the last row also contains orange and enters from the right.
+            .take(frame.width() as usize * frame.height() as usize / 3)
             .filter(|rgba| {
                 rgba[0] > 200
                     && rgba[1] > 85

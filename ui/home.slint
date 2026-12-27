@@ -31,8 +31,8 @@ component HomeIconPage inherits Rectangle {
     }
 
     if root.page == 1 && root.desktop-entries: AppIcon {
-        s: root.s; x: 18px * root.s; y: 254px * root.s;
-        label: I18n.tr("Notes"); icon: @image-url("../assets/icons/notes.svg"); tint: #e9ab18;
+        s: root.s; full-artwork: true; x: 18px * root.s; y: 254px * root.s;
+        label: I18n.tr("Notes"); icon: @image-url("../assets/icons/notes.svg");
         selected: root.active && root.selected == 4;
         clicked => { if root.active { root.activated(4); } }
     }
