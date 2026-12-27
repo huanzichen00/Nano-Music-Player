@@ -17,7 +17,26 @@ export component CommandLine inherits Rectangle {
     visible: root.editing || root.manual;
     clip: true;
 
+    private property <[string]> fonts: ["classic", "jetbrains", "maple"];
+    private property <int> choice: -1;
+    function complete-font(reverse: bool) {
+        input.flush();
+        root.invalid = false;
+        if root.choice < 0 {
+            let bare = input.text == "font" || input.text == "font ";
+            root.choice = bare ? (reverse ? 2 : 0)
+                : "font jetbrains".starts-with(input.text) ? 1
+                : "font maple".starts-with(input.text) ? 2 : 0;
+        } else {
+            root.choice = Math.mod(root.choice + (reverse ? 2 : 1), 3);
+        }
+        input.text = "font " + root.fonts[root.choice];
+        let end = input.text.character-count;
+        input.set-selection-offsets(end, end);
+    }
+
     public function start() {
+        root.choice = -1;
         root.invalid = false;
         input.text = "";
         root.editing = true;
@@ -47,6 +66,11 @@ export component CommandLine inherits Rectangle {
         if root.editing {
             if event.text == Key.Escape || (event.text == Key.Backspace && input.text == "") {
                 root.cancel();
+                return accept;
+            }
+            if (event.text == Key.Tab || event.text == Key.Backtab)
+                && (input.text == "font" || input.text.starts-with("font ")) {
+                if !event.repeat { root.complete-font(event.modifiers.shift || event.text == Key.Backtab); }
                 return accept;
             }
             if event.text == Key.Return {
@@ -126,6 +150,18 @@ export component CommandLine inherits Rectangle {
         height: 40px * root.s; y: parent.height - self.height;
         background: DesktopStyle.black-mode ? black : #14181e;
         Rectangle { y: 0px; height: 2px * root.s; background: root.invalid ? #ff8579 : #73d5ca; }
+        if root.choice >= 0 && !root.invalid: Rectangle {
+            y: -30px * root.s; height: 30px * root.s; background: #202731;
+            for font[index] in root.fonts: Rectangle {
+                width: parent.width / 3; x: index * self.width;
+                background: root.choice == index ? #73d5ca : transparent;
+                Text {
+                    text: font; font-family: "JetBrains Mono"; font-size: 12px * root.s;
+                    color: root.choice == index ? #14181e : white;
+                    horizontal-alignment: center; vertical-alignment: center;
+                }
+            }
+        }
         if root.invalid: Rectangle {
             y: -26px * root.s; height: 26px * root.s; background: #401d20;
             SurfaceText { x: 10px * root.s; text: I18n.tr("Unknown command. Try :help"); color: #ffb1a9; font-size: 11px * root.s; vertical-alignment: center; }
@@ -139,7 +175,7 @@ export component CommandLine inherits Rectangle {
             x: 21px * root.s; width: parent.width - 60px * root.s; height: parent.height;
             enabled: root.editing; single-line: true; color: white;
             font-family: "JetBrains Mono"; font-size: 14px * root.s; vertical-alignment: center;
-            committed => { root.invalid = false; }
+            committed => { root.choice = -1; root.invalid = false; }
             normal => { root.cancel(); }
         }
         Rectangle {

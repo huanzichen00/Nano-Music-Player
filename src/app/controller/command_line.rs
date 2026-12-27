@@ -1,4 +1,5 @@
 use super::*;
+use crate::app::typography::Font;
 use crate::ui::ManualRow;
 
 // One table for execution and the localized in-app manual.
@@ -37,6 +38,7 @@ impl Controller {
             row("Esc", "Cancel command or close help"),
             row("", "Commands"),
             row(":help", "User manual"),
+            row(":font", "Tab · classic / jetbrains / maple"),
             row(":black", "Black mode"),
             row(":light", "Classic colors"),
             row(":q", "Close help or go back"),
@@ -56,6 +58,16 @@ impl Controller {
         match name.as_str() {
             "" => ui.invoke_close_command(),
             "help" => ui.invoke_show_manual(),
+            name if name.starts_with("font ") => {
+                self.state.font = match name[5..].trim() {
+                    "classic" => Font::Classic,
+                    "jetbrains" => Font::JetBrainsMono,
+                    "maple" => Font::MapleMono,
+                    _ => return false,
+                };
+                ui.invoke_close_command();
+                self.effects(ui, vec![Effect::FontChanged]);
+            }
             "black" | "light" => {
                 ui.invoke_close_command();
                 self.settings.black_mode = name == "black";

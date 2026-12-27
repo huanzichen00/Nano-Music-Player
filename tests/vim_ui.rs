@@ -162,6 +162,33 @@ fn desktop_vim_modes() {
     type_keys(&ui, ":mute");
     key(&ui, Key::Escape);
     assert!(!controller.borrow().state.muted);
+    for (prefix, tabs, family) in [
+        (":font", 1, "Helvetica Neue"),
+        (":font ", 2, "JetBrains Mono"),
+        (":font", 3, "Maple Mono"),
+        (":font j", 1, "JetBrains Mono"),
+        (":font ", 4, "Helvetica Neue"),
+    ] {
+        type_keys(&ui, prefix);
+        let before = ui.get_ui_font_family();
+        for _ in 0..tabs {
+            key(&ui, Key::Tab);
+            assert!(ui.get_command_open());
+            assert_eq!(ui.get_ui_font_family(), before);
+        }
+        key(&ui, Key::Return);
+        assert!(!ui.get_command_open());
+        assert_eq!(ui.get_ui_font_family(), family);
+        let saved =
+            nano_music_player::app::config::Settings::load(&directory.path().join("settings.json"))
+                .unwrap();
+        assert_eq!(saved.font.family(), family);
+    }
+    type_keys(&ui, ":font m");
+    key(&ui, Key::Tab);
+    snapshot(&ui, "font-completion");
+    key(&ui, Key::Escape);
+    assert_eq!(ui.get_ui_font_family(), "Helvetica Neue");
     for (enabled, notice) in [
         (false, "Gapless Playback: Off"),
         (true, "Gapless Playback: On"),
