@@ -88,6 +88,10 @@ export component HomeView inherits Rectangle {
     background: DesktopStyle.black-mode ? black : @linear-gradient(155deg, #779487, #334d45 70%, #253a37);
     clip: true;
 
+    if DesktopStyle.black-mode: Image {
+        width: parent.width; height: parent.height; image-fit: cover;
+        source: @image-url("../assets/generated/black-vinyl.png");
+    }
     if !DesktopStyle.black-mode: Rectangle {
         x: -80px * root.s; y: 170px * root.s; width: 350px * root.s; height: 360px * root.s;
         border-radius: 175px * root.s;
