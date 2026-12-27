@@ -93,6 +93,8 @@ func (s *session) execute(r request) reply {
 		}
 		s.reset()
 		return reply{"status": 0}
+	case "ranking":
+		return s.ranking(r.Query)
 	case "createplaylist", "renameplaylist", "deleteplaylist":
 		return s.manage(r, sendPlaylistChange)
 	case "savedartists", "savedalbums", "favorite":
@@ -180,26 +182,32 @@ func lyricReply(code float64, data []byte) reply {
 func songsReply(songs []song, more bool) reply {
 	rows := make([]reply, 0, len(songs))
 	for _, t := range songs {
-		if t.ID <= 0 || t.Title == "" {
-			continue
+		if item := songRow(t); item != nil {
+			rows = append(rows, item)
 		}
-		if len(t.Artists) == 0 {
-			t.Artists = t.LegacyArtists
-		}
-		if t.Album.ID == 0 && t.LegacyAlbum.ID > 0 {
-			t.Album = t.LegacyAlbum
-		}
-		if t.Duration <= 0 {
-			t.Duration = t.LegacyDuration
-		}
-		var artists []string
-		for _, a := range t.Artists {
-			artists = append(artists, a.Name)
-		}
-		rows = append(rows, reply{"id": t.ID, "title": t.Title, "artist": strings.Join(artists, " / "),
-			"album": t.Album.Name, "album_id": max(t.Album.ID, 0), "credits": validCredits(t.Artists), "art": t.Album.PicURL, "ms": max(t.Duration, 0)})
 	}
 	return reply{"songs": rows, "more": more}
+}
+
+func songRow(t song) reply {
+	if t.ID <= 0 || t.Title == "" {
+		return nil
+	}
+	if len(t.Artists) == 0 {
+		t.Artists = t.LegacyArtists
+	}
+	if t.Album.ID == 0 && t.LegacyAlbum.ID > 0 {
+		t.Album = t.LegacyAlbum
+	}
+	if t.Duration <= 0 {
+		t.Duration = t.LegacyDuration
+	}
+	var artists []string
+	for _, a := range t.Artists {
+		artists = append(artists, a.Name)
+	}
+	return reply{"id": t.ID, "title": t.Title, "artist": strings.Join(artists, " / "),
+		"album": t.Album.Name, "album_id": max(t.Album.ID, 0), "credits": validCredits(t.Artists), "art": t.Album.PicURL, "ms": max(t.Duration, 0)}
 }
 
 func playbackURL(id int64, body []byte) reply {
