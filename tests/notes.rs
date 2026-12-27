@@ -105,43 +105,44 @@ fn notes_keyboard_workflow() {
     tap(&ui, "X");
     snapshot(&ui, "edit");
     assert_eq!(notes.get_body(), "hello\nX世界");
-    tap(&ui, ":");
-    assert_eq!(notes.get_body(), "hello\nX世界");
-    type_keys(&ui, "qx");
+    let control = |key: &str| {
+        ui.window()
+            .dispatch_event(WindowEvent::KeyPressed { text: ctrl.into() });
+        tap(&ui, key);
+        ui.window()
+            .dispatch_event(WindowEvent::KeyReleased { text: ctrl.into() });
+    };
+    type_keys(&ui, "12:30：:q");
     tap(&ui, Key::Return);
-    assert_eq!(notes.get_mode(), "edit");
-    tap(&ui, Key::Escape);
-    assert_eq!(notes.get_body(), "hello\nX世界");
-    type_keys(&ui, "::");
-    assert_eq!(notes.get_body(), "hello\nX:世界");
-    tap(&ui, Key::Backspace);
     type_keys(&ui, ":wq");
-    snapshot(&ui, "command");
-    assert_eq!(notes.get_body(), "hello\nX世界");
     tap(&ui, Key::Return);
+    type_keys(&ui, ":q!");
+    tap(&ui, Key::Return);
+    let body = "hello\nX12:30：:q\n:wq\n:q!\n世界";
+    assert_eq!(notes.get_body(), body);
+    control("s");
     let file = dir.path().join("Notes/ideas/plan.txt");
-    assert_eq!(fs::read_to_string(&file).unwrap(), "hello\nX世界");
-    snapshot(&ui, "list");
-    type_keys(&ui, "lno:q");
-    ui.window().dispatch_event(WindowEvent::KeyPressed {
-        text: Key::Shift.into(),
-    });
-    tap(&ui, "!");
-    ui.window().dispatch_event(WindowEvent::KeyReleased {
-        text: Key::Shift.into(),
-    });
+    assert_eq!(fs::read_to_string(&file).unwrap(), body);
+    type_keys(&ui, "unsaved");
+    control("g");
+    snapshot(&ui, "discard");
+    tap(&ui, Key::Escape);
+    assert_eq!(notes.get_mode(), "edit");
+    assert!(notes.get_body().contains("unsaved"));
+    control("g");
     tap(&ui, Key::Return);
     assert_eq!(notes.get_mode(), "list");
-    assert_eq!(fs::read_to_string(&file).unwrap(), "hello\nX世界");
-    type_keys(&ui, "lyes:q");
-    tap(&ui, Key::Return);
-    assert_eq!(fs::read_to_string(&file).unwrap(), "yeshello\nX世界");
+    assert_eq!(fs::read_to_string(&file).unwrap(), body);
+    snapshot(&ui, "list");
+    type_keys(&ui, "lyes");
+    tap(&ui, Key::Escape);
+    assert_eq!(fs::read_to_string(&file).unwrap(), format!("yes{body}"));
     type_keys(&ui, "lchange");
     fs::write(&file, "outside").unwrap();
     tap(&ui, Key::Escape);
     assert_eq!(notes.get_mode(), "edit");
     assert!(!notes.get_error().is_empty());
-    type_keys(&ui, ":q!");
+    control("g");
     tap(&ui, Key::Return);
     assert_eq!(fs::read_to_string(&file).unwrap(), "outside");
     type_keys(&ui, "rupdated");

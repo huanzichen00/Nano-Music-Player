@@ -33,38 +33,10 @@ component NoteButton inherits Rectangle {
 
 export component NotesView inherits Rectangle {
     in property <float> s;
-    private property <bool> editing: Notes.mode == "edit";
+    private property <bool> discarding: Notes.mode == "discard";
+    private property <bool> editing: Notes.mode == "edit" || root.discarding;
+    private property <bool> confirming: Notes.mode == "trash" || root.discarding;
     private property <bool> naming: Notes.mode == "new" || Notes.mode == "rename";
-    private property <string> pending;
-    private property <bool> invalid-command;
-    function cancel-command() {
-        root.pending = "";
-        root.invalid-command = false;
-    }
-    function handle-command(event: KeyEvent) -> EventResult {
-        let key = event.text;
-        if key == Key.Escape { root.cancel-command(); }
-        else if key == Key.Backspace {
-            if root.invalid-command { root.invalid-command = false; }
-            else if root.pending == ":" { root.cancel-command(); }
-            else { root.pending = root.pending == ":q!" ? ":q" : root.pending == ":wq" ? ":w" : ":"; }
-        } else if key == Key.Return {
-            if root.invalid-command { return accept; }
-            if root.pending == ":q!" { root.run("discard",""); }
-            else if root.pending == ":w" { root.run("save",editor.text); }
-            else if root.pending == ":q" || root.pending == ":wq" { root.back(); }
-            else { root.invalid-command = true; }
-        } else if key == ":" && root.pending == ":" && !event.repeat {
-            // Forward only the second colon to the editor as literal punctuation.
-            root.cancel-command();
-            return reject;
-        } else if key == Key.Shift || key == "" || event.repeat || root.invalid-command { return accept; }
-        else if (key == "w" && root.pending == ":")
-            || (key == "q" && (root.pending == ":" || root.pending == ":w"))
-            || (key == "!" && root.pending == ":q") { root.pending += key; }
-        else { root.invalid-command = true; }
-        return accept;
-    }
     private property <string> saved;
     changed editing => { if root.editing { root.saved = Notes.body; } }
     callback unfocus;
@@ -76,7 +48,6 @@ export component NotesView inherits Rectangle {
         else { root.unfocus(); }
     }
     function run(action: string, arg: string) {
-        root.cancel-command();
         Notes.action(action, arg);
         if action == "save" && Notes.error == "" { root.saved = editor.text; }
         if root.editing && Notes.error == "" && action != "save" {
@@ -95,12 +66,13 @@ export component NotesView inherits Rectangle {
         if root.naming { name.select-all(); }
     }
     public function back() {
-        if root.editing { root.run("done", editor.text); }
+        if root.discarding { Notes.mode = "edit"; editor.focus(); }
+        else if root.editing { root.run("done", editor.text); }
         else if Notes.mode == "list" { root.run("up", ""); }
         else { Notes.mode = "list"; Notes.error = ""; root.unfocus(); }
     }
     public function finish() -> bool {
-        if root.editing { root.back(); }
+        if root.editing { Notes.mode = "edit"; root.back(); }
         if root.editing { return false; }
         Notes.active = false; Notes.mode = "list"; root.unfocus();
         return true;
@@ -112,11 +84,15 @@ export component NotesView inherits Rectangle {
     }
     public function handle(event: KeyEvent) -> EventResult {
         let key = event.text;
-        if root.pending != "" { return root.handle-command(event); }
+        if root.discarding {
+            if key == Key.Escape || key == "n" { root.back(); }
+            else if !event.repeat && (key == Key.Return || key == "y") { root.run("discard",""); }
+            return accept;
+        }
         if key == Key.Escape { if !event.repeat { root.back(); } return accept; }
         if root.editing {
             let ctrl = EditorKeys.control-is-meta ? event.modifiers.meta : event.modifiers.control;
-            if key == ":" { root.pending = ":"; return accept; }
+            if ctrl && key == "g" { Notes.mode = "discard"; return accept; }
             if key == Key.Tab || key == Key.Backtab {
                 let change = Notes.indent(editor.text, editor.anchor-position-byte-offset, editor.cursor-position-byte-offset, event.modifiers.shift || key == Key.Backtab);
                 editor.text = change.body;
@@ -226,17 +202,22 @@ export component NotesView inherits Rectangle {
         NoteButton { s: root.s; label: "r  " + I18n.tr("Rename"); clicked => { root.prompt("rename"); } }
         NoteButton { s: root.s; label: "d  " + I18n.tr("Trash"); clicked => { root.prompt("trash"); } }
     }
-    Text {
+    if root.editing: NoteButton {
+        y: 368px * root.s; x: 0px; width: parent.width; s: root.s;
+        label: "Ctrl+G    " + I18n.tr("Discard changes");
+        clicked => { Notes.mode = "discard"; }
+    }
+    if !root.editing: Text {
         y: 380px * root.s; height: 22px * root.s; color: DesktopStyle.secondary; font-size: 11px * root.s;
         horizontal-alignment: center;
-        text: root.editing ? "Tab   ⇧Tab     ·     :q   :wq   :q!   ↵" : "h  ←       j  ↓       k  ↑       l  →";
+        text: "h  ←       j  ↓       k  ↑       l  →";
     }
-    if root.naming || Notes.mode == "trash": Rectangle { background: #0006; TouchArea {} }
+    if root.naming || root.confirming: Rectangle { background: #0006; TouchArea {} }
     dialog := Rectangle {
-        visible: root.naming || Notes.mode == "trash";
+        visible: root.naming || root.confirming;
         x: 10px * root.s; y: 107px * root.s; width: 220px * root.s; height: 143px * root.s;
         border-radius: 12px * root.s; background: DesktopStyle.field;
-        Text { y: 12px * root.s; text: Notes.mode == "trash" ? I18n.tr("Move to Trash?") : Notes.mode == "new" ? I18n.tr("New note") : I18n.tr("Rename");
+        Text { y: 12px * root.s; text: root.discarding ? I18n.tr("Discard changes?") : Notes.mode == "trash" ? I18n.tr("Move to Trash?") : Notes.mode == "new" ? I18n.tr("New note") : I18n.tr("Rename");
             color: DesktopStyle.text; font-weight: 700; font-size: 15px * root.s; horizontal-alignment: center; }
         Rectangle {
             x: 10px * root.s; y: 40px * root.s; height: 32px * root.s; width: 200px * root.s;
@@ -250,26 +231,11 @@ export component NotesView inherits Rectangle {
         HorizontalLayout {
             y: 104px * root.s; height: 36px * root.s;
             NoteButton { s: root.s; label: I18n.tr("Cancel"); clicked => { root.back(); } }
-            NoteButton { s: root.s; label: Notes.mode == "trash" ? I18n.tr("Trash") : I18n.tr("Done"); clicked => { root.run(Notes.mode,name.text); } }
+            NoteButton { s: root.s; label: root.discarding ? I18n.tr("Discard") : Notes.mode == "trash" ? I18n.tr("Trash") : I18n.tr("Done"); clicked => { root.run(Notes.mode,name.text); } }
         }
     }
-    if root.pending != "": Rectangle {
-        x: 7px * root.s; y: 364px * root.s; width: 226px * root.s; height: 36px * root.s;
-        background: #27251f; border-radius: 7px * root.s;
-        border-width: 1px * root.s; border-color: root.invalid-command ? #f96952 : #edb42b;
-        Text {
-            x: 10px * root.s; text: root.pending + "│"; color: #ffda71;
-            font-size: 17px * root.s; font-weight: 700; vertical-alignment: center;
-        }
-        Text {
-            x: 66px * root.s; width: 150px * root.s; text: root.invalid-command ? "?   ⌫   Esc" : "w   q   wq   q!    ↵     Esc";
-            color: root.invalid-command ? #ff947d : #fff9e9; font-size: 12px * root.s;
-            vertical-alignment: center; horizontal-alignment: right;
-        }
-        TouchArea { clicked => { root.cancel-command(); } }
-    }
-    if Notes.error != "" && root.pending == "": Rectangle {
-        y: 354px * root.s; height: 52px * root.s; background: DesktopStyle.field;
+    if Notes.error != "" && !root.discarding: Rectangle {
+        y: (root.editing ? 314px : 354px) * root.s; height: 52px * root.s; background: DesktopStyle.field;
         Text { text: Notes.error; color: #df533b; font-size: 12px * root.s; wrap: word-wrap; horizontal-alignment: center; vertical-alignment: center; }
     }
 }
