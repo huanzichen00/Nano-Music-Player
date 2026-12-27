@@ -3,6 +3,7 @@ mod artwork;
 pub mod controller;
 pub mod geometry;
 mod iphone_sync;
+mod notes;
 pub mod netease_state;
 mod podcast_state;
 pub mod practice;
