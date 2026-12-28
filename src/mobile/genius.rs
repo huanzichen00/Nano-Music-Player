@@ -107,7 +107,7 @@ impl Controller {
                     self.navigation.open(Page::NowPlaying);
                 } else {
                     self.playback.shuffle = false;
-                    self.select(ui, first, ids, false);
+                    self.select_at(ui, 0, ids);
                 }
                 ui.set_genius_stage(2);
                 ui.set_genius_message(

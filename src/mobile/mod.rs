@@ -286,6 +286,27 @@ impl Controller {
         self.playback.current.and_then(|id| self.tracks.get(id))
     }
 
+    fn playing_row(&self) -> Option<usize> {
+        let current = self.playback.current?;
+        let queue = &self.playback.queue;
+        let original = queue.original_slots().nth(queue.position);
+        let mut first = None;
+        for (index, entry) in self.entries.iter().enumerate() {
+            if entry.track != Some(current) {
+                continue;
+            }
+            first.get_or_insert(index);
+            if let Selection::Play { slot, order } = &entry.action
+                && Some(*slot) == original
+                && (first == Some(index) || order.as_ref() == queue.canonical().as_ref())
+            {
+                return Some(index);
+            }
+        }
+        // A different list may still contain the playing song.
+        first
+    }
+
     fn rebuild_rows(&mut self, ui: &MobileWindow) {
         let mut entries = self
             .annotation_rows()
@@ -311,11 +332,13 @@ impl Controller {
         self.thumbnails
             .bind_rows(entries.iter().map(|entry| entry.artwork_id));
         self.entries = entries;
+        let playing = self.playing_row();
         let settings = SettingValues::from(&self.settings);
         let rows = self
             .entries
             .iter()
-            .map(|entry| {
+            .enumerate()
+            .map(|(index, entry)| {
                 let target = match &entry.action {
                     Selection::Setting(target) => Some(target),
                     _ => None,
@@ -324,7 +347,7 @@ impl Controller {
                     title: entry.title.as_str().into(),
                     subtitle: entry.subtitle.as_str().into(),
                     chevron: entry.chevron,
-                    icon: if entry.track.is_some() && entry.track == self.playback.current {
+                    icon: if playing == Some(index) {
                         8
                     } else {
                         entry.icon
@@ -356,11 +379,7 @@ impl Controller {
                 -1
             }
         } else {
-            self.entries
-                .iter()
-                .position(|entry| entry.track.is_some() && entry.track == self.playback.current)
-                .unwrap_or_else(|| self.navigation.selected().min(rows.len() - 1))
-                as i32
+            playing.unwrap_or_else(|| self.navigation.selected().min(rows.len() - 1)) as i32
         };
         ui.set_navigation_key(format!("{:?}", self.navigation.current()).into());
         self.row_model = Rc::new(VecModel::from(rows));
@@ -389,13 +408,11 @@ impl Controller {
         self.navigation.select(index);
         match selection {
             Selection::Open(page) => self.navigate(ui, page),
-            Selection::Play {
-                track,
-                order,
-                shuffle,
-            } => {
-                self.select(ui, track, order.to_vec(), shuffle);
+            Selection::Shuffle(order) => {
+                self.playback.shuffle = true;
+                self.select_at(ui, rand::random_range(0..order.len()), order.to_vec());
             }
+            Selection::Play { slot, order } => self.select_at(ui, slot, order.to_vec()),
             Selection::Command(command) => self.command(ui, command),
             Selection::Setting(setting) => self.apply_setting(ui, setting),
             Selection::EditPlaylist(id) => self.open_playlist_editor(ui, Some(id)),
@@ -439,12 +456,11 @@ impl Controller {
         self.present_track(ui);
     }
 
-    fn select(&mut self, ui: &MobileWindow, id: usize, order: Vec<usize>, shuffle: bool) {
-        if id >= self.tracks.len() {
+    fn select_at(&mut self, ui: &MobileWindow, slot: usize, order: Vec<usize>) {
+        if order.get(slot).is_none_or(|&id| id >= self.tracks.len()) {
             return;
         }
-        self.playback.shuffle = shuffle || self.playback.shuffle;
-        let load = self.playback.select(id, order);
+        let load = self.playback.select_at(slot, order);
         self.navigation.open(Page::NowPlaying);
         self.load_user(ui, load);
     }
@@ -566,9 +582,9 @@ impl Controller {
                 _ => None,
             });
             if let Some(order) = scope.filter(|order| !order.is_empty()) {
-                self.select(ui, order[0], order.to_vec(), false);
+                self.select_at(ui, 0, order.to_vec());
             } else if !self.tracks.is_empty() {
-                self.select(ui, 0, (0..self.tracks.len()).collect(), false);
+                self.select_at(ui, 0, (0..self.tracks.len()).collect());
             }
             return;
         }

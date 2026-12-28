@@ -23,11 +23,8 @@ const TRANSFER_PAGE: &str = "Computer Transfer";
 #[derive(Debug, Clone, PartialEq)]
 pub enum Selection {
     Open(Page),
-    Play {
-        track: usize,
-        order: Rc<[usize]>,
-        shuffle: bool,
-    },
+    Shuffle(Rc<[usize]>),
+    Play { slot: usize, order: Rc<[usize]> },
     Command(&'static str),
     Setting(Setting),
     EditPlaylist(i64),
@@ -381,20 +378,12 @@ pub(super) fn append_songs(
     shuffle_label: &str,
     title: impl Fn(&Track) -> &str,
 ) {
-    let Some(&first) = order.first() else {
+    if order.is_empty() {
         return;
-    };
+    }
     let order: Rc<[usize]> = order.into();
-    rows.push(row(
-        shuffle_label,
-        0,
-        Selection::Play {
-            track: first,
-            order: order.clone(),
-            shuffle: true,
-        },
-    ));
-    rows.extend(order.iter().map(|&index| Entry {
+    rows.push(row(shuffle_label, 0, Selection::Shuffle(order.clone())));
+    rows.extend(order.iter().enumerate().map(|(slot, &index)| Entry {
         title: title(&tracks[index]).into(),
         subtitle: tracks[index].artist.clone(),
         icon: 0,
@@ -402,9 +391,8 @@ pub(super) fn append_songs(
         artwork_id: None,
         track: Some(index),
         action: Selection::Play {
-            track: index,
+            slot,
             order: order.clone(),
-            shuffle: false,
         },
     }));
 }
@@ -485,7 +473,7 @@ mod tests {
             .map(|id| track(&format!("Song {id}"), "Artist", "Album", ""))
             .collect::<Vec<_>>();
         let rows = song_rows(&tracks, &Page::Songs(Filter::All), "");
-        let Selection::Play { order: first, .. } = &rows[0].action else {
+        let Selection::Shuffle(first) = &rows[0].action else {
             panic!("shuffle row")
         };
         for row in &rows[1..] {
@@ -615,20 +603,12 @@ mod tests {
         let rows = navigation.rows(&tracks, "  MATCH  ", &[]);
         assert_eq!(rows.len(), 3);
         assert_eq!(rows[0].track, None);
-        assert_eq!(
-            rows[0].action,
-            Selection::Play {
-                track: 1,
-                order: vec![1, 3].into(),
-                shuffle: true
-            }
-        );
+        assert_eq!(rows[0].action, Selection::Shuffle(vec![1, 3].into()));
         assert_eq!(
             rows[2].action,
             Selection::Play {
-                track: 3,
+                slot: 1,
                 order: vec![1, 3].into(),
-                shuffle: false
             }
         );
         assert!(navigation.rows(&tracks, "no results", &[]).is_empty());
@@ -677,9 +657,8 @@ mod tests {
         assert_eq!(
             rows[2].action,
             Selection::Play {
-                track: 1,
+                slot: 0,
                 order: vec![1, 0].into(),
-                shuffle: false
             }
         );
         assert_eq!(rows.last().unwrap().action, Selection::DeletePlaylist(17));
