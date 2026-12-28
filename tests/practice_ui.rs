@@ -154,6 +154,17 @@ fn desktop_practice_panel_owns_pointer_input_and_edits_points_in_both_modes() {
         ));
         ui.show().unwrap();
         snapshot(&ui, &format!("player-{device}"));
+        ui.set_overlay_visible(true);
+        let frame = ui.window().take_snapshot().unwrap();
+        // At 30%, the marker belongs under the knob center (21 + 198 * 0.3).
+        let center = point(&ui, 80.4, 136.0);
+        let offset = (center.y as usize * frame.width() as usize + center.x as usize) * 4;
+        assert_eq!(
+            &frame.as_bytes()[offset..offset + 3],
+            &[0x94, 0xee, 0xff],
+            "practice marker should line up with seek position (device={device})"
+        );
+        ui.set_overlay_visible(false);
         click(&ui, 212.0, 34.0);
         assert!(
             ui.get_practice_open(),

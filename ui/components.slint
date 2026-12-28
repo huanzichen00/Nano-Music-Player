@@ -53,6 +53,9 @@ export component NanoSlider inherits Rectangle {
     in property <bool> enabled: true;
     in property <bool> touch-mode: false;
     in property <length> handle-size: 22px * root.s;
+    public pure function handle-center(fraction: float) -> length {
+        return root.handle-size / 2 + (root.width - root.handle-size) * clamp(fraction, 0, 1);
+    }
     callback changed(float);
     height: 22px * s;
     background: transparent;
@@ -70,7 +73,7 @@ export component NanoSlider inherits Rectangle {
     handle := Rectangle {
         width: root.handle-size; height: self.width;
         y: (parent.height - self.height) / 2;
-        x: (root.width - self.width) * clamp(root.value, 0, 1);
+        x: root.handle-center(root.value) - self.width / 2;
         border-radius: self.width / 2;
         background: transparent;
         Image { x: 0px; y: 0px; width: parent.width; height: parent.height; source: @image-url("../assets/icons/slider-knob.svg"); image-fit: contain; }

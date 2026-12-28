@@ -158,11 +158,11 @@ export component NowPlayingView inherits Rectangle {
                 Text { x: parent.width - 63px * root.s; y: 7px * root.s; width: 54px * root.s; height: 18px * root.s; text: root.duration; horizontal-alignment: right; font-size: 12px * root.s; font-weight: 700; color: white; }
                 for point in root.practice-markers: Rectangle {
                     visible: root.practice-available && root.practice-enabled;
-                    x: 11px * root.s + clamp(point.progress, 0, 1) * (parent.width - 22px * root.s);
+                    x: seek-slider.x + seek-slider.handle-center(point.progress) - self.width / 2;
                     y: 51px * root.s; width: 2px * root.s; height: 6px * root.s;
                     background: #94eeff;
                 }
-                NanoSlider { x: 11px * root.s; y: 28px * root.s; width: parent.width - 22px * root.s; s: root.s; touch-mode: root.touch-mode; handle-size: 20px * root.s; value: root.progress; enabled: root.has-track; changed(value) => { root.seek-changed(value); } }
+                seek-slider := NanoSlider { x: 11px * root.s; y: 28px * root.s; width: parent.width - 22px * root.s; s: root.s; touch-mode: root.touch-mode; handle-size: 20px * root.s; value: root.progress; enabled: root.has-track; changed(value) => { root.seek-changed(value); } }
             }
             Rectangle {
                 x: 0px; y: 60px * root.s; width: parent.width; height: 42px * root.s;
