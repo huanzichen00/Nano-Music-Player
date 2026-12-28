@@ -6,6 +6,10 @@ pub(crate) fn at(line: Option<&Line>, position: f64) -> LyricHighlight {
     else {
         return LyricHighlight::default();
     };
+    from_range(line, range)
+}
+
+pub(crate) fn from_range(line: &Line, range: std::ops::Range<usize>) -> LyricHighlight {
     LyricHighlight {
         before: line.text[..range.start].into(),
         current: line.text[range.clone()].into(),

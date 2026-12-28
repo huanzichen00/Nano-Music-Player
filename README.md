@@ -183,7 +183,7 @@ Automatic discovery checks a same-name `.lrc` beside the audio first, then `.txt
 
 LRC supports repeated timestamps, decimal fractions, positive/negative offsets, UTF-8, UTF-16 and GBK sidecars. The current line follows the audio engine's playback position and scrolls into view. Seeking updates the highlight.
 
-**Word highlighting** starts automatically when enhanced LRC or NetEase YRC supplies word timing. Now Playing and presentation mode mark the current word in bright cyan. For example, `[00:01.00]<00:01.00>Night <00:01.50>sky<00:02.00>` highlights “Night” at 1 second, “sky” at 1.5 seconds and clears the word highlight at 2 seconds. Ordinary LRC still highlights whole lines. Translations and romaji stay aligned by line. Reimport any enhanced LRC you manually imported with an older version to restore its word timing.
+**Word highlighting** starts automatically when enhanced LRC or NetEase YRC supplies word timing. Now Playing and presentation mode mark the current word in bright cyan. For example, `[00:01.00]<00:01.00>Night <00:01.50>sky<00:02.00>` highlights “Night” at 1 second, “sky” at 1.5 seconds and clears the word highlight at 2 seconds. For line-only LRC, the desktop portrait player estimates word timing from the line duration and stops highlighting during extended breaks. Estimates may differ from the vocals. Translations and romaji stay aligned by line. Reimport any enhanced LRC you manually imported with an older version to restore its word timing.
 
 Songs without lyrics or artwork still play normally and show an appropriate fallback. Unsupported SYLT timestamp units fall back to plain lyrics.
 

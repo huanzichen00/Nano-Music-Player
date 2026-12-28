@@ -2128,3 +2128,94 @@ fn reports_completion_and_exit_once_and_drops_disabled_or_unowned_listens() {
         assert!(rx.try_recv().is_err());
     }
 }
+
+#[test]
+fn now_playing_follows_words_with_line_only_cloud_lyrics_and_translation() {
+    let (_dir, ui, c, rx) = fixture();
+    search(&ui, &c, &rx);
+    {
+        let mut c = c.borrow_mut();
+        c.state.device_mode = true;
+        c.state.language = Language::English;
+        let first = &mut c.state.navigation.catalog_mut().unwrap().songs[0];
+        first.ms = 212_000;
+        first.title = "Between Stations".into();
+        first.artist = "Northbound".into();
+        first.album = "Night Lines".into();
+    }
+    ui.window().set_size(slint::LogicalSize::new(460., 914.));
+    ui.invoke_item_clicked(0);
+    let (token, _) = rx.try_recv().unwrap();
+    let original = Lyrics::parse(
+        "[01:20]Windows glow after midnight\n[01:24]The platform empties\n[01:27]One last train heads west\n[01:31]夜色渐深",
+    );
+    let annotations = Annotations::aligned(
+        &original,
+        "[01:20]午夜过后，窗灯依然亮着\n[01:24]站台渐空\n[01:27]末班列车向西驶去",
+        "",
+    );
+    c.borrow_mut().state.notice.clear();
+    receive(
+        &c,
+        &ui,
+        token,
+        Event::Lyrics {
+            original,
+            annotations,
+        },
+    );
+    assert_eq!(ui.get_screen(), 2);
+    assert!(ui.get_translation_visible() && !ui.get_presentation_mode());
+    let id = c.borrow().state.current.unwrap();
+    let mut previous_x = None;
+    for (position, word) in [
+        (80.5, "Windows"),
+        (81.5, "glow"),
+        (82.5, "after"),
+        (83.5, "midnight"),
+        (84.0, "The"),
+        (81.5, "glow"),
+    ] {
+        {
+            let mut c = c.borrow_mut();
+            c.handle_audio_event(
+                &ui,
+                AudioEvent::Progress {
+                    id,
+                    position,
+                    status: PlaybackStatus::Playing,
+                    observed_at: Instant::now(),
+                },
+            );
+            c.sync(&ui);
+        }
+        assert_eq!(ui.get_lyric_highlight().current, word);
+        let shot = ui.window().take_snapshot().unwrap();
+        let x = shot
+            .as_slice()
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| [p.r, p.g, p.b] == [101, 239, 255])
+            .map(|(pixel, _)| pixel % shot.width() as usize)
+            .min()
+            .expect("visible cyan word on the playback page");
+        if ui.get_active_lyric() == 0 {
+            if let Some(previous) = previous_x {
+                assert!(x > previous);
+            }
+            previous_x = Some(x);
+            snapshot(&ui, &format!("now-playing-{word}.png"));
+        } else {
+            previous_x = None;
+        }
+    }
+    assert_eq!(
+        ui.get_translated_lines().row_data(0).unwrap(),
+        "午夜过后，窗灯依然亮着"
+    );
+    assert!(
+        c.borrow().state.playing_track().unwrap().lyrics.timed[0]
+            .words
+            .is_empty()
+    );
+}

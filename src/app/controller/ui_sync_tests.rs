@@ -249,8 +249,9 @@ fn word_highlight_tracks_paused_seeks_and_clears_without_rebuilding_lines() {
     let directory = tempfile::tempdir().unwrap();
     let mut controller = fixture(directory.path());
     controller.state.tracks[0].lyrics =
-        Lyrics::parse("[00:01]<00:01.1>夜<00:01.5>空 <00:02>**blue**<00:03>\n[00:04]plain");
+        Lyrics::parse("[00:01]<00:01.1>夜<00:01.5>空 <00:02>**blue**<00:03>\n[00:04]plain words");
     controller.state.status = PlaybackStatus::Paused;
+    controller.state.navigation.open(Screen::NowPlaying);
     let ui = AppWindow::new().unwrap();
     controller.initialize(&ui);
     let lines = ui.get_lyric_lines();
@@ -261,14 +262,16 @@ fn word_highlight_tracks_paused_seeks_and_clears_without_rebuilding_lines() {
         (1.5, "空 "),
         (2.5, "**blue**"),
         (3.0, ""),
-        (4.0, ""),
+        (4.0, "plain"),
+        (5.5, "words"),
+        (7.0, ""),
         (1.1, "夜"),
     ] {
         controller.state.position = position;
         controller.sync(&ui);
         let word = ui.get_lyric_highlight();
         assert_eq!(word.current, expected);
-        if !expected.is_empty() {
+        if !expected.is_empty() && position < 4.0 {
             assert_eq!(
                 format!("{}{}{}", word.before, word.current, word.after),
                 "夜空 **blue**"
@@ -278,5 +281,34 @@ fn word_highlight_tracks_paused_seeks_and_clears_without_rebuilding_lines() {
     }
     controller.state.current = Some(1);
     controller.sync(&ui);
-    assert_eq!(ui.get_lyric_highlight().current, "");
+    assert_eq!(ui.get_lyric_highlight().current, "First");
+}
+
+#[test]
+fn estimated_words_respect_unicode_line_boundaries_and_track_end() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut controller = fixture(directory.path());
+    let track = &mut controller.state.tracks[0];
+    track.lyrics = Lyrics::parse("[00:00]夜，空！\n[00:02]…\n[00:04]don't stop");
+    track.duration = 5.0;
+    let estimate = &mut controller.estimated_words;
+    for (position, expected) in [
+        (0.0, "夜"),
+        (1.0, "空"),
+        (2.0, ""),
+        (4.0, "don't"),
+        (4.5, "stop"),
+        (5.0, ""),
+        (0.5, "夜"),
+    ] {
+        let index = track.lyrics.active(position).unwrap();
+        let word = estimate.highlight(track, index, position);
+        assert_eq!(word.current, expected);
+        if !expected.is_empty() {
+            assert_eq!(
+                format!("{}{}{}", word.before, word.current, word.after),
+                track.lyrics.timed[index].text
+            );
+        }
+    }
 }

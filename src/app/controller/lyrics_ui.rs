@@ -1,4 +1,54 @@
 use super::*;
+use crate::{library::Track, shared::lyric_highlight, ui::LyricHighlight};
+use unicode_segmentation::UnicodeSegmentation;
+
+/// Only the portrait player estimates missing word times. Keep the source
+/// unchanged for the editor, annotations and other lyric views.
+#[derive(Default)]
+pub(super) struct EstimatedWords {
+    text: String,
+    ranges: Vec<std::ops::Range<usize>>,
+}
+
+impl EstimatedWords {
+    pub(super) fn highlight(
+        &mut self,
+        track: &Track,
+        index: usize,
+        position: f64,
+    ) -> LyricHighlight {
+        let lines = &track.lyrics.timed;
+        let line = &lines[index];
+        if !line.words.is_empty() {
+            // A rest in an exact timeline must stay silent.
+            return lyric_highlight::at(Some(line), position);
+        }
+        if self.text != line.text {
+            self.text.clone_from(&line.text);
+            self.ranges.clear();
+            self.ranges.extend(
+                line.text
+                    .unicode_word_indices()
+                    .map(|(start, word)| start..start + word.len()),
+            );
+        }
+        let count = self.ranges.len();
+        let end = lines.get(index + 1).map_or_else(
+            || (track.duration * 1000.0).round() as i64,
+            |next| next.at_ms,
+        );
+        let elapsed = ((position * 1000.0).round() as i64).saturating_sub(line.at_ms);
+        // Don't stretch a short phrase over a long instrumental break or outro.
+        let span = end
+            .saturating_sub(line.at_ms)
+            .min((count as i64 * 1200).max(3000));
+        if count == 0 || elapsed < 0 || elapsed >= span {
+            return LyricHighlight::default();
+        }
+        let slot = (elapsed as u128 * count as u128 / span as u128) as usize;
+        lyric_highlight::from_range(line, self.ranges[slot].clone())
+    }
+}
 
 impl Controller {
     pub(super) fn start_romaji(&mut self, ui: &AppWindow, id: usize) {

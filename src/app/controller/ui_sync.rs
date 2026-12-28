@@ -985,12 +985,20 @@ impl Controller {
         }
         let active = track.and_then(|t| t.lyrics.active(self.state.position));
         ui.set_active_lyric(active.map_or(-1, |index| index as i32));
-        ui.set_lyric_highlight(crate::shared::lyric_highlight::at(
-            track
-                .zip(active)
-                .map(|(track, index)| &track.lyrics.timed[index]),
-            self.state.position,
-        ));
+        let highlight = match track.zip(active) {
+            Some((track, index))
+                if *screen == Screen::NowPlaying && !self.state.presentation_mode =>
+            {
+                self.estimated_words
+                    .highlight(track, index, self.state.position)
+            }
+            Some((track, index)) => crate::shared::lyric_highlight::at(
+                Some(&track.lyrics.timed[index]),
+                self.state.position,
+            ),
+            None => Default::default(),
+        };
+        ui.set_lyric_highlight(highlight);
         if self.state.lyrics_visible
             && (active != self.last_lyric || (scale - self.last_scale).abs() > 0.01)
         {
