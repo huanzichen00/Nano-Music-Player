@@ -195,6 +195,15 @@ impl Controller {
         state.font = settings.font;
         state.always_on_top = settings.always_on_top;
         state.cover_wallpaper = settings.cover_wallpaper;
+        // Ignore stale layouts without losing unrelated preferences.
+        if settings.home_order.len() == state.home_order.len()
+            && state
+                .home_order
+                .iter()
+                .all(|id| settings.home_order.contains(id))
+        {
+            state.home_order.copy_from_slice(&settings.home_order);
+        }
         state.smooth_slides = settings.smooth_slides;
         state.romaji_visible = settings.romaji_visible;
         state.netease_reporting = settings.netease_reporting;

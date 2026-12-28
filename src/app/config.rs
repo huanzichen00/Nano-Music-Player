@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 #[derive(Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Settings {
+    pub home_order: Vec<usize>,
     pub language: super::i18n::Language,
     pub font: super::typography::Font,
     pub always_on_top: bool,
@@ -39,6 +40,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            home_order: (0..11).collect(),
             language: super::i18n::Language::English,
             font: super::typography::Font::Classic,
             always_on_top: true,

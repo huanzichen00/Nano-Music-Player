@@ -428,6 +428,27 @@ pub fn connect(ui: &AppWindow, controller: &Rc<RefCell<Controller>>) {
     });
     let weak = ui.as_weak();
     let state = controller.clone();
+    ui.on_home_swap(move |from, to| {
+        if let Some(ui) = weak.upgrade() {
+            let mut controller = state.borrow_mut();
+            let state = &mut controller.state;
+            let (from, to) = (from as usize, to as usize);
+            if state.navigation.current().screen != Screen::Home
+                || from == to
+                || from >= state.home_order.len()
+                || to >= state.home_order.len()
+                || to / 6 != state.home_page
+            {
+                return;
+            }
+            state.home_order.swap(from, to);
+            state.navigation.select(to % 6);
+            controller.save_settings(&ui);
+            controller.sync(&ui);
+        }
+    });
+    let weak = ui.as_weak();
+    let state = controller.clone();
     ui.on_home_swipe(move |next| {
         if let Some(ui) = weak.upgrade() {
             let mut state = state.borrow_mut();

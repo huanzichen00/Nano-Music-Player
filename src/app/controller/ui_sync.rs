@@ -447,6 +447,15 @@ impl Controller {
         ui.set_ui_font_family(self.state.font.family().into());
         ui.set_keep_on_top(self.state.always_on_top);
         ui.set_selected(self.state.navigation.selected() as i32);
+        if !ui
+            .get_home_order()
+            .iter()
+            .eq(self.state.home_order.map(|id| id as i32))
+        {
+            ui.set_home_order(ModelRc::new(VecModel::from(
+                self.state.home_order.map(|id| id as i32).to_vec(),
+            )));
+        }
         ui.set_home_page(self.state.home_page as i32);
         ui.set_clock_text(chrono::Local::now().format("%-I:%M %p").to_string().into());
         self.sync_device_status(ui);

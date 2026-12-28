@@ -8,20 +8,23 @@ impl State {
         let selected = self.navigation.selected();
         match self.navigation.current().screen {
             Screen::Home => {
-                let screen = match (self.home_page, selected) {
-                    (0, 0) => Screen::Music,
-                    (0, 1) => Screen::Videos,
-                    (0, 2) => Screen::NetEase(crate::app::navigation::NetEasePage::Home),
-                    (0, 3) => {
+                let Some(&icon) = self.home_order.get(self.home_page * 6 + selected) else {
+                    return Vec::new();
+                };
+                let screen = match icon {
+                    0 => Screen::Music,
+                    1 => Screen::Videos,
+                    2 => Screen::NetEase(crate::app::navigation::NetEasePage::Home),
+                    3 => {
                         self.notice.clear();
                         Screen::Podcasts(PodcastPage::Home)
                     }
-                    (0, 4) => Screen::Placeholder("Photos".into()),
-                    (0, _) => Screen::Placeholder("Radio".into()),
-                    (_, 0) => Screen::Placeholder("Clock".into()),
-                    (_, 1) => Screen::Settings,
-                    (_, 2) => Screen::Statistics(StatisticsPage::Home),
-                    (_, 4) => return vec![Effect::OpenNotes],
+                    4 => Screen::Placeholder("Photos".into()),
+                    5 => Screen::Placeholder("Radio".into()),
+                    6 => Screen::Placeholder("Clock".into()),
+                    7 => Screen::Settings,
+                    8 => Screen::Statistics(StatisticsPage::Home),
+                    10 => return vec![Effect::OpenNotes],
                     _ => Screen::Placeholder("Fitness".into()),
                 };
                 self.navigation.open(screen);

@@ -190,6 +190,7 @@ impl Controller {
                 (size.width, size.height)
             };
         self.settings = Settings {
+            home_order: self.state.home_order.to_vec(),
             language: self.state.language,
             font: self.state.font,
             always_on_top: self.state.always_on_top,

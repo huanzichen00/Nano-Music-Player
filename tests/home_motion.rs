@@ -221,4 +221,102 @@ fn home_pages_render_real_intermediate_frames_and_ignore_boundary_momentum() {
     i_slint_backend_testing::mock_elapsed_time(Duration::ZERO);
     i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(200));
     assert_eq!(keyboard_ui.get_home_transition_offset(), 0.0);
+
+    use nano_music_player::app::navigation::Screen;
+    let ui = &keyboard_ui;
+    let point = |x: f32, y: f32| {
+        let size = ui.window().size().to_logical(ui.window().scale_factor());
+        let scale = ui.get_display_scale();
+        let content = ui.get_content_height();
+        let body = if ui.get_device_mode() {
+            296.0 * 76.5 / 39.6
+        } else {
+            432.0
+        };
+        let top = size.height - content + (content - body * scale) / 2.0;
+        slint::LogicalPosition::new(
+            (size.width - 240.0 * scale) / 2.0 + x * scale,
+            top + (y + if ui.get_device_mode() { 36.0 } else { 0.0 }) * scale,
+        )
+    };
+    let wait = |ms| i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(ms));
+    let press = |x| {
+        ui.window().dispatch_event(WindowEvent::PointerPressed {
+            position: point(x, 90.),
+            button: PointerEventButton::Left,
+        })
+    };
+    let drag = |x, y| {
+        ui.window().dispatch_event(WindowEvent::PointerMoved {
+            position: point(x, y),
+        })
+    };
+    let release = |x, y| {
+        ui.window().dispatch_event(WindowEvent::PointerReleased {
+            position: point(x, y),
+            button: PointerEventButton::Left,
+        })
+    };
+    let order = || controller.borrow().state.home_order;
+    press(64.);
+    wait(150);
+    wait(400);
+    drag(176., 90.);
+    save(&ui.window().take_snapshot().unwrap(), "home-drag");
+    release(176., 90.);
+    assert_eq!(order(), [1, 0, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    assert_eq!(ui.get_selected(), 1);
+
+    // Carry Music to the second page, swapping with Settings.
+    press(176.);
+    wait(150);
+    wait(400);
+    drag(233., 90.);
+    wait(0);
+    wait(500);
+    assert_eq!(ui.get_home_page(), 1);
+    wait(0);
+    wait(200);
+    drag(176., 90.);
+    release(176., 90.);
+    assert_eq!(order(), [1, 7, 2, 3, 4, 5, 6, 0, 8, 9, 10]);
+    let saved = order();
+    press(176.);
+    wait(150);
+    wait(400);
+    drag(176., 320.);
+    release(176., 320.);
+    assert_eq!(order(), saved);
+    assert_eq!(ui.get_screen(), 0);
+    press(176.);
+    release(176., 90.);
+    assert_eq!(
+        controller.borrow().state.navigation.current().screen,
+        Screen::Music
+    );
+
+    let restored = std::rc::Rc::new(std::cell::RefCell::new(Controller::new(
+        dir.path().to_owned(),
+    )));
+    assert_eq!(restored.borrow().state.home_order, saved);
+    let reopened = AppWindow::new().unwrap();
+    connect(&reopened, &restored);
+    restored.borrow_mut().initialize(&reopened);
+    reopened.show().unwrap();
+    reopened.invoke_focus_screen();
+    for key in [
+        slint::platform::Key::RightArrow,
+        slint::platform::Key::Return,
+    ] {
+        reopened
+            .window()
+            .dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+        reopened
+            .window()
+            .dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+    }
+    assert_eq!(
+        restored.borrow().state.navigation.current().screen,
+        Screen::Settings
+    );
 }

@@ -116,6 +116,8 @@ The macOS packaging script uses Go 1.22 or later to build and bundle `nano-netea
 | Application | Cmd/Ctrl + 1 / 2 | Device Mode / Screen Mode |
 | Application | Cmd/Ctrl + Plus / Minus | Zoom; Cmd/Ctrl + Equals also zooms in |
 
+On desktop, hold a Home icon for about 0.35 seconds until it lifts, then drop it on another icon to swap them. Pause at the left or right edge to change pages. Drop on empty space to cancel. The layout is saved automatically.
+
 **Home** (the round bezel button, or Shift + H outside text entry) returns to the Home screen through in-app dialogs. In Genius, **H / Left / Escape** closes the preview and **L / Right / Enter** creates or retries the playlist, then plays a ready result. Configured navigation bindings apply there too. Home hides an unfinished playlist draft; **New Playlist** resumes it. A save already started finishes in the background.
 
 On desktop, **B** toggles the device-information panel. **D** opens a rounded Track Details dialog for the selected song, or the playing song when no song row is selected. Its title, artist and album begin at the start of the full text; long fields then scroll smoothly to the end and back, while short or empty fields stay still. The displayed song stays pinned when playback changes. Escape or Backspace closes the dialog before navigating the underlying page; Home closes it and returns Home. B/D respect text editing, other dialogs and custom bindings.
