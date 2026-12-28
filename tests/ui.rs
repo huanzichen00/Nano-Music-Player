@@ -1748,3 +1748,36 @@ fn actual_slint_key_capture_search_focus_scroll_and_display_modes() {
     }
     ui.hide().unwrap();
 }
+
+#[test]
+fn playback_sliders_keep_the_grab_offset_and_ignore_stationary_presses() {
+    i_slint_backend_testing::init_no_event_loop();
+    let ui = AppWindow::new().unwrap();
+    ui.set_screen(2);
+    ui.set_has_track(true);
+    ui.set_overlay_visible(true);
+    ui.set_progress(0.5);
+    ui.set_muted(true);
+    ui.show().unwrap();
+    ui.window().set_size(slint::LogicalSize::new(240.0, 432.0));
+    let seeks = Rc::new(RefCell::new(Vec::new()));
+    let received = seeks.clone();
+    ui.on_seek_changed(move |v| received.borrow_mut().push(v));
+    let volumes = Rc::new(RefCell::new(Vec::new()));
+    let received = volumes.clone();
+    ui.on_volume_changed(move |v| received.borrow_mut().push(v));
+
+    click(&ui, 128.0, 121.0);
+    click(&ui, 34.0, 413.0);
+    assert!(seeks.borrow().is_empty(), "pressing the knob must not seek");
+    assert!(volumes.borrow().is_empty(), "pressing must not unmute");
+
+    // The seek knob travels 198 logical pixels and the volume knob travels 160.
+    drag(&ui, (128.0, 121.0), (78.5, 121.0));
+    drag(&ui, (34.0, 413.0), (74.0, 413.0));
+    for values in [&seeks, &volumes] {
+        assert!((values.borrow().last().unwrap() - 0.25).abs() < 0.001);
+    }
+    click(&ui, 219.0, 121.0);
+    assert_eq!(seeks.borrow().last(), Some(&1.0));
+}

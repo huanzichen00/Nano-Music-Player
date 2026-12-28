@@ -86,14 +86,28 @@ export component NanoSlider inherits Rectangle {
         x: 0px; y: root.touch-mode ? (root.height - max(root.height, 44px)) / 2 : 0px;
         width: root.width; height: root.touch-mode ? max(root.height, 44px) : root.height;
         enabled: root.enabled;
-        property <float> pressed-value;
-        pointer-event(event) => {
-            if (event.button == PointerEventButton.left && event.kind == PointerEventKind.down) {
-                self.pressed-value = clamp((self.mouse-x - handle.width / 2) / (root.width - handle.width), 0, 1);
-                root.changed(self.pressed-value);
+        property <length> grab-offset;
+        property <float> last-value;
+        function update-value() {
+            let next = clamp((self.mouse-x - self.grab-offset) / max(1px, root.width - handle.width), 0, 1);
+            if next != self.last-value {
+                self.last-value = next;
+                root.changed(next);
             }
         }
-        moved => { if self.pressed { root.changed(clamp(self.pressed-value + (self.mouse-x - self.pressed-x) / (root.width - handle.width), 0, 1)); } }
+        pointer-event(event) => {
+            if (event.button == PointerEventButton.left && event.kind == PointerEventKind.down) {
+                self.last-value = root.value;
+                if self.mouse-x >= handle.x && self.mouse-x <= handle.x + handle.width {
+                    // Grabbing the knob should neither seek nor unmute.
+                    self.grab-offset = self.mouse-x - handle.x;
+                } else {
+                    self.grab-offset = handle.width / 2;
+                    self.update-value();
+                }
+            }
+        }
+        moved => { if self.pressed { self.update-value(); } }
     }
 }
 
