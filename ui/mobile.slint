@@ -1,3 +1,5 @@
+import { LyricHighlight } from "lyric-text.slint";
+export { LyricHighlight }
 import { HomeView } from "home.slint";
 import { LibraryView, LibraryRow, GeniusRow } from "library.slint";
 import { NowPlayingView } from "now-playing.slint";
@@ -57,6 +59,7 @@ export component MobileWindow inherits Window {
     in property <string> repeat-mode: "Off";
     in property <[string]> lyric-lines;
     in property <int> active-lyric: -1;
+    in property <LyricHighlight> lyric-highlight;
     in property <bool> timed-lyrics;
     in property <[string]> translated-lines;
     in property <[string]> romaji-lines;
@@ -305,6 +308,7 @@ export component MobileWindow inherits Window {
                     shuffle: root.shuffle; repeat-mode: root.repeat-mode;
                     overlay-visible: root.overlay-visible; lyrics-visible: root.lyrics-visible;
                     lyric-lines: root.lyric-lines; active-lyric: root.active-lyric;
+                    lyric-highlight: root.lyric-highlight;
                     translated-lines: root.translated-lines; translation-visible: root.translation-visible;
                     romaji-lines: root.romaji-lines; romaji-visible: root.romaji-visible;
                     lyric-scroll-y <=> root.lyric-scroll-y;

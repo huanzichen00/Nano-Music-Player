@@ -121,11 +121,16 @@ fn playlist_edit_lyric_save_rating_and_delete_survive_a_real_controller_restart(
     controller.navigate(&ui, Page::Lyrics(0));
     controller.annotation_command(&ui, "lyric-edit");
     assert!(ui.get_lyric_editor_open());
-    let source = "[00:01.250]First line\n[00:02.500]中文 日本語";
+    let source = "[00:00.000]<00:00.000>First <00:00.050>line\n[00:02.500]中文 日本語";
     ui.set_lyric_editor_text(source.into());
     controller.lyric_editor_command(&ui, "save");
     pump_until(&mut controller, &ui, |_, ui| !ui.get_lyric_editor_open());
     assert_eq!(controller.tracks[0].lyrics, Lyrics::parse(source));
+    controller.playback.current = Some(0);
+    controller.playback.position = 0.05;
+    controller.present_track(&ui);
+    controller.present(&ui);
+    assert_eq!(ui.get_lyric_highlight().current, "line");
     controller.rate_track(&ui, 5);
     drop(controller);
 

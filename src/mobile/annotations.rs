@@ -556,17 +556,26 @@ fn editable_lyrics(lyrics: &Lyrics) -> String {
     if lyrics.timed.is_empty() {
         return lyrics.plain.join("\n");
     }
+    fn timestamp(ms: i64) -> String {
+        format!("{:02}:{:02}.{:03}", ms / 60_000, ms / 1000 % 60, ms % 1000)
+    }
     lyrics
         .timed
         .iter()
         .map(|line| {
-            format!(
-                "[{:02}:{:02}.{:03}]{}",
-                line.at_ms / 60_000,
-                line.at_ms / 1000 % 60,
-                line.at_ms % 1000,
-                line.text
-            )
+            let mut row = format!("[{}]", timestamp(line.at_ms));
+            let mut cursor = 0;
+            for cue in &line.words {
+                if let Some(segment) = line.text.get(cursor..cue.byte) {
+                    row.push_str(segment);
+                    row.push('<');
+                    row.push_str(&timestamp(cue.at_ms));
+                    row.push('>');
+                    cursor = cue.byte;
+                }
+            }
+            row.push_str(&line.text[cursor..]);
+            row
         })
         .collect::<Vec<_>>()
         .join("\n")
@@ -579,6 +588,8 @@ mod tests {
     fn editor_preserves_lrc_timestamps_and_plain_text() {
         let timed = Lyrics::parse("[00:01.250]日本語\n[00:02.500]中文");
         assert_eq!(parsed_lyrics(&editable_lyrics(&timed)), timed);
+        let enhanced = Lyrics::parse("[00:01]<00:01>夜<00:01.4><00:02>空<00:02.5>");
+        assert_eq!(parsed_lyrics(&editable_lyrics(&enhanced)), enhanced);
         let plain = Lyrics::plain_text("one\n\n  two");
         assert_eq!(parsed_lyrics(&editable_lyrics(&plain)), plain);
     }

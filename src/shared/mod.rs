@@ -9,7 +9,6 @@ pub mod config;
 pub(crate) mod diagnostics;
 #[path = "../app/i18n.rs"]
 pub mod i18n;
-#[cfg(not(any(target_os = "ios", feature = "mobile")))]
 pub(crate) mod lyric_highlight;
 #[path = "../app/navigation.rs"]
 pub mod navigation;

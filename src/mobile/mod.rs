@@ -1102,12 +1102,15 @@ impl Controller {
         } else {
             0.0
         });
-        ui.set_active_lyric(
-            self.current()
-                .and_then(|track| track.lyrics.active(position))
-                .map(|id| id as i32)
-                .unwrap_or(-1),
-        );
+        let lyrics = self.current().map(|track| &track.lyrics);
+        let active = lyrics.and_then(|lyrics| lyrics.active(position));
+        ui.set_active_lyric(active.map_or(-1, |index| index as i32));
+        ui.set_lyric_highlight(crate::shared::lyric_highlight::at(
+            lyrics
+                .zip(active)
+                .map(|(lyrics, index)| &lyrics.timed[index]),
+            position,
+        ));
         ui.set_busy(self.job.is_some() || self.picker_open);
         ui.set_shuffle(self.playback.shuffle);
         ui.set_repeat_mode(self.playback.repeat.label().into());
