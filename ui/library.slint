@@ -109,6 +109,16 @@ export component LibraryView inherits Rectangle {
     callback remove-history(int);
     callback edited(string);
     callback normal;
+    private property <bool> can-clear: root.search && !root.naming && root.search-text != "";
+    function clear-search() {
+        if root.enabled && root.can-clear {
+            root.search-text = "";
+            input.flush();
+            input.set-selection-offsets(0, 0);
+            input.focus();
+            root.edited("");
+        }
+    }
     public function flush-search() { input.flush(); }
     callback details(int);
     public function focus-search() { input.focus(); }
@@ -164,10 +174,27 @@ export component LibraryView inherits Rectangle {
             vim-enabled: !root.touch-mode;
             normal => { root.normal(); }
             enabled: root.enabled && root.search && !(root.naming && root.saving);
-            x: 28px * root.s; width: parent.width - 34px * root.s; height: parent.height;
+            x: 28px * root.s; width: parent.width - (root.can-clear ? 58px : 34px) * root.s; height: parent.height;
             text <=> root.search-text; font-size: 13px * root.s; color: DesktopStyle.ink(#222);
             vertical-alignment: center; single-line: true;
             committed => { root.edited(self.text); }
+        }
+        if root.can-clear: clear := TouchArea {
+            x: parent.width - self.width; width: 30px * root.s; height: parent.height;
+            enabled: root.enabled;
+            accessible-role: button;
+            accessible-label: I18n.tr("Clear search");
+            accessible-action-default => { root.clear-search(); }
+            clicked => { root.clear-search(); }
+            Rectangle {
+                width: 16px * root.s; height: self.width; border-radius: self.width / 2;
+                x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+                background: clear.pressed ? #2168af : clear.has-hover ? #458ace : #828e9a;
+                Text {
+                    text: "×"; color: white; font-size: 14px * root.s;
+                    horizontal-alignment: center; vertical-alignment: center;
+                }
+            }
         }
     }
     }

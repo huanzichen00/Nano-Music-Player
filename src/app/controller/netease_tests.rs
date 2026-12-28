@@ -1846,8 +1846,12 @@ fn local_playback_keeps_guest_queue_and_corrupt_records_are_ignored() {
 fn search_history_replays_and_deletes_without_resubmitting() {
     let (_dir, ui, c, rx) = fixture();
     search(&ui, &c, &rx);
-    ui.set_search_text("".into());
-    ui.invoke_query_changed("".into());
+    snapshot(&ui, "cloud-before-clear.png");
+    click_at(&ui, 219., 85.);
+    assert_eq!(ui.get_search_text(), "");
+    assert!(ui.get_search_focused());
+    assert_eq!(c.borrow().state.query, "private local text");
+    assert!(rx.try_recv().is_err());
     click_row(&ui, "钢琴");
     assert_eq!(ui.get_search_text(), "钢琴");
     assert!(matches!(rx.try_recv().unwrap().1, Request::Search {query, offset:0} if query=="钢琴"));
@@ -1894,9 +1898,13 @@ fn d_deletes_only_the_selected_search_history_row() {
 fn local_search_history_restores_filter_and_keeps_cloud_separate() {
     let (_dir, ui, c, rx) = fixture();
     c.borrow_mut().execute(&ui, Action::Search);
+    snapshot(&ui, "empty-library-search.png");
     submit(&ui, "local");
-    ui.set_search_text("".into());
-    ui.invoke_query_changed("".into());
+    snapshot(&ui, "local-before-clear.png");
+    click_at(&ui, 219., 85.);
+    assert!(ui.get_search_focused());
+    assert_eq!(c.borrow().state.query, "");
+    snapshot(&ui, "local-after-clear.png");
     click_row(&ui, "local");
     assert_eq!(ui.get_search_text(), "local");
     assert_eq!(c.borrow().state.query, "local");
