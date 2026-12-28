@@ -2792,9 +2792,12 @@ const CATALOG: &[(&str, &str, &str)] = &[
         "次の項目はありません：",
     ),
     ("Volume", "音量", "音量"),
-    (" songs in library", " 首歌曲", " 曲"),
-    (" · ", " · 跳过 ", " · スキップ "),
-    (" files skipped", " 个文件", " 個のファイルをスキップ"),
+    ("{0} songs in library", "{0} 首歌曲", "{0} 曲"),
+    (
+        "{0} files skipped",
+        "跳过 {0} 个文件",
+        "{0} 個のファイルをスキップ",
+    ),
     (
         "No music yet\nMusic → Import Music…",
         "还没有音乐\n音乐 → 导入音乐…",
@@ -3005,25 +3008,19 @@ pub fn notice(language: Language, text: &str) -> String {
         };
         return translate(language, key);
     }
-    if let Some((count, tail)) = text.split_once(" songs in library") {
-        let mut out = format!(
-            "{}{}{}",
-            count,
-            translate(language, " songs in library"),
-            tail
-        );
-        if let Some((_, files)) = tail.split_once(" · ") {
-            let number = files.split_whitespace().next().unwrap_or("");
-            out = format!(
-                "{}{}{}{}{}",
-                count,
-                translate(language, " songs in library"),
-                translate(language, " · "),
-                number,
-                translate(language, " files skipped")
-            );
+    if let Some((count, tail)) = text
+        .split_once(" songs in library")
+        .or_else(|| text.split_once(" song in library"))
+    {
+        let songs = translate(language, "{0} songs in library").replace("{0}", count);
+        if let Some((number, _)) = tail
+            .strip_prefix(" · ")
+            .and_then(|files| files.split_once(' '))
+        {
+            let skipped = translate(language, "{0} files skipped").replace("{0}", number);
+            return format!("{songs} · {skipped}");
         }
-        return out;
+        return format!("{songs}{tail}");
     }
     translate(language, text)
 }

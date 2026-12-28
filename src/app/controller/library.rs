@@ -332,6 +332,51 @@ mod tests {
     }
 
     #[test]
+    fn an_import_counts_only_available_tracks_after_an_earlier_removal() {
+        use crate::{app::controller::Controller, library::scanner, ui::AppWindow};
+        i_slint_backend_testing::init_no_event_loop();
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("music");
+        std::fs::create_dir(&root).unwrap();
+        for name in ["old.wav", "new.wav"] {
+            std::fs::copy(
+                concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/quiet.wav"),
+                root.join(name),
+            )
+            .unwrap();
+        }
+        let database = directory.path().join("library.sqlite3");
+        let mut scan = scanner::scan_folders(&database, &[root]).unwrap();
+        let old = scan.tracks.pop().unwrap();
+        let mut controller = Controller::new(directory.path().into());
+        controller.state.merge_library(vec![old.clone()]);
+        controller.state.mark_track_available(&old.path, false);
+        let (sender, receiver) = mpsc::channel();
+        controller.library_tasks.importing = Some(receiver);
+        scan.warnings.push("skipped".into());
+        let prepared = Prepared {
+            value: scan,
+            previews: thumbnails::load(&database).unwrap().previews,
+        };
+        sender
+            .send(ImportEvent::Completed(Ok(Some(prepared))))
+            .unwrap();
+        controller.poll_library_imports(&AppWindow::new().unwrap());
+        assert_eq!(controller.state.tracks.len(), 2);
+        use crate::app::i18n::{Language, notice};
+        let message = &controller.state.notice;
+        assert_eq!(message, "1 song in library · 1 file skipped");
+        assert_eq!(
+            notice(Language::SimplifiedChinese, message),
+            "1 首歌曲 · 跳过 1 个文件"
+        );
+        assert_eq!(
+            notice(Language::Japanese, message),
+            "1 曲 · 1 個のファイルをスキップ"
+        );
+    }
+
+    #[test]
     fn import_completion_releases_only_the_picker_owned_by_that_import() {
         use crate::{app::controller::Controller, ui::AppWindow};
         i_slint_backend_testing::init_no_event_loop();

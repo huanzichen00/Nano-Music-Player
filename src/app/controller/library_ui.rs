@@ -22,14 +22,7 @@ impl Controller {
                     prepared.previews.retain_tracks(&prepared.value);
                     self.state.merge_library(prepared.value);
                     self.start_library_refresh();
-                    self.update_smart_playlist_library();
-                    self.lyrics_dirty = true;
-                    self.thumbnails.clear();
-                    self.thumbnails.seed(&self.state.tracks, prepared.previews);
-                    self.artwork.clear();
-                    self.last_track = None;
-                    self.rows_dirty = true;
-                    self.playlist_candidates_dirty = true;
+                    self.publish_library_changes(prepared.previews, true);
                 }
                 LibraryLoadEvent::Error(message) => {
                     self.state.notice = message;
@@ -66,24 +59,8 @@ impl Controller {
                     }
                     let _ = self.settings.save(&self.directory.join("settings.json"));
                     self.state.merge_library(result.tracks);
-                    self.playlist_candidates_dirty = true;
-
-                    self.update_smart_playlist_library();
-                    self.lyrics_dirty = true;
-                    self.thumbnails.clear();
-                    self.thumbnails.seed(&self.state.tracks, prepared.previews);
-                    self.artwork.clear();
-                    self.rows_dirty = true;
-                    self.last_track = None;
-                    self.state.notice = format!(
-                        "{} songs in library{}",
-                        self.state.tracks.len(),
-                        if result.warnings.is_empty() {
-                            String::new()
-                        } else {
-                            format!(" · {} files skipped", result.warnings.len())
-                        }
-                    );
+                    self.publish_library_changes(prepared.previews, true);
+                    self.state.notice = self.library_summary(result.warnings.len());
                 }
                 Ok(None) => self.state.notice = "Import cancelled".to_owned(),
                 Err(message) => self.state.notice = format!("Import failed: {message}"),
@@ -179,34 +156,44 @@ impl Controller {
             if missing_current {
                 self.stop_missing_music();
             }
-            if artwork_changed {
-                self.thumbnails.clear();
-                self.artwork.clear();
-                self.last_track = None;
-            }
-            self.thumbnails.seed(&self.state.tracks, prepared.previews);
-            self.update_smart_playlist_library();
-            self.lyrics_dirty = true;
-            self.media_marker = None;
-            self.rows_dirty = true;
-            self.playlist_candidates_dirty = true;
+            self.publish_library_changes(prepared.previews, artwork_changed);
         }
         if self.state.notice == "Refreshing library…" {
-            let count = self
-                .state
-                .tracks
-                .iter()
-                .filter(|track| self.state.track_available(track))
-                .count();
-            self.state.notice = format!(
-                "{count} songs in library{}",
-                if snapshot.warnings.is_empty() {
-                    String::new()
-                } else {
-                    format!(" · {} files skipped", snapshot.warnings.len())
-                }
-            );
+            self.state.notice = self.library_summary(snapshot.warnings.len());
         }
+    }
+
+    fn publish_library_changes(&mut self, previews: thumbnails::Previews, artwork_changed: bool) {
+        if artwork_changed {
+            self.thumbnails.clear();
+            self.artwork.clear();
+            self.last_track = None;
+        }
+        self.thumbnails.seed(&self.state.tracks, previews);
+        self.update_smart_playlist_library();
+        self.lyrics_dirty = true;
+        self.media_marker = None;
+        self.rows_dirty = true;
+        self.playlist_candidates_dirty = true;
+    }
+
+    fn library_summary(&self, skipped: usize) -> String {
+        let count = self
+            .state
+            .tracks
+            .iter()
+            .filter(|track| self.state.track_available(track))
+            .count();
+        let mut summary = match count {
+            1 => "1 song in library".to_owned(),
+            _ => format!("{count} songs in library"),
+        };
+        match skipped {
+            0 => {}
+            1 => summary.push_str(" · 1 file skipped"),
+            _ => summary.push_str(&format!(" · {skipped} files skipped")),
+        }
+        summary
     }
 
     fn stop_missing_music(&mut self) {
