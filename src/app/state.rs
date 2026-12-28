@@ -325,9 +325,15 @@ impl State {
             return Vec::new();
         }
         let slot = rand::random_range(0..ids.len());
-        let start = ids[slot];
-        self.set_local_queue_at(ids, slot, true);
-        self.shuffle = true;
+        self.start_local_list(ids, slot, true)
+    }
+
+    fn start_local_list(&mut self, ids: Vec<usize>, slot: usize, shuffle: bool) -> Vec<Effect> {
+        let Some(&start) = ids.get(slot) else {
+            return Vec::new();
+        };
+        self.set_local_queue_at(ids, slot, shuffle);
+        self.shuffle = shuffle;
         self.navigation.open(Screen::NowPlaying);
         self.navigation.select(1);
         self.start(start)
@@ -397,13 +403,10 @@ impl State {
     pub fn lyrics_target(&self) -> Option<usize> {
         match self.navigation.current().screen {
             Screen::Lyrics(id) | Screen::LyricsSearch(id) => Some(id),
-            Screen::Songs(_) | Screen::Search => self
-                .rows()
-                .get(self.navigation.selected())
-                .and_then(|row| match row.target {
-                    Target::Play(id) => Some(id),
-                    _ => None,
-                }),
+            Screen::Songs(_) | Screen::Search => {
+                let slot = self.selected_song_slot()?;
+                self.song_ids().get(slot).copied()
+            }
             _ => self.current.filter(|id| self.tracks.get(*id).is_some()),
         }
     }

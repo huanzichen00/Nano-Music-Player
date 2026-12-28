@@ -73,7 +73,10 @@ impl State {
     }
 
     fn activate_row(&mut self, selected: usize) -> Vec<Effect> {
-        let rows = self.rows();
+        if let Some(slot) = self.selected_song_slot() {
+            return self.start_local_list(self.song_ids(), slot, self.shuffle);
+        }
+        let rows = self.menu_rows();
         let Some(row) = rows.get(selected) else {
             return Vec::new();
         };
@@ -121,11 +124,6 @@ impl State {
                 self.font = font;
                 vec![Effect::FontChanged]
             }
-            Target::Action(Action::ShuffleList)
-                if matches!(self.navigation.current().screen, Screen::Songs(_)) =>
-            {
-                self.start_shuffled(playable_ids(&rows).collect())
-            }
             Target::Action(action) => self.apply(action),
             Target::GeniusPreview => vec![Effect::GeniusPreview],
             Target::Translation(command) => vec![Effect::Translation(command)],
@@ -138,13 +136,10 @@ impl State {
             Target::NetEase(command) => vec![Effect::NetEase(command)],
             Target::Podcast(command) => vec![Effect::Podcast(command)],
             Target::PlayVideo(id) => self.start_video(id),
-            Target::Play(id) => {
+            Target::Play(_) => {
                 // Rankings can retain unavailable rows between playable tracks.
                 let slot = playable_ids(&rows[..selected]).count();
-                self.set_local_queue_at(playable_ids(&rows).collect(), slot, self.shuffle);
-                self.navigation.open(Screen::NowPlaying);
-                self.navigation.select(1);
-                self.start(id)
+                self.start_local_list(playable_ids(&rows).collect(), slot, self.shuffle)
             }
         }
     }

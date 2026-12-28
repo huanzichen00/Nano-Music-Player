@@ -10,10 +10,24 @@ impl State {
     }
 
     pub fn rows(&self) -> Vec<Row> {
-        let mut rows = self.list_rows();
-        if self.navigation.current().screen == Screen::Search && self.query.trim().is_empty() {
-            rows.splice(0..0, self.search_history.rows(&Screen::Search));
+        let mut rows = self.menu_rows();
+        if self.is_song_list() {
+            rows.extend(self.song_ids().into_iter().map(|id| Row {
+                title: self.tracks[id].title.clone(),
+                subtitle: self.tracks[id].artist.clone(),
+                artwork_id: None,
+                target: Target::Play(id),
+            }));
         }
+        rows
+    }
+
+    /// Song lists append their tracks after these controls and history entries.
+    pub(super) fn menu_rows(&self) -> Vec<Row> {
+        if self.navigation.current().screen == Screen::Search && self.query.trim().is_empty() {
+            return self.search_history.rows(&Screen::Search);
+        }
+        let mut rows = self.list_rows();
         if self.supports_list_shuffle() {
             rows.insert(
                 0,
@@ -289,16 +303,6 @@ impl State {
             }
             Screen::Groups(group) => self.group_rows(group, None),
             Screen::Artist(artist) => self.group_rows(&Group::Albums, Some(artist)),
-            Screen::Songs(_) | Screen::Search => self
-                .song_ids()
-                .into_iter()
-                .map(|id| Row {
-                    title: self.tracks[id].title.clone(),
-                    subtitle: self.tracks[id].artist.clone(),
-                    artwork_id: None,
-                    target: Target::Play(id),
-                })
-                .collect(),
             _ => Vec::new(),
         }
     }
@@ -528,7 +532,7 @@ impl State {
         ids
     }
 
-    pub(super) fn song_header_count(&self) -> usize {
+    fn song_header_count(&self) -> usize {
         match &self.navigation.current().screen {
             Screen::Songs(Filter::Playlist { .. }) => 2, // Edit and Shuffle
             Screen::Songs(_) => 1,
@@ -539,19 +543,26 @@ impl State {
         }
     }
 
+    fn is_song_list(&self) -> bool {
+        matches!(
+            self.navigation.current().screen,
+            Screen::Songs(_) | Screen::Search
+        )
+    }
+
+    pub(super) fn selected_song_slot(&self) -> Option<usize> {
+        if !self.is_song_list() {
+            return None;
+        }
+        self.navigation
+            .selected()
+            .checked_sub(self.song_header_count())
+    }
+
     // Desktop merges keep track IDs stable. Only the ordinal among matching
     // entries survives unrelated rows disappearing or reappearing.
     pub(super) fn selected_track_occurrence(&self) -> Option<(usize, usize)> {
-        if !matches!(
-            self.navigation.current().screen,
-            Screen::Songs(_) | Screen::Search
-        ) {
-            return None;
-        }
-        let slot = self
-            .navigation
-            .selected()
-            .checked_sub(self.song_header_count())?;
+        let slot = self.selected_song_slot()?;
         let ids = self.song_ids();
         let &id = ids.get(slot)?;
         let occurrence = ids[..slot].iter().filter(|&&other| other == id).count();

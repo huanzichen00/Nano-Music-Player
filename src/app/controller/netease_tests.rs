@@ -1815,12 +1815,21 @@ fn local_playback_keeps_guest_queue_and_corrupt_records_are_ignored() {
     let mut controller = c.borrow_mut();
     let state = &mut controller.state;
     state.position = 0.25;
-    state.set_local_queue_at(vec![0], 0, false);
-    state.current = Some(0);
+    let mut local = state.playing_track().unwrap().clone();
+    local.path = directory.path().join("local.wav");
+    state.tracks.push(local);
+    assert!(!state.shuffle);
+    state.apply(Action::ShuffleAll);
+    assert!(state.shuffle);
+    assert_eq!(state.current, Some(0));
     state.save_netease_queue(directory.path()).unwrap();
     state.netease = Default::default();
     state.netease.load_resume(directory.path(), 0);
     assert!(!state.resume_netease().is_empty());
+    assert!(
+        !state.shuffle,
+        "local shuffle must not change the saved cloud queue"
+    );
     assert_eq!(state.position, 0.0);
     let path = directory.path().join("netease-queue.json");
     let data = std::fs::read(&path).unwrap();

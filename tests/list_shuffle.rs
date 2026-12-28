@@ -244,3 +244,40 @@ fn library_changes_keep_the_selected_duplicate_when_rows_shift() {
     assert_eq!(state.queue.position, 2);
     assert_eq!(state.current, Some(2));
 }
+
+#[test]
+fn search_history_and_song_actions_resolve_the_same_visible_rows() {
+    use nano_music_player::app::state::Effect;
+    let directory = tempfile::tempdir().unwrap();
+    let mut state = fixture(Screen::Search);
+    for query in ["first", "second"] {
+        state
+            .search_history
+            .update(directory.path(), &Screen::Search, query, false)
+            .unwrap();
+    }
+    state.navigation.select(0);
+    assert_eq!(state.lyrics_target(), None);
+    assert!(
+        matches!(state.apply(Action::Activate).as_slice(), [Effect::RecallSearch(term)] if term == "second")
+    );
+
+    let rows = state.rows();
+    assert_eq!(rows.len(), 5);
+    for (index, row) in rows.iter().enumerate().skip(2) {
+        let Target::Play(id) = row.target else {
+            panic!("expected a song")
+        };
+        state.navigation.select(index);
+        assert_eq!(state.lyrics_target(), Some(id));
+        state.apply(Action::Activate);
+        assert_eq!(state.current, Some(id));
+        assert_eq!(state.queue.position, index - 2);
+        state.apply(Action::Back);
+    }
+    let previous = state.queue.order.clone();
+    state.navigation.select(rows.len());
+    assert!(state.apply(Action::Activate).is_empty());
+    assert_eq!(state.queue.order, previous);
+    assert_eq!(state.navigation.current().screen, Screen::Search);
+}
