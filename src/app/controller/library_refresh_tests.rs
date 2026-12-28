@@ -82,6 +82,14 @@ fn refresh_preserves_queue_slots_selection_and_manual_lyrics_across_removal_and_
     assert_eq!(controller.state.current, None);
     assert_eq!(controller.state.status, PlaybackStatus::Stopped);
     assert_eq!(controller.state.queue.order, [0, 1, 2]);
+    let effects = controller.state.apply(Action::TogglePlay);
+    assert!(matches!(
+        effects.as_slice(),
+        [Effect::Audio(AudioCommand::Load { id: 1, .. })]
+    ));
+    assert_eq!(controller.state.current, Some(1));
+    assert_eq!(controller.state.queue.position, 1);
+    assert_eq!(controller.state.gapless_successor(), Some((2, 2)));
 }
 
 #[test]

@@ -924,6 +924,50 @@ fn queued_missing_track_is_skipped_and_restoration_keeps_its_slot() {
 }
 
 #[test]
+fn play_without_a_queue_starts_at_an_available_track() {
+    let mut state = music_state();
+    state.mark_track_available(&state.tracks[0].path.clone(), false);
+    assert!(matches!(
+        state.apply(Action::TogglePlay).as_slice(),
+        [Effect::Audio(AudioCommand::Load { id: 1, .. })]
+    ));
+    assert_eq!(state.queue.current(), state.current);
+    assert_eq!(state.gapless_successor().map(|(_, id)| id), Some(2));
+}
+
+#[test]
+fn play_after_removal_stays_in_scope_and_preserves_duplicate_slots() {
+    let mut state = music_state();
+    state.queue.set(vec![2, 1, 2], 1, false);
+    state.mark_track_available(&state.tracks[1].path.clone(), false);
+    state.repeat = Repeat::One;
+    assert!(matches!(
+        state.apply(Action::TogglePlay).as_slice(),
+        [Effect::Audio(AudioCommand::Load { id: 2, .. })]
+    ));
+    assert_eq!(state.queue.position, 2);
+    assert_eq!(state.current, state.queue.current());
+    assert_eq!(state.queue.order, [2, 1, 2]);
+}
+
+#[test]
+fn play_with_an_unavailable_queue_waits_for_restoration() {
+    let mut state = music_state();
+    state.queue.set(vec![1], 1, false);
+    let path = state.tracks[1].path.clone();
+    state.mark_track_available(&path, false);
+    assert!(state.apply(Action::TogglePlay).is_empty());
+    assert_eq!(state.current, None);
+    assert_eq!(state.queue.order, [1]);
+    assert_eq!(state.notice, "No playable songs in this queue");
+    state.mark_track_available(&path, true);
+    state.apply(Action::TogglePlay);
+    assert_eq!(state.current, Some(1));
+    assert_eq!(state.current, state.queue.current());
+    assert!(state.notice.is_empty());
+}
+
+#[test]
 fn previous_skips_unavailable_slots_and_wraps_to_the_right_duplicate() {
     let mut state = music_state();
     state.queue.set(vec![0, 1, 2, 0, 1], 2, false);

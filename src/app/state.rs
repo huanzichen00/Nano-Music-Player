@@ -496,6 +496,56 @@ impl State {
         self.volume_effect()
     }
 
+    fn available_track_ids(&self) -> Vec<usize> {
+        self.tracks
+            .iter()
+            .enumerate()
+            .filter(|(_, track)| self.track_available(track))
+            .map(|(id, _)| id)
+            .collect()
+    }
+
+    fn toggle_music(&mut self) -> Vec<Effect> {
+        if self.current.is_some()
+            && !matches!(self.status, PlaybackStatus::Stopped | PlaybackStatus::Error)
+        {
+            self.paused = !self.paused;
+            self.status = if self.paused {
+                PlaybackStatus::Paused
+            } else {
+                PlaybackStatus::Playing
+            };
+            return vec![Effect::Audio(AudioCommand::Pause(self.paused))];
+        }
+
+        // Refresh stops a missing track but retains its slot. An explicit Play
+        // retries a restored file or skips forward within the same queue.
+        if let Some(id) = self.queue.current() {
+            if self.queued_track_available(id) {
+                return self.start(id);
+            }
+            let effects = self.advance(true);
+            if effects.is_empty() {
+                self.notice = "No playable songs in this queue".into();
+            }
+            return effects;
+        }
+
+        let ids = self.available_track_ids();
+        let Some(id) = self
+            .current
+            .filter(|&id| self.queued_track_available(id))
+            .or_else(|| ids.first().copied())
+        else {
+            self.notice = "Import a music folder to play music".into();
+            return Vec::new();
+        };
+        if !self.netease_active() {
+            self.queue.set(ids, id, self.shuffle);
+        }
+        self.start(id)
+    }
+
     fn queued_track_available(&self, id: usize) -> bool {
         self.netease.song(id).is_some()
             || self
@@ -836,30 +886,7 @@ impl State {
                 self.home_page = 0;
                 return vec![Effect::FocusScreen];
             }
-            TogglePlay => {
-                if self.current.is_none()
-                    || matches!(self.status, PlaybackStatus::Stopped | PlaybackStatus::Error)
-                {
-                    let id = self.current.unwrap_or(0);
-                    if self.tracks.is_empty() && !self.netease_active() {
-                        self.notice = "Import a music folder to play music".to_owned();
-                    } else {
-                        if self.queue.current().is_none() {
-                            self.queue
-                                .set((0..self.tracks.len()).collect(), id, self.shuffle);
-                        }
-                        return self.start(id);
-                    }
-                } else {
-                    self.paused = !self.paused;
-                    self.status = if self.paused {
-                        PlaybackStatus::Paused
-                    } else {
-                        PlaybackStatus::Playing
-                    };
-                    return vec![Effect::Audio(AudioCommand::Pause(self.paused))];
-                }
-            }
+            TogglePlay => return self.toggle_music(),
             NextTrack => return self.advance(true),
             PreviousTrack | SkipToPrevious => {
                 if action == PreviousTrack && self.position > 3.0 {
@@ -894,13 +921,7 @@ impl State {
                 return self.start_shuffled(ids);
             }
             ShuffleAll => {
-                let mut ids: Vec<_> = self
-                    .tracks
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, track)| self.track_available(track))
-                    .map(|(id, _)| id)
-                    .collect();
+                let mut ids = self.available_track_ids();
                 ids.sort_by_cached_key(|&id| track_title_key(&self.tracks[id]));
                 return self.start_shuffled(ids);
             }

@@ -20,8 +20,11 @@ watcher prototype and the `notify` dependency have been removed.
   the imported root remains available. Disconnected volumes and incomplete scans
   retain cached songs. Restoring a same-path file makes it discoverable again.
 - Refresh retains stable queue slots and selections. A valid active track keeps
-  playing; confirmed absence of that active file stops it. Playlist path order,
-  manual lyric associations, ratings and listening history remain stored.
+  playing. Confirmed absence of the active file stops playback. Pressing Play
+  retries that slot if restored, otherwise it advances to the next available
+  song in the same queue, wrapping if needed. An entirely unavailable queue
+  stays stopped. Playlist path order, manual lyric associations, ratings and
+  listening history remain stored.
 - Moves to a different path are handled as an old-path removal and new-path
   addition. Automatic rename detection/history migration has been retired.
 

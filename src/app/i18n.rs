@@ -2613,6 +2613,11 @@ const CATALOG: &[(&str, &str, &str)] = &[
         "音楽を再生するにはフォルダーをインポート",
     ),
     (
+        "No playable songs in this queue",
+        "当前队列中没有可播放的歌曲",
+        "このキューには再生できる曲がありません",
+    ),
+    (
         "Choose a music folder…",
         "选择音乐文件夹…",
         "音楽フォルダーを選択…",
