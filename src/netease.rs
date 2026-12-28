@@ -4,7 +4,7 @@ mod covers;
 mod lyrics;
 use crate::library::lyrics::Lyrics;
 pub(crate) use covers::DetailCovers;
-pub use lyrics::Annotations;
+pub use lyrics::{Annotations, LyricTracks};
 use reqwest::{Url, blocking::Client};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -284,13 +284,7 @@ pub enum Reply {
         uid: u64,
         user: Option<String>,
     },
-    Lyrics {
-        lyrics: String,
-        #[serde(default)]
-        translation: String,
-        #[serde(default)]
-        romaji: String,
-    },
+    Lyrics(LyricTracks),
     Url {
         url: String,
     },
@@ -481,12 +475,8 @@ impl Service {
                         let response = api.call(&Request::Lyrics { id });
                         if active.lock().unwrap().live(token) {
                             let event = match response {
-                                Ok(Reply::Lyrics {
-                                    lyrics,
-                                    translation,
-                                    romaji,
-                                }) => lyric_event(&lyrics, &translation, &romaji),
-                                _ => lyric_event("", "", ""),
+                                Ok(Reply::Lyrics(tracks)) => tracks.into_event(),
+                                _ => LyricTracks::default().into_event(),
                             };
                             let _ = send.send((token, event));
                         }
@@ -577,15 +567,6 @@ impl Service {
 
     pub fn cancel_media(&self) {
         *self.media.lock().unwrap() = MediaRequests::default();
-    }
-}
-
-fn lyric_event(text: &str, translation: &str, romaji: &str) -> Event {
-    let original = lyrics::parse(text);
-    let annotations = Annotations::aligned(&original, translation, romaji);
-    Event::Lyrics {
-        original,
-        annotations,
     }
 }
 
@@ -754,34 +735,25 @@ mod tests {
 
     #[test]
     fn original_only_replies_from_older_helpers_remain_readable() {
-        let Reply::Lyrics {
-            lyrics,
-            translation,
-            romaji,
-        } = serde_json::from_str(r#"{"lyrics":"[00:00]A"}"#).unwrap()
+        let Reply::Lyrics(tracks) = serde_json::from_str(r#"{"lyrics":"[00:00]A"}"#).unwrap()
         else {
             panic!()
         };
-        assert_eq!(lyrics, "[00:00]A");
-        assert!(translation.is_empty() && romaji.is_empty());
+        assert_eq!(tracks.lyrics, "[00:00]A");
+        assert!(tracks.translation.is_empty() && tracks.romaji.is_empty() && tracks.yrc.is_empty());
     }
 
     #[test]
     #[ignore = "requires the built helper and live text-only lyric API"]
     fn live_line_tracks_are_aligned() {
         let mut api = Bridge::open().unwrap();
-        let Reply::Lyrics {
-            lyrics,
-            translation,
-            romaji,
-        } = api.call(&Request::Lyrics { id: 632579 }).unwrap()
-        else {
+        let Reply::Lyrics(tracks) = api.call(&Request::Lyrics { id: 632579 }).unwrap() else {
             panic!()
         };
         let Event::Lyrics {
             original,
             annotations,
-        } = lyric_event(&lyrics, &translation, &romaji)
+        } = tracks.into_event()
         else {
             panic!()
         };

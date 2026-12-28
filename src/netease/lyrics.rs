@@ -1,6 +1,114 @@
 //! NetEase supplies independent LRC timelines. Auxiliary tracks are sparse:
 //! credits, pauses and untranslated lines need not have matching entries.
-use crate::library::lyrics::Lyrics;
+use super::Event;
+use crate::library::lyrics::{Line, Lyrics, WordCue};
+
+#[derive(Debug, Default, serde::Deserialize)]
+pub struct LyricTracks {
+    // Required to distinguish lyrics from other untagged helper replies.
+    pub lyrics: String,
+    #[serde(default)]
+    pub translation: String,
+    #[serde(default)]
+    pub romaji: String,
+    #[serde(default)]
+    pub yrc: String,
+    #[serde(default)]
+    pub ytlrc: String,
+    #[serde(default)]
+    pub yromalrc: String,
+}
+
+impl LyricTracks {
+    pub(super) fn into_event(self) -> Event {
+        let (original, annotations) = if let Some(original) = parse_yrc(&self.yrc) {
+            let mut annotations = Annotations::aligned(&original, &self.ytlrc, &self.yromalrc);
+            if annotations.translation.is_empty() {
+                annotations.translation = align(&original, parse(&self.translation));
+            }
+            if annotations.romaji.is_empty() {
+                annotations.romaji = align(&original, parse(&self.romaji));
+            }
+            (original, annotations)
+        } else {
+            let original = parse(&self.lyrics);
+            let annotations = Annotations::aligned(&original, &self.translation, &self.romaji);
+            (original, annotations)
+        };
+        Event::Lyrics {
+            original,
+            annotations,
+        }
+    }
+}
+
+fn parse_yrc(source: &str) -> Option<Lyrics> {
+    let mut timed = Vec::new();
+    for row in source.trim_start_matches('\u{feff}').lines().map(str::trim) {
+        if row.is_empty() || row.starts_with('{') {
+            continue;
+        }
+        // Reject a broken timeline as a unit so the LRC fallback keeps every line.
+        timed.push(yrc_line(row)?);
+    }
+    timed.sort_by_key(|line| line.at_ms);
+    (!timed.is_empty()).then_some(Lyrics {
+        timed,
+        plain: Vec::new(),
+    })
+}
+
+// [line start,duration](absolute start,duration,flag)text... in milliseconds.
+fn yrc_line(row: &str) -> Option<Line> {
+    let (header, body) = row.strip_prefix('[')?.split_once(']')?;
+    let (start, duration) = header.split_once(',')?;
+    let at_ms = i64::from(start.parse::<u32>().ok()?);
+    let line_end = at_ms + i64::from(duration.parse::<u32>().ok()?);
+    let mut words = Vec::new();
+    let mut text = String::new();
+    let mut end = at_ms;
+    let mut previous = at_ms;
+    for part in body.strip_prefix('(')?.split('(') {
+        let tag = part.split_once(')').and_then(|(tag, tail)| {
+            let mut fields = tag.split(',');
+            let start = i64::from(fields.next()?.parse::<u32>().ok()?);
+            let duration = i64::from(fields.next()?.parse::<u32>().ok()?);
+            fields.next()?.parse::<i32>().ok()?;
+            fields.next().is_none().then_some((start, duration, tail))
+        });
+        let Some((start, duration, tail)) = tag else {
+            if words.is_empty()
+                || part.starts_with(|c: char| c.is_ascii_digit()) && part.contains(',')
+            {
+                return None;
+            }
+            text.push('(');
+            text.push_str(part);
+            continue;
+        };
+        if start < previous || start > line_end {
+            return None;
+        }
+        if !words.is_empty() && end < start {
+            words.push(WordCue {
+                at_ms: end,
+                byte: text.len(),
+            });
+        }
+        words.push(WordCue {
+            at_ms: start,
+            byte: text.len(),
+        });
+        text.push_str(tail);
+        previous = start;
+        end = (start + duration).min(line_end);
+    }
+    words.push(WordCue {
+        at_ms: end,
+        byte: text.len(),
+    });
+    (!text.trim().is_empty()).then_some(Line { at_ms, text, words })
+}
 
 #[derive(Debug, Default)]
 pub struct Annotations {
@@ -76,6 +184,53 @@ fn align(original: &Lyrics, extra: Lyrics) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn word_tracks_keep_literal_parentheses_rests_and_aligned_annotations() {
+        let tracks = LyricTracks {
+            lyrics: "[00:02]fallback".into(),
+            yrc: "{\"t\":0}\n[1000,1400](1100,250,0)夜(空) (1500,500,0)星".into(),
+            translation: "[00:02]old".into(),
+            ytlrc: "[00:01]new".into(),
+            romaji: "[00:01]reading".into(),
+            ..Default::default()
+        };
+        let Event::Lyrics {
+            original,
+            annotations,
+        } = tracks.into_event()
+        else {
+            panic!()
+        };
+        assert_eq!(annotations.translation, ["new"]);
+        assert_eq!(annotations.romaji, ["reading"]);
+        let line = &original.timed[0];
+        assert_eq!(line.text, "夜(空) 星");
+        assert_eq!(line.active_word(1.0), None);
+        assert_eq!(&line.text[line.active_word(1.1).unwrap()], "夜(空) ");
+        assert_eq!(line.active_word(1.35), None);
+        assert_eq!(&line.text[line.active_word(1.5).unwrap()], "星");
+        assert_eq!(line.active_word(2.0), None);
+    }
+
+    #[test]
+    fn damaged_word_timeline_falls_back_to_all_original_lines() {
+        let tracks = LyricTracks {
+            lyrics: "[00:01]A\n[00:02]B".into(),
+            yrc: "[1000,900](1000,400,0)A\n[2000,900](bad)B".into(),
+            translation: "[00:02]second".into(),
+            ..Default::default()
+        };
+        let Event::Lyrics {
+            original,
+            annotations,
+        } = tracks.into_event()
+        else {
+            panic!()
+        };
+        assert_eq!(original.lines(), ["A", "B"]);
+        assert_eq!(annotations.translation, ["", "second"]);
+    }
 
     #[test]
     fn missing_rows_offsets_and_rounding_preserve_the_source_clock() {

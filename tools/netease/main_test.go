@@ -49,8 +49,14 @@ func TestAnonymousSession(t *testing.T) {
 }
 
 func TestLyricTracks(t *testing.T) {
-	full := []byte(`{"lrc":{"lyric":"source"},"tlyric":{"lyric":"translated"},"romalrc":{"lyric":"reading"},"ytlrc":{"lyric":"other"},"yromalrc":{"lyric":"other"}}`)
+	full := []byte(`{"yrc":{"lyric":"words"},"lrc":{"lyric":"source"},"tlyric":{"lyric":"translated"},"romalrc":{"lyric":"reading"},"ytlrc":{"lyric":"other"},"yromalrc":{"lyric":"other"}}`)
 	r := lyricReply(200, full)
+	if r["yrc"] != "words" || r["ytlrc"] != "other" || r["yromalrc"] != "other" {
+		t.Fatal(r)
+	}
+	if lyricReply(200, []byte(`{"yrc":{"lyric":"words"}}`))["yrc"] != "words" {
+		t.Fatal("missing word-only timeline")
+	}
 	if r["lyrics"] != "source" || r["translation"] != "translated" || r["romaji"] != "reading" {
 		t.Fatal(r)
 	}

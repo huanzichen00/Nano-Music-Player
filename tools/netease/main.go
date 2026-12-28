@@ -149,7 +149,7 @@ func (s *session) execute(r request) reply {
 			return playbackURL(r.ID, data)
 		}
 	case "lyrics":
-		// Request all line-level tracks together. Keep the original endpoint
+		// Request both lyric timelines together. Keep the original endpoint
 		// available when the newer service cannot supply an original timeline.
 		if result := lyricReply((&service.LyricNewService{Id: id}).LyricNew()); result != nil {
 			return result
@@ -165,12 +165,12 @@ func (s *session) execute(r request) reply {
 func lyricReply(code float64, data []byte) reply {
 	type track struct{ Lyric string }
 	var result struct {
-		Lrc, Tlyric, Romalrc, Ytlrc, Yromalrc track
+		Lrc, Tlyric, Romalrc, Yrc, Ytlrc, Yromalrc track
 	}
-	if !decode(code, data, &result) || strings.TrimSpace(result.Lrc.Lyric) == "" {
+	if !decode(code, data, &result) || (strings.TrimSpace(result.Lrc.Lyric) == "" && strings.TrimSpace(result.Yrc.Lyric) == "") {
 		return nil
 	}
-	// Prefer the variants timed against lrc, not the word-level yrc timeline.
+	// Keep each annotation on its own timeline when both are supplied.
 	first := func(primary, fallback track) string {
 		if strings.TrimSpace(primary.Lyric) != "" {
 			return primary.Lyric
@@ -179,6 +179,9 @@ func lyricReply(code float64, data []byte) reply {
 	}
 	return reply{
 		"lyrics":      result.Lrc.Lyric,
+		"yrc":         result.Yrc.Lyric,
+		"ytlrc":       result.Ytlrc.Lyric,
+		"yromalrc":    result.Yromalrc.Lyric,
 		"translation": first(result.Tlyric, result.Ytlrc),
 		"romaji":      first(result.Romalrc, result.Yromalrc),
 	}
