@@ -126,7 +126,7 @@ impl State {
             Target::Podcast(command) => vec![Effect::Podcast(command)],
             Target::PlayVideo(id) => self.start_video(id),
             Target::Play(id) => {
-                let slot = playable_ids(&rows[..selected]).count();
+                let slot = selected - self.song_header_count();
                 self.set_local_queue_at(playable_ids(&rows).collect(), slot, self.shuffle);
                 self.navigation.open(Screen::NowPlaying);
                 self.navigation.select(1);

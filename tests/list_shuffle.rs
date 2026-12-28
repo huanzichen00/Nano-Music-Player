@@ -225,3 +225,22 @@ fn shuffle_round_trip_keeps_each_duplicate_in_its_original_slot() {
     assert_eq!(state.queue.position, 0);
     assert_eq!(state.gapless_successor(), Some((1, 2)));
 }
+
+#[test]
+fn library_changes_keep_the_selected_duplicate_when_rows_shift() {
+    let mut state = fixture(Screen::Songs(Filter::Playlist {
+        id: 4,
+        name: "Mix".into(),
+    }));
+    state.playlists[0].tracks.push(state.tracks[2].path.clone());
+    // Edit, Shuffle, track 2, track 0, track 2.
+    state.navigation.select(4);
+    let other = state.tracks[0].clone();
+    state.mark_track_available(&other.path, false);
+    assert_eq!(state.navigation.selected(), 3);
+    state.merge_library(vec![other]);
+    assert_eq!(state.navigation.selected(), 4);
+    state.apply(Action::Activate);
+    assert_eq!(state.queue.position, 2);
+    assert_eq!(state.current, Some(2));
+}

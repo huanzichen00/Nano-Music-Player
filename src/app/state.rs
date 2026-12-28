@@ -314,13 +314,13 @@ impl State {
 
     /// Update availability and stable slots together, restoring selection only once.
     pub(super) fn merge_library_changes(&mut self, tracks: Vec<Track>, missing: Vec<PathBuf>) {
-        let selected_path = self.selected_track_path();
+        let selection = self.selected_track_occurrence();
         for track in &tracks {
             self.unavailable_tracks.remove(&track.path);
         }
         merge_by_path(&mut self.tracks, tracks, |track| &track.path);
         self.unavailable_tracks.extend(missing);
-        self.restore_selection(selected_path);
+        self.restore_selection(selection);
     }
 
     pub fn track_available(&self, track: &Track) -> bool {
@@ -341,36 +341,13 @@ impl State {
     }
 
     pub fn mark_track_available(&mut self, path: &std::path::Path, available: bool) {
-        let selected_path = self.selected_track_path();
+        let selection = self.selected_track_occurrence();
         if available {
             self.unavailable_tracks.remove(path);
         } else {
             self.unavailable_tracks.insert(path.to_path_buf());
         }
-        self.restore_selection(selected_path);
-    }
-
-    fn selected_track_path(&self) -> Option<PathBuf> {
-        self.rows()
-            .get(self.navigation.selected())
-            .and_then(|row| match row.target {
-                Target::Play(id) => self.tracks.get(id).map(|track| track.path.clone()),
-                _ => None,
-            })
-    }
-
-    fn restore_selection(&mut self, selected_path: Option<PathBuf>) {
-        let selected = selected_path.and_then(|path| {
-            self.rows().iter().position(|row| {
-                matches!(row.target, Target::Play(id) if self.tracks.get(id).is_some_and(|track| track.path == path))
-            })
-        });
-        let selected = selected.unwrap_or_else(|| {
-            self.navigation
-                .selected()
-                .min(self.selection_count().saturating_sub(1))
-        });
-        self.navigation.select(selected);
+        self.restore_selection(selection);
     }
 
     /// Ratings are shown only in the album list opened through Now Playing.

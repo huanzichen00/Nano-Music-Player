@@ -528,6 +528,55 @@ impl State {
         ids
     }
 
+    pub(super) fn song_header_count(&self) -> usize {
+        match &self.navigation.current().screen {
+            Screen::Songs(Filter::Playlist { .. }) => 2, // Edit and Shuffle
+            Screen::Songs(_) => 1,
+            Screen::Search if self.query.trim().is_empty() => {
+                self.search_history.items(&Screen::Search).len()
+            }
+            _ => 0,
+        }
+    }
+
+    // Desktop merges keep track IDs stable. Only the ordinal among matching
+    // entries survives unrelated rows disappearing or reappearing.
+    pub(super) fn selected_track_occurrence(&self) -> Option<(usize, usize)> {
+        if !matches!(
+            self.navigation.current().screen,
+            Screen::Songs(_) | Screen::Search
+        ) {
+            return None;
+        }
+        let slot = self
+            .navigation
+            .selected()
+            .checked_sub(self.song_header_count())?;
+        let ids = self.song_ids();
+        let &id = ids.get(slot)?;
+        let occurrence = ids[..slot].iter().filter(|&&other| other == id).count();
+        Some((id, occurrence))
+    }
+
+    pub(super) fn restore_selection(&mut self, selection: Option<(usize, usize)>) {
+        let previous = self.navigation.selected();
+        let selected = if let Some((id, occurrence)) = selection {
+            let ids = self.song_ids();
+            let headers = self.song_header_count();
+            ids.iter()
+                .enumerate()
+                .filter(|&(_, &other)| other == id)
+                .nth(occurrence)
+                .map_or_else(
+                    || previous.min((headers + ids.len()).saturating_sub(1)),
+                    |(slot, _)| headers + slot,
+                )
+        } else {
+            previous.min(self.selection_count().saturating_sub(1))
+        };
+        self.navigation.select(selected);
+    }
+
     pub fn selection_count(&self) -> usize {
         match &self.navigation.current().screen {
             Screen::Home => {
@@ -575,20 +624,7 @@ impl State {
                         |paths| self.available_path_count(paths),
                     ),
                 };
-                let recent = if self.query.trim().is_empty() {
-                    self.search_history
-                        .items(&self.navigation.current().screen)
-                        .len()
-                } else {
-                    0
-                };
-                count
-                    + recent
-                    + usize::from(self.supports_list_shuffle())
-                    + usize::from(matches!(
-                        self.navigation.current().screen,
-                        Screen::Songs(Filter::Playlist { .. })
-                    ))
+                count + self.song_header_count()
             }
             _ => self.rows().len(),
         }
