@@ -96,6 +96,38 @@ fn translated_lyrics_romaji_and_active_scroll_stay_line_aligned() {
     assert!(!ui.get_romaji_displayed());
     assert!(ui.get_romaji_visible(), "T keeps the saved R preference");
 
+    // The current word can move across a wrap without shifting its translation.
+    let mut previous = Vec::new();
+    for (before, current, after) in [
+        (
+            "",
+            "Original",
+            " lyric stays visible and wraps onto a separate line at the device width",
+        ),
+        (
+            "Original lyric stays visible and wraps onto a separate line at the device ",
+            "width",
+            "",
+        ),
+    ] {
+        ui.set_lyric_highlight(nano_music_player::ui::LyricHighlight {
+            before: before.into(),
+            current: current.into(),
+            after: after.into(),
+        });
+        let pixels = render(&ui);
+        let cyan = lyric_color_rows(&ui, &pixels, [101, 239, 255]);
+        assert!(!cyan.is_empty(), "current word must be visible");
+        if !previous.is_empty() {
+            assert!(previous.last() < cyan.first());
+        }
+        previous = cyan;
+        assert_eq!(
+            lyric_color_rows(&ui, &pixels, [255, 228, 173]),
+            translated_rows
+        );
+    }
+    ui.set_lyric_highlight(Default::default());
     ui.set_translation_visible(false);
     let romaji_pixels = render(&ui);
     let romaji_rows = lyric_color_rows(&ui, &romaji_pixels, [201, 236, 255]);

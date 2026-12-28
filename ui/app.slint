@@ -1,3 +1,5 @@
+import { LyricHighlight } from "lyric-text.slint";
+export { LyricHighlight }
 export { EditorKeys } from "vim-input.slint";
 import { CommandLine, ManualRow, ManualSection } from "command-line.slint";
 export { ManualRow, ManualSection }
@@ -288,6 +290,7 @@ export component AppWindow inherits Window {
     in property <bool> playlist-editing: false;
     out property <bool> playlist-reviewing: playlist-editor.reviewing;
     in property <int> active-lyric: -1;
+    in property <LyricHighlight> lyric-highlight;
     in property <bool> timed-lyrics;
     in-out property <string> search-text;
     in-out property <length> list-scroll-y;
@@ -714,6 +717,7 @@ export component AppWindow inherits Window {
                 volume: root.volume; muted: root.muted; progress: root.progress; elapsed: root.elapsed; duration: root.duration; track-count: root.track-count;
                 shuffle: root.shuffle; repeat-mode: root.repeat-mode;
                 overlay-visible: root.overlay-visible; lyrics-visible: root.lyrics-visible; lyric-lines: root.displayed-lyric-lines; active-lyric: root.active-lyric;
+                lyric-highlight: root.lyric-highlight;
                 empty-lyrics-message: root.empty-lyrics-message;
                 romaji-lines: root.romaji-lines; romaji-visible: root.romaji-displayed;
                 translated-lines: root.translated-lines; translation-visible: root.translation-visible;
@@ -884,6 +888,7 @@ export component AppWindow inherits Window {
                 volume: root.volume; muted: root.muted; progress: root.progress; elapsed: root.elapsed; duration: root.duration; track-count: root.track-count;
                 shuffle: root.shuffle; repeat-mode: root.repeat-mode;
                 overlay-visible: root.overlay-visible; lyrics-visible: root.lyrics-visible; lyric-lines: root.displayed-lyric-lines; active-lyric: root.active-lyric;
+                lyric-highlight: root.lyric-highlight;
                 empty-lyrics-message: root.empty-lyrics-message;
                 romaji-lines: root.romaji-lines; romaji-visible: root.romaji-displayed;
                 translated-lines: root.translated-lines; translation-visible: root.translation-visible;
@@ -1091,6 +1096,7 @@ export component AppWindow inherits Window {
             active: root.presentation-mode; s: root.s; artwork: root.artwork;
             title: root.track-title; artist: root.track-artist;
             lines: root.displayed-lyric-lines; active-line: root.active-lyric;
+            lyric-highlight: root.lyric-highlight;
             secondary-lines: !root.netease-active ? [] : root.translation-visible ? root.translated-lines : root.romaji-displayed ? root.romaji-lines : [];
             translation-visible: root.translation-visible;
             empty-lyrics-message: root.netease-active ? root.empty-lyrics-message : I18n.tr("No lyrics available");

@@ -985,6 +985,12 @@ impl Controller {
         }
         let active = track.and_then(|t| t.lyrics.active(self.state.position));
         ui.set_active_lyric(active.map_or(-1, |index| index as i32));
+        ui.set_lyric_highlight(crate::shared::lyric_highlight::at(
+            track
+                .zip(active)
+                .map(|(track, index)| &track.lyrics.timed[index]),
+            self.state.position,
+        ));
         if self.state.lyrics_visible
             && (active != self.last_lyric || (scale - self.last_scale).abs() > 0.01)
         {

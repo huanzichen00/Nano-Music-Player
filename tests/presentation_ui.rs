@@ -144,6 +144,23 @@ fn clean_landscape_lyrics_wrap_follow_and_preserve_keyboard_routing() {
         tick(300);
         assert_centered(&ui);
         snapshot(&ui, &format!("long-{language}"));
+        if language == 1 {
+            ui.set_lyric_highlight(nano_music_player::ui::LyricHighlight {
+                before: "这是一句比较长的中文歌词，应该完整".into(),
+                current: "换行".into(),
+                after: "显示，唱到最后一个字也不会被省略".into(),
+            });
+            assert_centered(&ui);
+            snapshot(&ui, "word-highlight");
+            let pixels = ui.window().take_snapshot().unwrap();
+            assert!(
+                pixels
+                    .as_slice()
+                    .iter()
+                    .any(|p| [p.r, p.g, p.b] == [101, 239, 255])
+            );
+            ui.set_lyric_highlight(Default::default());
+        }
     }
     ui.set_track_title("A very long song title that should leave room for the artist".into());
     ui.set_track_artist("Artist with a long name".into());

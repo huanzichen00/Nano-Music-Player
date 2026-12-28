@@ -1,3 +1,4 @@
+import { LyricHighlight, LyricText } from "lyric-text.slint";
 import { DesktopStyle } from "desktop-surfaces.slint";
 import { ElasticFlickable } from "overscroll.slint";
 import { BackScroll } from "back-scroll.slint";
@@ -84,6 +85,7 @@ export component NowPlayingView inherits Rectangle {
     in property <[string]> translated-lines;
     in property <bool> translation-visible;
     in property <int> active-lyric;
+    in property <LyricHighlight> lyric-highlight;
     in-out property <length> lyric-scroll-y;
     out property <length> lyric-content-height: 0px;
     callback activated(int);
@@ -273,7 +275,7 @@ export component NowPlayingView inherits Rectangle {
                         property <string> secondary-line: root.translation-visible
                             ? (index < root.translated-lines.length ? root.translated-lines[index] : "")
                             : (root.romaji-visible && index < root.romaji-lines.length ? root.romaji-lines[index] : "");
-                        min-height: max(32px * root.s, lyric-text.preferred-height + (self.secondary-line != "" ? secondary-text.preferred-height + 3px * root.s : 0px) + 10px * root.s);
+                        min-height: max(32px * root.s, lyric-text.height + (self.secondary-line != "" ? secondary-text.preferred-height + 3px * root.s : 0px) + 10px * root.s);
                         property <bool> active: root.active-lyric == index;
                         property <int> lyric-generation: root.lyric-generation;
                         property <length> active-scroll-y: max(min(0px, lyrics-scroll.height - words.preferred-height), min(0px, 32px * root.s - self.y));
@@ -291,15 +293,15 @@ export component NowPlayingView inherits Rectangle {
                         accessible-item-selected: self.active;
                         background: self.active ? #ffffff22 : transparent;
                         if self.active: Rectangle { x: 0px; width: 3px * root.s; height: parent.height; background: #b8eaff; }
-                        lyric-text := Text {
+                        lyric-text := LyricText {
                             x: 10px * root.s; y: 5px * root.s; width: parent.width - 20px * root.s;
-                            text: line; color: parent.active ? white : #c4c9d4;
-                            font-weight: parent.active ? 700 : 600; font-size: 13px * root.s; wrap: word-wrap;
-                            horizontal-alignment: left;
+                            text: line; text-color: parent.active ? white : #c4c9d4;
+                            font-weight: parent.active ? 700 : 600; font-size: 13px * root.s;
+                            active: parent.active; highlight: root.lyric-highlight;
                         }
                         secondary-text := Text {
                             visible: parent.secondary-line != "";
-                            x: 10px * root.s; y: lyric-text.y + lyric-text.preferred-height + 3px * root.s;
+                            x: 10px * root.s; y: lyric-text.y + lyric-text.height + 3px * root.s;
                             width: parent.width - 20px * root.s;
                             text: parent.secondary-line;
                             color: root.translation-visible ? (parent.active ? #ffe4ad : #f0d5a4) : (parent.active ? #c9ecff : #d0d8e7);

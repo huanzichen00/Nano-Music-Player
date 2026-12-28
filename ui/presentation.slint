@@ -1,3 +1,4 @@
+import { LyricHighlight, LyricText } from "lyric-text.slint";
 import { DesktopStyle } from "desktop-surfaces.slint";
 import { ElasticFlickable } from "overscroll.slint";
 import { I18n } from "i18n.slint";
@@ -16,6 +17,7 @@ export component PresentationView inherits Rectangle {
     in property <string> notice;
     in property <string> empty-lyrics-message: I18n.tr("No lyrics available");
     in property <int> active-line: -1;
+    in property <LyricHighlight> lyric-highlight;
     in property <bool> pending;
     in property <int> countdown;
     out property <length> scroll-y: lyric-scroll.content-y;
@@ -117,7 +119,7 @@ export component PresentationView inherits Rectangle {
             spacing: 0px; padding: 0px;
             for line[index] in root.lines: Rectangle {
                 property <string> secondary: index < root.secondary-lines.length ? root.secondary-lines[index] : "";
-                min-height: max(40px * root.s, text.preferred-height + 18px * root.s
+                min-height: max(40px * root.s, text.height + 18px * root.s
                     + (self.secondary != "" ? annotation.preferred-height + 3px * root.s : 0px));
                 property <bool> current: index == max(0, root.active-line);
                 property <int> generation: root.lyric-generation;
@@ -131,16 +133,15 @@ export component PresentationView inherits Rectangle {
                 changed y => { self.publish-center(); }
                 changed height => { self.publish-center(); }
                 changed generation => { self.publish-center(); }
-                text := Text {
+                text := LyricText {
                     x: 0px; y: 9px * root.s; width: parent.width;
-                    text: line; wrap: word-wrap;
+                    text: line; active: index == root.active-line; highlight: root.lyric-highlight;
                     font-size: 22px * root.s; font-weight: parent.current ? 700 : 500;
-                    color: parent.current ? #f2f6fc : abs(index - max(0, root.active-line)) == 1 ? #71849d : #35465e;
-                    horizontal-alignment: left;
+                    text-color: parent.current ? #f2f6fc : abs(index - max(0, root.active-line)) == 1 ? #71849d : #35465e;
                 }
                 annotation := Text {
                     visible: parent.secondary != "";
-                    x: 0px; y: text.y + text.preferred-height + 3px * root.s; width: parent.width;
+                    x: 0px; y: text.y + text.height + 3px * root.s; width: parent.width;
                     text: parent.secondary; wrap: word-wrap; font-size: 14px * root.s;
                     color: parent.current ? (root.translation-visible ? #ffe4ad : #c9ecff) : #71849d;
                 }

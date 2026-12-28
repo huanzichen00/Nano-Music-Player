@@ -242,3 +242,41 @@ fn details_follow_the_selected_path_through_reordering_and_close_when_removed() 
     assert!(!ui.get_track_details_open());
     assert!(c.details_track.is_none());
 }
+
+#[test]
+fn word_highlight_tracks_paused_seeks_and_clears_without_rebuilding_lines() {
+    i_slint_backend_testing::init_no_event_loop();
+    let directory = tempfile::tempdir().unwrap();
+    let mut controller = fixture(directory.path());
+    controller.state.tracks[0].lyrics =
+        Lyrics::parse("[00:01]<00:01.1>夜<00:01.5>空 <00:02>**blue**<00:03>\n[00:04]plain");
+    controller.state.status = PlaybackStatus::Paused;
+    let ui = AppWindow::new().unwrap();
+    controller.initialize(&ui);
+    let lines = ui.get_lyric_lines();
+    for (position, expected) in [
+        (0.9, ""),
+        (1.0, ""),
+        (1.1, "夜"),
+        (1.5, "空 "),
+        (2.5, "**blue**"),
+        (3.0, ""),
+        (4.0, ""),
+        (1.1, "夜"),
+    ] {
+        controller.state.position = position;
+        controller.sync(&ui);
+        let word = ui.get_lyric_highlight();
+        assert_eq!(word.current, expected);
+        if !expected.is_empty() {
+            assert_eq!(
+                format!("{}{}{}", word.before, word.current, word.after),
+                "夜空 **blue**"
+            );
+        }
+        assert!(ui.get_lyric_lines() == lines);
+    }
+    controller.state.current = Some(1);
+    controller.sync(&ui);
+    assert_eq!(ui.get_lyric_highlight().current, "");
+}
