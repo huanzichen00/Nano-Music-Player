@@ -1637,12 +1637,9 @@ fn settings_default_partial_and_atomic_saved_configuration_round_trip() {
     assert!(default.smooth_slides);
     assert!(default.lyrics_visible);
     assert_eq!(default.window_width, None);
+    assert_eq!(default.home_order, (0..11).collect::<Vec<_>>());
     let saved = Settings {
-        netease_reporting: default.netease_reporting,
-        black_mode: false,
-        language: nano_music_player::app::i18n::Language::English,
-        font: nano_music_player::app::typography::Font::Classic,
-        always_on_top: true,
+        home_order: default.home_order.iter().rev().copied().collect(),
         cover_wallpaper: true,
         smooth_slides: false,
         romaji_visible: false,
@@ -1651,7 +1648,6 @@ fn settings_default_partial_and_atomic_saved_configuration_round_trip() {
         translation_target: nano_music_player::translation::TargetLanguage::Japanese,
         zoom: 2.0,
         device_mode: false,
-        legacy_monitor_setting: None,
         library_roots: vec![directory.path().join("music")],
         window_width: Some(750.0),
         window_height: Some(900.0),
@@ -1659,9 +1655,11 @@ fn settings_default_partial_and_atomic_saved_configuration_round_trip() {
         replay_gain_mode: nano_music_player::audio::gain::GainMode::Album,
         replay_gain_preamp_db: 3.0,
         replay_gain_prevent_clipping: false,
+        ..default
     };
     saved.save(&path).unwrap();
     let loaded = Settings::load(&path).unwrap();
+    assert_eq!(loaded.home_order, saved.home_order);
     assert_eq!(loaded.zoom, 2.0);
     assert!(loaded.cover_wallpaper);
     assert!(!loaded.smooth_slides);
@@ -1686,6 +1684,7 @@ fn settings_default_partial_and_atomic_saved_configuration_round_trip() {
     assert!(!path.with_extension("json.tmp").exists());
     fs::write(&path, r#"{"device_mode":false}"#).unwrap();
     let partial = Settings::load(&path).unwrap();
+    assert_eq!(partial.home_order, Settings::default().home_order);
     assert_eq!(partial.zoom, 1.25);
     assert!(partial.romaji_visible);
     assert!(!partial.device_mode);
