@@ -420,6 +420,20 @@ fn top_tracks_are_ranked_within_exact_artist_or_album_membership() {
 }
 
 #[test]
+fn missing_ranked_tracks_do_not_shift_the_playback_cursor() {
+    let mut state = fixture();
+    open_artist(&mut state, "Artist A");
+    activate_title(&mut state, "Top Tracks");
+    state.mark_track_available(&PathBuf::from("/music/z-first.flac"), false);
+    assert_eq!(play_ids(&state), [5, 1]);
+    let effects = activate_title(&mut state, "M Third");
+    assert_loaded(&effects, 5);
+    assert_eq!(state.queue.order, [5, 1]);
+    assert_eq!(state.queue.current(), state.current);
+    assert_eq!(state.gapless_successor(), Some((1, 1)));
+}
+
+#[test]
 fn stale_snapshots_cannot_play_missing_or_unavailable_members() {
     let mut state = fixture();
     let artist = open_artist(&mut state, "Artist A");
