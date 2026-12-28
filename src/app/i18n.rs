@@ -764,7 +764,11 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ("Yesterday {0}", "昨天 {0}", "昨日 {0}"),
     ("Notes", "备忘录", "メモ"),
     ("Discard changes", "放弃修改", "変更を破棄"),
-    ("Discard changes?", "放弃未保存的修改？", "変更を破棄しますか？"),
+    (
+        "Discard changes?",
+        "放弃未保存的修改？",
+        "変更を破棄しますか？",
+    ),
     ("Discard", "放弃", "破棄"),
     ("New note", "新建笔记", "新規メモ"),
     ("Rename", "重命名", "名前変更"),
