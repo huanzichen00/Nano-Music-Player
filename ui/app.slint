@@ -324,6 +324,8 @@ export component AppWindow inherits Window {
     private property <bool> artwork-list: root.screen == 1 && !root.statistics-page && (root.podcast-list || (root.rows.length > (root.shuffle-list ? 1 : 0) && root.rows[root.shuffle-list ? 1 : 0].show-artwork) || (root.rows.length > 1 && root.rows[1].icon == 9));
     in-out property <length> lyric-scroll-y;
     out property <bool> search-focused: library.search-focused;
+    out property <bool> library-selection-visible: root.keyboard-navigation
+        && !(root.screen == 3 && !root.cloud-naming && root.search-focused);
     out property <float> display-scale: s;
     out property <length> content-height: keyboard.height;
     in-out property <bool> practice-open;
@@ -804,7 +806,7 @@ export component AppWindow inherits Window {
                 edit-playlist => { root.command("edit_playlist"); keyboard.focus(); }
                 back => { root.command("back"); keyboard.focus(); }
                 compact-title: root.screen == 5 || root.screen == 6 || root.screen == 7 || root.screen == 8; rows: root.rows; selected: root.selected; search: root.screen == 3;
-                text-font-family: root.ui-font-family; keyboard-navigation: root.keyboard-navigation;
+                text-font-family: root.ui-font-family; keyboard-navigation: root.library-selection-visible;
                 naming: root.cloud-naming; saving: root.cloud-saving;
                 search-text <=> root.search-text; scroll-y <=> root.library-scroll-y;
                 activated(index) => { root.item-clicked(index); if !root.practice-open && !root.playlist-editor-open && !root.podcast-subscribe-open && root.screen != 3 { keyboard.focus(); } }

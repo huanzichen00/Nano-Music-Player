@@ -98,9 +98,11 @@ fn desktop_vim_modes() {
     let _ = ui.window().take_snapshot().unwrap();
     ui.invoke_focus_screen();
     tick(1);
+    ui.set_keyboard_navigation(true);
     controller.borrow_mut().execute(&ui, Action::Search);
 
     assert!(ui.get_search_focused());
+    assert!(!ui.get_library_selection_visible());
     type_keys(&ui, "春e\u{301}夏");
     ctrl(&ui, "a");
     ctrl(&ui, "b");
@@ -118,10 +120,12 @@ fn desktop_vim_modes() {
     key(&ui, Key::LeftArrow);
     type_keys(&ui, "jk");
     assert!(!ui.get_search_focused());
+    assert!(ui.get_library_selection_visible());
     assert_eq!(ui.get_search_text(), "春:h");
     assert_eq!(controller.borrow().state.query, "春:h");
     key(&ui, "i");
     assert!(ui.get_search_focused());
+    assert!(!ui.get_library_selection_visible());
     key(&ui, "j");
     tick(300);
     assert_eq!(
