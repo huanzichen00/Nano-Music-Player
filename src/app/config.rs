@@ -10,28 +10,21 @@ pub struct Settings {
     pub always_on_top: bool,
     pub black_mode: bool,
     pub cover_wallpaper: bool,
-    #[serde(default = "smooth_slides_default")]
     pub smooth_slides: bool,
     pub romaji_visible: bool,
-    #[serde(default = "lyrics_default")]
     pub lyrics_visible: bool,
-    #[serde(default)]
     pub translation_target: crate::translation::TargetLanguage,
     pub netease_reporting: bool,
     pub translation_visible: bool,
     pub zoom: f32,
     pub device_mode: bool,
-    #[serde(default, skip_serializing, rename = "monitor_deleted_files")]
+    #[serde(skip_serializing, rename = "monitor_deleted_files")]
     pub legacy_monitor_setting: Option<serde::de::IgnoredAny>,
-    #[serde(default, alias = "monitor_roots")]
+    #[serde(alias = "monitor_roots")]
     pub library_roots: Vec<PathBuf>,
-    #[serde(default = "gapless_default")]
     pub gapless_playback: bool,
-    #[serde(default)]
     pub replay_gain_mode: crate::audio::gain::GainMode,
-    #[serde(default)]
     pub replay_gain_preamp_db: f32,
-    #[serde(default = "clipping_default")]
     pub replay_gain_prevent_clipping: bool,
     pub window_width: Option<f32>,
     pub window_height: Option<f32>,
@@ -64,22 +57,6 @@ impl Default for Settings {
             window_height: None,
         }
     }
-}
-
-fn smooth_slides_default() -> bool {
-    true
-}
-
-fn lyrics_default() -> bool {
-    true
-}
-
-fn gapless_default() -> bool {
-    true
-}
-
-fn clipping_default() -> bool {
-    true
 }
 
 impl Settings {

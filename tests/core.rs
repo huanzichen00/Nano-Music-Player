@@ -1749,11 +1749,14 @@ fn settings_default_partial_and_atomic_saved_configuration_round_trip() {
     assert!(!path.with_extension("json.tmp").exists());
     fs::write(&path, r#"{"device_mode":false}"#).unwrap();
     let partial = Settings::load(&path).unwrap();
-    assert_eq!(partial.home_order, Settings::default().home_order);
-    assert_eq!(partial.zoom, 1.25);
-    assert!(partial.romaji_visible);
-    assert!(!partial.device_mode);
-    assert_eq!(partial.window_height, None);
+    let expected = Settings {
+        device_mode: false,
+        ..Settings::default()
+    };
+    assert_eq!(
+        serde_json::to_value(partial).unwrap(),
+        serde_json::to_value(expected).unwrap()
+    );
 }
 
 #[test]

@@ -189,31 +189,30 @@ impl Controller {
             } else {
                 (size.width, size.height)
             };
-        self.settings = Settings {
-            home_order: self.state.home_order.to_vec(),
-            language: self.state.language,
-            font: self.state.font,
-            always_on_top: self.state.always_on_top,
-            black_mode: self.settings.black_mode,
-            cover_wallpaper: self.state.cover_wallpaper,
-            smooth_slides: self.state.smooth_slides,
-            romaji_visible: self.state.romaji_visible,
-            translation_target: self.settings.translation_target,
-            netease_reporting: self.state.netease_reporting,
-            translation_visible: self.lyrics.visible(),
-            lyrics_visible: self.settings.lyrics_visible,
-            zoom: saved_zoom,
-            device_mode: self.state.device_mode,
-            legacy_monitor_setting: None,
-            library_roots: self.settings.library_roots.clone(),
-            gapless_playback: self.state.gapless_playback,
-            replay_gain_mode: self.state.replay_gain_mode,
-            replay_gain_preamp_db: self.state.replay_gain_preamp_db,
-            replay_gain_prevent_clipping: self.state.replay_gain_prevent_clipping,
-            window_width: Some(saved_width),
-            window_height: Some(saved_height),
-        };
-        if let Err(message) = self.settings.save(&self.directory.join("settings.json")) {
+        // Only copy preferences owned by the live window. Other settings,
+        // including imported roots and translation target, stay in place.
+        let settings = &mut self.settings;
+        self.state
+            .home_order
+            .as_slice()
+            .clone_into(&mut settings.home_order);
+        settings.language = self.state.language;
+        settings.font = self.state.font;
+        settings.always_on_top = self.state.always_on_top;
+        settings.cover_wallpaper = self.state.cover_wallpaper;
+        settings.smooth_slides = self.state.smooth_slides;
+        settings.romaji_visible = self.state.romaji_visible;
+        settings.netease_reporting = self.state.netease_reporting;
+        settings.translation_visible = self.lyrics.visible();
+        settings.zoom = saved_zoom;
+        settings.device_mode = self.state.device_mode;
+        settings.gapless_playback = self.state.gapless_playback;
+        settings.replay_gain_mode = self.state.replay_gain_mode;
+        settings.replay_gain_preamp_db = self.state.replay_gain_preamp_db;
+        settings.replay_gain_prevent_clipping = self.state.replay_gain_prevent_clipping;
+        settings.window_width = Some(saved_width);
+        settings.window_height = Some(saved_height);
+        if let Err(message) = settings.save(&self.directory.join("settings.json")) {
             self.state.notice = format!("Cannot save window settings: {message}");
         }
     }

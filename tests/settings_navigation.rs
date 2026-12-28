@@ -67,7 +67,11 @@ fn settings_controls_are_explicit_persist_and_keep_the_playback_context() {
     .unwrap();
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("settings.json");
+    let roots = vec![directory.path().join("music")];
     Settings {
+        library_roots: roots.clone(),
+        home_order: vec![0, 1], // Older layouts fall back to the current grid.
+        translation_target: nano_music_player::translation::TargetLanguage::Japanese,
         smooth_slides: false,
         device_mode: false,
         ..Default::default()
@@ -93,7 +97,14 @@ fn settings_controls_are_explicit_persist_and_keep_the_playback_context() {
     snapshot(&ui, "appearance-en");
     click(&ui, 210.0, 64.0 + 4.0 * 56.0 + 18.0);
     assert!(!ui.get_rows().row_data(4).unwrap().checked);
-    assert!(!Settings::load(&path).unwrap().always_on_top);
+    let saved = Settings::load(&path).unwrap();
+    assert!(!saved.always_on_top);
+    assert_eq!(saved.library_roots, roots);
+    assert_eq!(saved.home_order, Settings::default().home_order);
+    assert_eq!(
+        saved.translation_target,
+        nano_music_player::translation::TargetLanguage::Japanese
+    );
     #[cfg(target_os = "macos")]
     {
         assert_eq!(ui.get_rows().row_count(), 6);
