@@ -1,5 +1,9 @@
 use nano_music_player::{
-    app::controller::{Controller, connect},
+    app::{
+        action::Action,
+        controller::{Controller, connect},
+        navigation::{Filter, Screen},
+    },
     ui::{AppWindow, Notes},
 };
 use slint::{
@@ -150,4 +154,66 @@ fn notes_keyboard_workflow() {
     assert_eq!(notes.get_current(), "updated.txt");
     type_keys(&ui, "dyhh");
     assert!(!notes.get_active());
+
+    // Check immediately, before Home can reset focus or dismiss overlays.
+    check_commands(&ui);
+    for (action, screen) in [
+        (Action::Home, Screen::Home),
+        (Action::Activate, Screen::Music),
+        (Action::NowPlaying, Screen::NowPlaying),
+    ] {
+        controller.borrow_mut().execute(&ui, action);
+        assert_eq!(
+            controller.borrow().state.navigation.current().screen,
+            screen
+        );
+        check_commands(&ui);
+    }
+    controller
+        .borrow_mut()
+        .state
+        .navigation
+        .open(Screen::Songs(Filter::All));
+    controller.borrow_mut().execute(&ui, Action::SelectNext);
+    assert_eq!(
+        controller.borrow().state.navigation.current().screen,
+        Screen::Songs(Filter::All)
+    );
+    check_commands(&ui);
+    controller.borrow_mut().execute(&ui, Action::Search);
+    assert!(ui.get_search_focused());
+    type_keys(&ui, "12:30：");
+    assert!(!ui.get_command_open());
+    assert_eq!(ui.get_search_text(), "12:30：");
+}
+
+fn check_commands(ui: &AppWindow) {
+    for (text, shift) in [(":", true), (":", false), ("：", false), (";", true)] {
+        if shift {
+            ui.window().dispatch_event(WindowEvent::KeyPressed {
+                text: Key::Shift.into(),
+            });
+        }
+        tap(ui, text);
+        if shift {
+            ui.window().dispatch_event(WindowEvent::KeyReleased {
+                text: Key::Shift.into(),
+            });
+        }
+        assert!(
+            ui.get_command_open(),
+            "screen {} key {text} shift {shift}",
+            ui.get_screen_title()
+        );
+        type_keys(ui, "help");
+        tap(ui, Key::Return);
+        assert!(ui.get_manual_open());
+        tap(ui, "：");
+        assert!(ui.get_command_open());
+        tap(ui, "q");
+        tap(ui, Key::Return);
+        assert!(!ui.get_manual_open());
+    }
+    tap(ui, ";");
+    assert!(!ui.get_command_open());
 }

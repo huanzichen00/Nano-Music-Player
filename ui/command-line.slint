@@ -96,7 +96,8 @@ export component CommandLine inherits Rectangle {
             }
             return reject;
         }
-        if event.text == ":" && !event.repeat { root.start(); }
+        if (event.text == ":" || event.text == "：" || (event.text == ";" && event.modifiers.shift))
+            && !event.repeat && !event.modifiers.control && !event.modifiers.meta && !event.modifiers.alt { root.start(); }
         else if event.text == "h" || event.text == Key.Escape || event.text == Key.LeftArrow {
             if !event.repeat { root.back(); }
         } else if !root.detail {

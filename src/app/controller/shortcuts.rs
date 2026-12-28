@@ -253,7 +253,10 @@ impl Controller {
                 _ => {}
             }
         }
-        if press.key == Key::Character(':')
+        // Some key events retain the base semicolon alongside Shift.
+        let colon = press.key == Key::Character(':')
+            || (press.key == Key::Character(';') && press.modifiers.shift);
+        if colon
             && !press.modifiers.primary
             && !press.modifiers.alt
             && !press.modifiers.secondary

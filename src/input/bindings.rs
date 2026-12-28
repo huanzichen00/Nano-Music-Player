@@ -623,6 +623,7 @@ impl Key {
             match c {
                 ' ' => Self::Space,
                 '+' => Self::Plus,
+                '：' => Self::Character(':'),
                 '【' | '［' => Self::Character('['),
                 '】' | '］' => Self::Character(']'),
                 '=' | '＝' => Self::Equals,
