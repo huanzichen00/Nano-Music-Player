@@ -277,16 +277,26 @@ impl Controller {
     }
 
     pub fn practice_command(&mut self, ui: &AppWindow, command: &str, id: &str, payload: &str) {
+        if let Err(error) = self.try_practice_command(ui, command, id, payload) {
+            ui.set_practice_error(self.text(&error));
+        }
+    }
+
+    pub(super) fn try_practice_command(
+        &mut self,
+        ui: &AppWindow,
+        command: &str,
+        id: &str,
+        payload: &str,
+    ) -> Result<(), String> {
         if command != "cancel" && command != "close" && self.practice_overlay_blocked(ui) {
-            return;
+            return Err("Invalid practice request".into());
         }
         ui.set_practice_error("".into());
         let result = self.apply_practice_command(ui, command, id, payload);
-        if let Err(error) = result {
-            ui.set_practice_error(self.text(&error));
-        }
         self.sync(ui);
         self.publish_media_snapshot();
+        result
     }
 
     fn apply_practice_command(
@@ -328,11 +338,13 @@ impl Controller {
                 self.practice_saves.save(&self.practice_store);
                 return Ok(());
             }
-            "toggle" if self.practice.enabled() => {
+            "on" if self.practice.enabled() => return Ok(()),
+            "off" | "toggle" if self.practice.enabled() => {
                 self.practice.set_enabled(false);
                 return Ok(());
             }
-            "toggle" => {
+            "off" => return Ok(()),
+            "on" | "toggle" => {
                 if self.state.video_active || self.state.podcasts.active.is_some() {
                     return Err("Choose a song first".into());
                 }
@@ -371,11 +383,15 @@ impl Controller {
                 self.start_practice(&path, position, self.practice.selected_marker())?;
             }
             "add" => {
-                let name = format!(
-                    "{} {}",
-                    self.text("Marker"),
-                    self.practice_store.markers(&path).len() + 1
-                );
+                let name = if payload.is_empty() {
+                    format!(
+                        "{} {}",
+                        self.text("Marker"),
+                        self.practice_store.markers(&path).len() + 1
+                    )
+                } else {
+                    payload.to_owned()
+                };
                 self.practice_store
                     .add_marker(&path, &name, self.state.position, duration)?;
                 self.practice_saves.save(&self.practice_store);
@@ -525,6 +541,40 @@ mod tests {
         controller.state.status = PlaybackStatus::Paused;
         controller.state.paused = true;
         (directory, ui, controller)
+    }
+
+    #[test]
+    fn practice_commands_preserve_names_and_validate_arguments() {
+        let (_dir, ui, mut c) = controller();
+        let path = c.state.tracks[0].path.clone();
+        for line in [
+            "practice on",
+            "practice on",
+            "practice delay 7",
+            "practice lead 2",
+        ] {
+            assert!(c.run_command(&ui, line));
+        }
+        assert!(c.practice.enabled());
+        for line in [
+            "practice delay 31",
+            "practice lead -1",
+            "practice start now",
+            "practice unknown",
+        ] {
+            assert!(!c.run_command(&ui, line));
+            assert!(!ui.get_command_error().is_empty());
+        }
+        assert_eq!(c.practice_store.delay_seconds(), 7);
+        assert_eq!(c.practice_store.lead_in_seconds(), 2);
+        c.state.position = 42.;
+        assert!(c.run_command(&ui, "MARK   Chorus A 副歌"));
+        assert_eq!(c.practice_store.markers(&path)[0].name, "Chorus A 副歌");
+        assert!(c.run_command(&ui, "practice prev"));
+        assert!(c.practice.pending().is_some());
+        assert!(c.run_command(&ui, "practice off"));
+        assert!(c.run_command(&ui, "practice off"));
+        assert!(!c.practice.enabled() && c.practice.pending().is_none());
     }
 
     #[test]

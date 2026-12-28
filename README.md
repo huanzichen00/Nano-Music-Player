@@ -151,6 +151,13 @@ Open Notes on the second Home page. Each note is a UTF-8 text file under `Notes/
 
 ## Practice Mode (desktop)
 
+Open the panel with `:practice`. Press Tab or Shift+Tab after `:practice` to cycle through arguments. The panel also accepts `:` commands.
+
+- Use `:practice on` or `:practice off` to set the mode. `:practice close` closes the panel and cancels the countdown.
+- Set a five-second countdown with `:practice delay 5` and a two-second lead-in with `:practice lead 2`.
+- Save the current position with `:mark Chorus A` or omit the name for automatic numbering. Use `:practice prev` or `:practice next` to start at an adjacent point.
+- Use `:practice start` to begin, `:practice restart` to repeat the section, or `:practice cancel` to cancel the countdown.
+
 Open **Playback → Practice Mode**, or choose **Practice** at the top right of the music Now Playing screen. Enable practice, set **Start delay** from 0 to 30 seconds (default 3) and **Lead-in** from 0 to 10 seconds (default 0), then press **Space** or choose **Start practice**. The song stays paused while audio is prepared and the countdown runs. Lead-in starts playback before the selected position so you can hear the preceding music; it is separate from the silent countdown. In practice mode, Space starts the countdown directly over the current screen without opening the practice panel; during playback it pauses, and during a countdown it cancels. Outside practice mode, pause/resume continues immediately.
 
 Use **Mark position** to save the current position, or **New point** to enter a name and time such as `01:02.500`. Points are sorted by time. Click a point to jump there and start a new countdown, or choose **Locate only** to move there and remain paused. **Edit point** changes its name/time; **Delete** removes it. **Restart section** returns to the current section's starting point, with the configured lead-in and countdown. Points are stored per song file path in `practice.json` alongside the saved delay settings and survive restarts.

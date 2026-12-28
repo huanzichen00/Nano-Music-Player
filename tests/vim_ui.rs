@@ -183,7 +183,7 @@ fn desktop_vim_modes() {
     assert!(!ui.get_manual_detail());
     assert_eq!(ui.get_manual_selection(), 0);
     let sections = ui.get_manual_sections();
-    assert_eq!(sections.row_count(), 4);
+    assert_eq!(sections.row_count(), 5);
     let nav = sections.row_data(0).unwrap();
     assert_eq!(nav.title, "Default navigation");
     for keys in ["[ / ]", "x / v", "Shift+X/V"] {
@@ -194,6 +194,8 @@ fn desktop_vim_modes() {
     let commands = sections.row_data(1).unwrap();
     assert_eq!(commands.title, "Commands");
     for name in [
+        ":practice",
+        ":mark",
         ":seamless",
         ":repeat",
         ":queue",
@@ -248,7 +250,7 @@ fn desktop_vim_modes() {
     snapshot(&ui, "navigation");
     key(&ui, Key::Escape);
     assert!(!ui.get_manual_detail());
-    click(&ui, 150., 405.);
+    click(&ui, 150., 350.);
     assert!(ui.get_manual_detail());
     assert_eq!(ui.get_manual_selection(), 2);
     snapshot(&ui, "playback");
@@ -258,6 +260,16 @@ fn desktop_vim_modes() {
     key(&ui, "h");
     assert!(!ui.get_manual_open());
     assert_eq!(ui.get_search_text(), text);
+    command(&ui, "practice");
+    assert!(ui.get_practice_open());
+    type_keys(&ui, ":practice");
+    key(&ui, Key::Tab);
+    key(&ui, Key::Return);
+    assert!(ui.get_practice_enabled());
+    command(&ui, "practice off");
+    assert!(!ui.get_practice_enabled());
+    command(&ui, "practice close");
+    assert!(!ui.get_practice_open());
     command(&ui, "invalid");
     assert!(ui.get_command_open() && ui.get_command_invalid());
     type_keys(&ui, "help");
@@ -370,6 +382,12 @@ fn desktop_vim_modes() {
     assert!(ui.get_manual_open());
     snapshot(&ui, "black-zh");
     key(&ui, Key::End);
+    assert_eq!(ui.get_manual_selection(), 4);
+    assert_eq!(
+        ui.get_manual_sections().row_data(4).unwrap().title,
+        "练琴模式"
+    );
+    key(&ui, "k");
     assert_eq!(ui.get_manual_selection(), 3);
     key(&ui, Key::RightArrow);
     assert!(ui.get_manual_detail());

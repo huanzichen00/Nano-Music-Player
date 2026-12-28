@@ -513,6 +513,7 @@ export component AppWindow inherits Window {
     out property <bool> manual-detail: vim.detail;
     out property <bool> manual-open: vim.manual;
     out property <bool> command-open: vim.editing;
+    in property <string> command-error;
     out property <bool> command-invalid: vim.invalid;
     out property <length> manual-scroll-y: vim.scroll-y;
     callback run-command(string) -> bool;
@@ -555,6 +556,11 @@ export component AppWindow inherits Window {
                         playlist-editor.focus-name(); return accept;
                     }
                 }
+            }
+            if root.practice-open && !practice-panel.editing && !event.modifiers.control && !event.modifiers.meta && !event.modifiers.alt
+                && (event.text == ":" || event.text == "：" || (event.text == ";" && event.modifiers.shift)) {
+                if !event.repeat { vim.start(); }
+                return accept;
             }
             if root.modal-key-event(event, root.practice-open ? practice-panel.editor-focused
                 : root.reference-open ? false
@@ -1110,7 +1116,7 @@ export component AppWindow inherits Window {
             y: root.presentation-mode ? presentation-view.y : root.screen == 9 ? video-device.display-y : display.y;
             width: root.presentation-mode ? presentation-view.width : root.screen == 9 ? video-device.display-width : display.width;
             height: root.presentation-mode ? presentation-view.height : root.screen == 9 ? video-device.display-height : display.height;
-            s: root.s; sections: root.manual-sections;
+            s: root.s; sections: root.manual-sections; error: root.command-error;
             normal => { keyboard.focus(); }
             submit(text) => { return root.run-command(text); }
         }

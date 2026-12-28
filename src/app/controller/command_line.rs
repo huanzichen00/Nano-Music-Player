@@ -35,6 +35,8 @@ impl Controller {
         };
         let mut commands = vec![
             row(":help", "User manual"),
+            row(":practice", "Practice Mode"),
+            row(":mark", "Mark position"),
             row(":playlist", "Playlists"),
             row(":nlist", "My playlists"),
             row(":font", "Tab · classic / jetbrains / maple"),
@@ -107,8 +109,25 @@ impl Controller {
                     row("Ctrl+F", "Move forward one character"),
                     row("Ctrl+A", "Start of line"),
                     row("Ctrl+E", "End of line"),
-                    row("Tab", "Cycle :font choices"),
+                    row("Tab", "Complete font or practice"),
                     row("Esc", "Cancel command or go back"),
+                ],
+            ),
+            section(
+                "Practice Mode",
+                ":practice   :mark",
+                vec![
+                    row(":practice", "Practice Mode"),
+                    row("on / off", "Practice mode on / off"),
+                    row("delay N", "Start delay (0–30 s)"),
+                    row("lead N", "Lead-in (0–10 s)"),
+                    row("start", "Start practice"),
+                    row("restart", "Restart Practice"),
+                    row("cancel", "Cancel countdown"),
+                    row("prev", "Previous Practice Marker"),
+                    row("next", "Next Practice Marker"),
+                    row("close", "Close practice panel"),
+                    row(":mark Name", "Mark position"),
                 ],
             ),
         ];
@@ -116,12 +135,37 @@ impl Controller {
     }
 
     pub(super) fn run_command(&mut self, ui: &AppWindow, input: &str) -> bool {
-        let name = input.trim().to_ascii_lowercase();
+        ui.set_command_error("".into());
+        let (verb, args) = split_command(input);
+        let name = verb.to_ascii_lowercase();
         match name.as_str() {
-            "" => ui.invoke_close_command(),
-            "help" => ui.invoke_show_manual(),
-            name if name.starts_with("font ") => {
-                self.state.font = match name[5..].trim() {
+            "practice" | "mark" => {
+                let (sub, value) = split_command(args);
+                let sub = sub.to_ascii_lowercase();
+                let (command, payload) = match (name.as_str(), sub.as_str(), value) {
+                    ("mark", _, _) => ("add", args),
+                    (_, "", "") => ("open", ""),
+                    (_, "prev", "") => ("previous", ""),
+                    (
+                        _,
+                        "open" | "close" | "on" | "off" | "start" | "restart" | "cancel" | "next",
+                        "",
+                    ) => (sub.as_str(), ""),
+                    (_, "delay", _) => ("delay", value),
+                    (_, "lead", _) => ("lead_in", value),
+                    _ => {
+                        ui.set_command_error(":practice + Tab".into());
+                        return false;
+                    }
+                };
+                if let Err(error) = self.try_practice_command(ui, command, "", payload) {
+                    ui.set_command_error(self.text(&error));
+                    return false;
+                }
+                ui.invoke_close_manual();
+            }
+            "font" => {
+                self.state.font = match args.to_ascii_lowercase().as_str() {
                     "classic" => Font::Classic,
                     "jetbrains" => Font::JetBrainsMono,
                     "maple" => Font::MapleMono,
@@ -130,6 +174,9 @@ impl Controller {
                 ui.invoke_close_command();
                 self.effects(ui, vec![Effect::FontChanged]);
             }
+            _ if !args.is_empty() => return false,
+            "" => ui.invoke_close_command(),
+            "help" => ui.invoke_show_manual(),
             "playlist" | "nlist" => {
                 ui.invoke_close_manual();
                 ui.set_keyboard_navigation(true);
@@ -170,4 +217,11 @@ impl Controller {
         }
         true
     }
+}
+
+fn split_command(input: &str) -> (&str, &str) {
+    let input = input.trim();
+    input
+        .split_once(char::is_whitespace)
+        .map_or((input, ""), |(verb, rest)| (verb, rest.trim_start()))
 }

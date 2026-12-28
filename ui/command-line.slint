@@ -9,6 +9,7 @@ export struct ManualSection { title: string, preview: string, rows: [ManualRow] 
 
 export component CommandLine inherits Rectangle {
     in property <float> s;
+    in property <string> error;
     in property <[ManualSection]> sections;
     out property <int> selected;
     out property <bool> detail;
@@ -23,6 +24,17 @@ export component CommandLine inherits Rectangle {
     clip: true;
 
     private property <[string]> fonts: ["classic", "jetbrains", "maple"];
+    private property <[string]> practice-options: ["on", "off", "delay ", "lead ", "start", "restart", "prev", "next", "cancel", "close"];
+    private property <int> practice-choice: -1;
+    function complete-practice(reverse: bool) {
+        input.flush();
+        root.invalid = false;
+        let count = root.practice-options.length;
+        root.practice-choice = Math.mod(max(0, root.practice-choice) + (reverse ? count - 1 : root.practice-choice < 0 ? 0 : 1), count);
+        input.text = "practice " + root.practice-options[root.practice-choice];
+        let end = input.text.character-count;
+        input.set-selection-offsets(end, end);
+    }
     private property <int> choice: -1;
     function complete-font(reverse: bool) {
         input.flush();
@@ -41,6 +53,7 @@ export component CommandLine inherits Rectangle {
     }
 
     public function start() {
+        root.practice-choice = -1;
         root.choice = -1;
         root.invalid = false;
         input.text = "";
@@ -83,6 +96,11 @@ export component CommandLine inherits Rectangle {
         if root.editing {
             if event.text == Key.Escape || (event.text == Key.Backspace && input.text == "") {
                 root.cancel();
+                return accept;
+            }
+            if (event.text == Key.Tab || event.text == Key.Backtab)
+                && (input.text == "practice" || input.text.starts-with("practice ")) {
+                if !event.repeat { root.complete-practice(event.modifiers.shift || event.text == Key.Backtab); }
                 return accept;
             }
             if (event.text == Key.Tab || event.text == Key.Backtab)
@@ -259,7 +277,7 @@ export component CommandLine inherits Rectangle {
         }
         if root.invalid: Rectangle {
             y: -26px * root.s; height: 26px * root.s; background: #401d20;
-            SurfaceText { x: 10px * root.s; text: I18n.tr("Unknown command. Try :help"); color: #ffb1a9; font-size: 11px * root.s; vertical-alignment: center; }
+            SurfaceText { x: 10px * root.s; text: root.error != "" ? root.error : I18n.tr("Unknown command. Try :help"); width: parent.width - 20px * root.s; wrap: word-wrap; color: #ffb1a9; font-size: 11px * root.s; vertical-alignment: center; }
         }
         Text { x: 9px * root.s; width: 12px * root.s; text: ":"; color: #73d5ca; font-family: "JetBrains Mono"; font-size: 16px * root.s; vertical-alignment: center; }
         if input.text == "": Text {
@@ -270,7 +288,7 @@ export component CommandLine inherits Rectangle {
             x: 21px * root.s; width: parent.width - 60px * root.s; height: parent.height;
             enabled: root.editing; single-line: true; color: white;
             font-family: "JetBrains Mono"; font-size: 14px * root.s; vertical-alignment: center;
-            committed => { root.choice = -1; root.invalid = false; }
+            committed => { root.practice-choice = -1; root.choice = -1; root.invalid = false; }
             normal => { root.cancel(); }
         }
         Rectangle {

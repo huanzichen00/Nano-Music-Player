@@ -90,9 +90,9 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ("Start of line", "移到行首", "行頭へ"),
     ("End of line", "移到行尾", "行末へ"),
     (
-        "Cycle :font choices",
-        "循环补全 :font 字体名",
-        ":font の候補を切り替え",
+        "Complete font or practice",
+        "补全字体或练琴参数",
+        "フォント・練習コマンドを補完",
     ),
     (
         "j/k  Select    Enter  Open",
@@ -506,6 +506,23 @@ const CATALOG: &[(&str, &str, &str)] = &[
         "练琴操作无效",
         "練習操作が無効です",
     ),
+    (
+        "Practice mode on / off",
+        "启用或关闭练琴模式",
+        "練習モードの切り替え",
+    ),
+    (
+        "Start delay (0–30 s)",
+        "准备倒计时（0–30 秒）",
+        "開始前の待機（0–30 秒）",
+    ),
+    (
+        "Lead-in (0–10 s)",
+        "提前进入（0–10 秒）",
+        "先行再生（0–10 秒）",
+    ),
+    ("Close practice panel", "关闭练琴面板", "練習パネルを閉じる"),
+    ("Cancel countdown", "取消倒计时", "カウントダウンを中止"),
     ("Practice", "练琴", "練習"),
     ("Practice Mode", "练琴模式", "練習モード"),
     (
