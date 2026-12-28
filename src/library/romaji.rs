@@ -63,7 +63,16 @@ impl Romaji {
     }
 
     pub fn matches(&self, source: &Lyrics) -> bool {
-        self.version == VERSION && self.source == *source && self.validate().is_ok()
+        self.version == VERSION
+            && self.source.plain == source.plain
+            && self.source.timed.len() == source.timed.len()
+            && self
+                .source
+                .timed
+                .iter()
+                .zip(&source.timed)
+                .all(|(a, b)| a.at_ms == b.at_ms && a.text == b.text)
+            && self.validate().is_ok()
     }
 }
 
@@ -347,6 +356,7 @@ mod tests {
         let source = Lyrics::parse("[00:01]君");
         let mut romaji = Romaji::new(source.clone(), vec!["kimi".into()], "test".into()).unwrap();
         assert!(romaji.matches(&source));
+        assert!(romaji.matches(&Lyrics::parse("[00:01]<00:01.2>君<00:02>")));
         assert!(!romaji.matches(&Lyrics::parse("[00:01]空")));
         assert!(!romaji.matches(&Lyrics::parse("[00:02]君")));
         romaji.version += 1;

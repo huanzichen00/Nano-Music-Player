@@ -1492,22 +1492,27 @@ fn lyrics_parse_multiple_unsorted_timestamps_and_decimal_fraction_precisions() {
         lyrics.timed,
         [
             Line {
+                words: Vec::new(),
                 at_ms: 3500,
                 text: "Tenths".to_owned()
             },
             Line {
+                words: Vec::new(),
                 at_ms: 4250,
                 text: "Milliseconds".to_owned()
             },
             Line {
+                words: Vec::new(),
                 at_ms: 5500,
                 text: "Repeated".to_owned()
             },
             Line {
+                words: Vec::new(),
                 at_ms: 20250,
                 text: "Repeated".to_owned()
             },
             Line {
+                words: Vec::new(),
                 at_ms: 60000,
                 text: "Minute".to_owned()
             },
@@ -1577,18 +1582,22 @@ fn lyric_highlight_handles_exact_boundaries_duplicate_timestamps_and_backward_se
     let lyrics = Lyrics {
         timed: vec![
             Line {
+                words: Vec::new(),
                 at_ms: 1000,
                 text: "First".to_owned(),
             },
             Line {
+                words: Vec::new(),
                 at_ms: 2000,
                 text: "Second".to_owned(),
             },
             Line {
+                words: Vec::new(),
                 at_ms: 2000,
                 text: "Same time".to_owned(),
             },
             Line {
+                words: Vec::new(),
                 at_ms: 10000,
                 text: "Last".to_owned(),
             },
@@ -1659,6 +1668,7 @@ fn cached_track_metadata_and_lyrics_round_trip_with_stamp_invalidation() {
     let mut track = track(0, "Title", "Artist", "Album", "Genre");
     track.lyrics = Lyrics {
         timed: vec![Line {
+            words: Vec::new(),
             at_ms: 1250,
             text: "Line".to_owned(),
         }],

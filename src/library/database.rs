@@ -7,8 +7,9 @@ pub struct Database(Connection);
 // A canonical JSON prefix marks snapshots written before applying lyric overrides.
 // Track's deserializer ignores this field, so old readers and exported databases
 // keep the same metadata shape. Unmarked snapshots remain readable, but the
-// scanner refreshes them once because older versions may have cached an overlay.
-const SOURCE_CACHE_PREFIX: &[u8] = b"{\"_scanner_source_version\":1,";
+// scanner refreshes them once. Version 1 discarded enhanced LRC word cues.
+const LINE_CACHE_PREFIX: &[u8] = b"{\"_scanner_source_version\":1,";
+const SOURCE_CACHE_PREFIX: &[u8] = b"{\"_scanner_source_version\":2,";
 
 #[derive(serde::Serialize)]
 struct SourceMetadata<'a> {
@@ -124,10 +125,10 @@ impl Database {
                 |row| row.get(0),
             )
             .ok()?;
-        if source_only && !data.starts_with(SOURCE_CACHE_PREFIX) {
-            return None;
-        }
-        serde_json::from_slice(&data).ok()
+        let track: Track = serde_json::from_slice(&data).ok()?;
+        let valid_source = data.starts_with(SOURCE_CACHE_PREFIX)
+            || (data.starts_with(LINE_CACHE_PREFIX) && track.lyrics.timed.is_empty());
+        (!source_only || valid_source).then_some(track)
     }
 
     /// Generic cache writes do not claim to contain unmodified source lyrics.
@@ -333,7 +334,7 @@ impl Database {
 
 fn source_metadata(track: &Track) -> Result<Vec<u8>, String> {
     serde_json::to_vec(&SourceMetadata {
-        _scanner_source_version: 1,
+        _scanner_source_version: 2,
         track,
     })
     .map_err(|e| e.to_string())
