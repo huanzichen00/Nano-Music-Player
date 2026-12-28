@@ -124,9 +124,14 @@ On desktop, **B** toggles the device-information panel. **D** opens a rounded Tr
 
 In desktop text fields such as search, playlist names and feed URLs, type **`jk` within 250 ms** to leave editing without changing the text. Type slowly or paste for a literal `jk`. Password fields are exempt. Press `i` to edit search again or `h` to go back. Other app shortcuts pause during editing. Search retains its Enter and Escape behavior.
 
-On a regular screen, type `:help` and press Enter. Choose **Default navigation**, **Commands**, **Playback & lyrics** or **Search & editing** with `j` / `k`, then press `l` or Enter. You can also click a section. Inside a section, scroll with `j` / `k` or jump to the top or bottom with Home / End. Press `h` or Escape to go back one level, or use `:q` to close the manual.
+On a regular screen, type `:help` and press Enter. Choose **Default navigation**, **Commands**, **Playback & lyrics**, **Search & editing** or **Practice Mode** with `j` / `k`, then press `l` or Enter. You can also click a section. Inside a section, scroll with `j` / `k` or jump to the top or bottom with Home / End. Press `h` or Escape to go back one level, or use `:q` to close the manual.
 
 Try `:home`, `:search`, `:now`, `:toggle` (play / pause), `:prev`, `:next`, `:mute`, `:lyrics` or `:keys`. Escape cancels command entry. Use `:black` for black mode and `:light` for classic colors. The choice persists across restarts. Playback remains accessible across screens and during background scanning. **Help → Keyboard Shortcuts** displays the currently loaded bindings, grouped into the three categories above.
+
+- `:search Live Mix` searches the local library and preserves case and spaces. The blue selection stays hidden while typing. Press `jk` quickly to navigate the list.
+- `:volume 35` or `:volume 35%` sets the volume to 35% and unmutes playback. The range is 0–100.
+- `:seek 1:20.5` jumps to 80.5 seconds. Use `:seek +10` or `:seek -5` for relative jumps.
+- Add `on` or `off` to `:mute`, `:shuffle` or `:seamless`. Use `:repeat off`, `:repeat all` or `:repeat one` to set a repeat mode. Omit the argument to toggle or cycle as before.
 
 Use `:seamless` to toggle gapless playback for local music and NetEase. The setting persists across restarts. Use `:repeat` to cycle repeat modes, `:queue` to open the NetEase queue or current local album, and `:details` to view song details.
 

@@ -37,6 +37,8 @@ impl Controller {
             row(":help", "User manual"),
             row(":practice", "Practice Mode"),
             row(":mark", "Mark position"),
+            row(":volume N", "Volume (0–100)"),
+            row(":seek", "Time or offset · 1:20 / -5"),
             row(":playlist", "Playlists"),
             row(":nlist", "My playlists"),
             row(":font", "Tab · classic / jetbrains / maple"),
@@ -46,6 +48,11 @@ impl Controller {
         ];
         commands.extend(COMMANDS.iter().map(|(name, action)| {
             let label = match action {
+                Action::Search => "Search with optional text",
+                Action::ToggleMute => "Mute · on / off",
+                Action::ToggleShuffle => "Shuffle · on / off",
+                Action::ToggleGaplessPlayback => "Gapless · on / off",
+                Action::CycleRepeat => "Repeat · off / all / one",
                 Action::TrackList => "NetEase queue / album tracks",
                 _ => action.title(),
             };
@@ -174,6 +181,83 @@ impl Controller {
                 ui.invoke_close_command();
                 self.effects(ui, vec![Effect::FontChanged]);
             }
+            "search" => {
+                ui.invoke_close_manual();
+                if ui.get_practice_open() {
+                    self.practice_command(ui, "close", "", "");
+                }
+                if !args.is_empty() {
+                    self.state.query = args.to_owned();
+                    if self.state.navigation.current().screen == Screen::Search {
+                        self.state.navigation.select(0);
+                    }
+                    ui.set_search_text(args.into());
+                    ui.set_list_scroll_y(0.);
+                }
+                ui.set_keyboard_navigation(true);
+                self.execute(ui, Action::Search);
+            }
+            "volume" | "seek" => {
+                let effect = if name == "volume" {
+                    let Ok(percent @ 0..=100) =
+                        args.strip_suffix('%').unwrap_or(args).parse::<u8>()
+                    else {
+                        ui.set_command_error(":volume 0–100".into());
+                        return false;
+                    };
+                    self.state.set_volume(f32::from(percent) / 100.)
+                } else {
+                    let Some(target) = seek_target(args, self.state.active_position()) else {
+                        ui.set_command_error(":seek 1:20  /  +10  /  -5".into());
+                        return false;
+                    };
+                    if self.state.duration() <= 0. {
+                        ui.set_command_error(self.text("Choose a song first"));
+                        return false;
+                    }
+                    self.state.seek(target)
+                };
+                ui.invoke_close_manual();
+                self.effects(ui, vec![effect]);
+                self.sync(ui);
+                self.publish_media_snapshot();
+            }
+            "mute" | "shuffle" | "seamless" if !args.is_empty() => {
+                let enabled = match args.to_ascii_lowercase().as_str() {
+                    "on" => true,
+                    "off" => false,
+                    _ => {
+                        ui.set_command_error(format!(":{name} on / off").into());
+                        return false;
+                    }
+                };
+                let (current, action) = match name.as_str() {
+                    "mute" => (self.state.muted, Action::ToggleMute),
+                    "shuffle" => (self.state.shuffle, Action::ToggleShuffle),
+                    _ => (self.state.gapless_playback, Action::ToggleGaplessPlayback),
+                };
+                ui.invoke_close_manual();
+                if current != enabled {
+                    self.execute(ui, action);
+                }
+            }
+            "repeat" if !args.is_empty() => {
+                use crate::audio::Repeat;
+                let mode = match args.to_ascii_lowercase().as_str() {
+                    "off" => Repeat::Off,
+                    "all" => Repeat::All,
+                    "one" => Repeat::One,
+                    _ => {
+                        ui.set_command_error(":repeat off / all / one".into());
+                        return false;
+                    }
+                };
+                ui.invoke_close_manual();
+                self.state.set_repeat(mode);
+                self.sync(ui);
+                self.schedule_gapless_prefetch();
+                self.publish_media_snapshot();
+            }
             _ if !args.is_empty() => return false,
             "" => ui.invoke_close_command(),
             "help" => ui.invoke_show_manual(),
@@ -224,4 +308,30 @@ fn split_command(input: &str) -> (&str, &str) {
     input
         .split_once(char::is_whitespace)
         .map_or((input, ""), |(verb, rest)| (verb, rest.trim_start()))
+}
+
+fn seek_target(args: &str, current: f64) -> Option<f64> {
+    use crate::app::practice::parse_time;
+    if let Some(offset) = args.strip_prefix('+') {
+        Some(current + parse_time(offset).ok()?)
+    } else if let Some(offset) = args.strip_prefix('-') {
+        Some(current - parse_time(offset).ok()?)
+    } else {
+        parse_time(args).ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn seek_accepts_absolute_and_signed_times() {
+        assert_eq!(seek_target("1:20.500", 42.), Some(80.5));
+        assert_eq!(seek_target("+0:30", 42.), Some(72.));
+        assert_eq!(seek_target("-5", 42.), Some(37.));
+        for invalid in ["", "+", "1:60", "NaN", "--2", "1 2"] {
+            assert_eq!(seek_target(invalid, 42.), None);
+        }
+    }
 }

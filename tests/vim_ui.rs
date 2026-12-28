@@ -328,6 +328,31 @@ fn desktop_vim_modes() {
         controller.borrow().state.repeat,
         nano_music_player::audio::Repeat::All
     );
+    command(&ui, "shuffle on");
+    command(&ui, "shuffle on");
+    assert!(controller.borrow().state.shuffle);
+    command(&ui, "shuffle off");
+    assert!(!controller.borrow().state.shuffle);
+    command(&ui, "seamless off");
+    command(&ui, "seamless off");
+    assert!(!controller.borrow().state.gapless_playback);
+    command(&ui, "seamless on");
+    assert!(controller.borrow().state.gapless_playback);
+    command(&ui, "repeat one");
+    assert_eq!(
+        controller.borrow().state.repeat,
+        nano_music_player::audio::Repeat::One
+    );
+    command(&ui, "volume 35%");
+    assert_eq!(controller.borrow().state.volume, 0.35);
+    command(&ui, "volume 101");
+    assert!(ui.get_command_invalid());
+    assert_eq!(controller.borrow().state.volume, 0.35);
+    key(&ui, Key::Escape);
+    command(&ui, "mute on");
+    command(&ui, "mute on");
+    assert!(controller.borrow().state.muted);
+    command(&ui, "mute off");
     command(&ui, "mute");
     assert!(controller.borrow().state.muted);
     command(&ui, "search");
@@ -371,6 +396,11 @@ fn desktop_vim_modes() {
     );
     key(&ui, "h");
     assert_eq!(ui.get_search_text(), text);
+    command(&ui, "search Live Mix");
+    assert_eq!(ui.get_search_text(), "Live Mix");
+    assert_eq!(controller.borrow().state.query, "Live Mix");
+    assert!(ui.get_search_focused() && !ui.get_library_selection_visible());
+    type_keys(&ui, "jk");
     command(&ui, "home");
     tick(350);
     controller.borrow_mut().state.language =

@@ -523,6 +523,33 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ),
     ("Close practice panel", "关闭练琴面板", "練習パネルを閉じる"),
     ("Cancel countdown", "取消倒计时", "カウントダウンを中止"),
+    ("Volume (0–100)", "音量（0–100）", "音量（0–100）"),
+    (
+        "Time or offset · 1:20 / -5",
+        "定位或快退 · 1:20 / -5",
+        "時刻・相対秒数 · 1:20 / -5",
+    ),
+    (
+        "Search with optional text",
+        "搜索，可附关键词",
+        "検索語を指定可能",
+    ),
+    ("Mute · on / off", "静音 · on / off", "ミュート · on / off"),
+    (
+        "Shuffle · on / off",
+        "随机播放 · on / off",
+        "シャッフル · on / off",
+    ),
+    (
+        "Gapless · on / off",
+        "无缝播放 · on / off",
+        "ギャップレス · on / off",
+    ),
+    (
+        "Repeat · off / all / one",
+        "循环 · off / all / one",
+        "リピート · off / all / one",
+    ),
     ("Practice", "练琴", "練習"),
     ("Practice Mode", "练琴模式", "練習モード"),
     (

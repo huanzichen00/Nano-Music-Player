@@ -493,6 +493,11 @@ impl State {
         Effect::Audio(AudioCommand::Seek(self.position))
     }
 
+    pub(super) fn set_repeat(&mut self, mode: Repeat) {
+        self.repeat = mode;
+        self.notice = format!("Repeat: {}", mode.label());
+    }
+
     pub fn set_volume(&mut self, volume: f32) -> Effect {
         self.volume = volume.clamp(0.0, 1.0);
         self.muted = false;
@@ -937,10 +942,7 @@ impl State {
                 }
                 self.notice = format!("Shuffle: {}", if self.shuffle { "On" } else { "Off" });
             }
-            CycleRepeat => {
-                self.repeat = self.repeat.cycle();
-                self.notice = format!("Repeat: {}", self.repeat.label());
-            }
+            CycleRepeat => self.set_repeat(self.repeat.cycle()),
             NowPlaying => {
                 self.navigation.open(Screen::NowPlaying);
                 self.navigation.select(1);
