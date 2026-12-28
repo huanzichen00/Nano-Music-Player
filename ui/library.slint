@@ -369,7 +369,7 @@ export component LibraryView inherits Rectangle {
         }
         if root.rows.length <= root.prefix-count: Text {
             width: root.width; height: 160px * root.s;
-            text: root.search ? I18n.tr("No matching songs") : root.playlist-content ? I18n.tr("Empty playlist") : I18n.tr(root.touch-mode ? "No music yet\nMusic → Import Music…" : "No music yet\nFile → Import Music Folder");
+            text: root.search && root.search-text != "" ? I18n.tr("No matching songs") : root.playlist-content ? I18n.tr("Empty playlist") : I18n.tr(root.touch-mode ? "No music yet\nMusic → Import Music…" : "No music yet\nFile → Import Music Folder");
             font-size: 13px * root.s; color: DesktopStyle.muted(#888); horizontal-alignment: center; vertical-alignment: center;
         }
     }
