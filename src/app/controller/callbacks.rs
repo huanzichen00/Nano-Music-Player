@@ -431,18 +431,9 @@ pub fn connect(ui: &AppWindow, controller: &Rc<RefCell<Controller>>) {
     ui.on_home_swap(move |from, to| {
         if let Some(ui) = weak.upgrade() {
             let mut controller = state.borrow_mut();
-            let state = &mut controller.state;
-            let (from, to) = (from as usize, to as usize);
-            if state.navigation.current().screen != Screen::Home
-                || from == to
-                || from >= state.home_order.len()
-                || to >= state.home_order.len()
-                || to / 6 != state.home_page
-            {
+            if !controller.state.swap_home_icons(from as usize, to as usize) {
                 return;
             }
-            state.home_order.swap(from, to);
-            state.navigation.select(to % 6);
             controller.save_settings(&ui);
             controller.sync(&ui);
         }

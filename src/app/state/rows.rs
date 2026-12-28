@@ -579,13 +579,7 @@ impl State {
 
     pub fn selection_count(&self) -> usize {
         match &self.navigation.current().screen {
-            Screen::Home => {
-                if self.home_page == 0 {
-                    6
-                } else {
-                    5
-                }
-            }
+            Screen::Home => self.home_icons().len(),
             Screen::NowPlaying => self.now_playing_order().len(),
             Screen::VideoPlaying => 5,
             Screen::Podcasts(crate::app::navigation::PodcastPage::Playing) => 8,

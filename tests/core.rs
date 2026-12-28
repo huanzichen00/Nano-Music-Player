@@ -1167,6 +1167,27 @@ fn home_activation_keeps_both_pages_and_clamps_stale_selections() {
 }
 
 #[test]
+fn home_activation_resolves_stale_slots_within_the_reordered_page() {
+    let mut state = State::default();
+    state.home_order.swap(5, 7);
+    state.navigation.select(6);
+    state.apply(Action::Activate);
+    assert_eq!(state.navigation.current().screen, Screen::Settings);
+    state.apply(Action::Back);
+    assert_eq!(state.navigation.selected(), 5);
+
+    state.home_page = 1;
+    state.navigation.select(4);
+    assert!(matches!(
+        state.apply(Action::Activate).as_slice(),
+        [Effect::OpenNotes]
+    ));
+    state.home_page = usize::MAX;
+    assert_eq!(state.selection_count(), 0);
+    assert!(state.apply(Action::Activate).is_empty());
+}
+
+#[test]
 fn home_grid_directional_navigation_and_home_reset_keep_valid_selection() {
     let mut state = State::default();
     state.apply(Action::Right);

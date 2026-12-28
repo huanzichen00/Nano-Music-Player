@@ -8,9 +8,19 @@ impl State {
         let selected = self.navigation.selected();
         match self.navigation.current().screen {
             Screen::Home => {
-                let Some(&icon) = self.home_order.get(self.home_page * 6 + selected) else {
+                const NOTES: usize = 10;
+                let icons = self.home_icons();
+                // Clamp a stale selection within this page. Only an explicit
+                // Notes selection should open the editor instead of navigating.
+                let slot = if selected < icons.len() {
+                    selected
+                } else if let Some(last) = icons.iter().rposition(|&icon| icon != NOTES) {
+                    last
+                } else {
                     return Vec::new();
                 };
+                let icon = icons[slot];
+                self.navigation.select(slot);
                 let screen = match icon {
                     0 => Screen::Music,
                     1 => Screen::Videos,
@@ -24,7 +34,7 @@ impl State {
                     6 => Screen::Placeholder("Clock".into()),
                     7 => Screen::Settings,
                     8 => Screen::Statistics(StatisticsPage::Home),
-                    10 => return vec![Effect::OpenNotes],
+                    NOTES => return vec![Effect::OpenNotes],
                     _ => Screen::Placeholder("Fitness".into()),
                 };
                 self.navigation.open(screen);

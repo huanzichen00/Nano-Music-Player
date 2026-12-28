@@ -278,7 +278,30 @@ fn merge_by_path<T>(
     }
 }
 
+const HOME_PAGE_SIZE: usize = 6;
+
 impl State {
+    fn home_icons(&self) -> &[usize] {
+        self.home_order
+            .chunks(HOME_PAGE_SIZE)
+            .nth(self.home_page)
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn swap_home_icons(&mut self, from: usize, to: usize) -> bool {
+        if self.navigation.current().screen != Screen::Home
+            || from == to
+            || from >= self.home_order.len()
+            || to >= self.home_order.len()
+            || to / HOME_PAGE_SIZE != self.home_page
+        {
+            return false;
+        }
+        self.home_order.swap(from, to);
+        self.navigation.select(to % HOME_PAGE_SIZE);
+        true
+    }
+
     pub fn surface(&self) -> Surface {
         match &self.navigation.current().screen {
             Screen::Home => Surface::Home,
