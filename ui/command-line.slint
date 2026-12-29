@@ -265,6 +265,9 @@ export component CommandLine inherits Rectangle {
                 }
                 TouchArea {
                     mouse-cursor: pointer;
+                    accessible-role: button;
+                    accessible-label: root.choices[parent.index].label;
+                    accessible-action-default => { root.choose(parent.index); input.focus(); }
                     clicked => { root.choose(parent.index); input.focus(); }
                 }
             }
@@ -287,8 +290,23 @@ export component CommandLine inherits Rectangle {
         }
         Rectangle {
             x: parent.width - 38px * root.s; width: 38px * root.s; height: parent.height;
-            SurfaceText { text: "↵"; font-size: 18px * root.s; color: #73d5ca; horizontal-alignment: center; vertical-alignment: center; }
-            TouchArea { mouse-cursor: pointer; clicked => { root.execute(); } }
+            Rectangle {
+                width: 30px * root.s; height: 26px * root.s;
+                border-radius: 6px * root.s;
+                background: run.pressed ? #73d5ca : run.has-hover ? #355153 : #23383b;
+                Image {
+                    source: @image-url("../assets/icons/command-return.svg");
+                    width: 18px * root.s; height: self.width;
+                    colorize: run.pressed ? #14181e : #73d5ca;
+                }
+            }
+            run := TouchArea {
+                mouse-cursor: pointer;
+                accessible-role: button;
+                accessible-label: I18n.tr("Run command");
+                accessible-action-default => { root.execute(); }
+                clicked => { root.execute(); }
+            }
         }
     }
 }

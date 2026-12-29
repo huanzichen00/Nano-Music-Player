@@ -89,6 +89,7 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ),
     ("Start of line", "移到行首", "行頭へ"),
     ("End of line", "移到行尾", "行末へ"),
+    ("Run command", "执行命令", "コマンドを実行"),
     (
         "Complete command arguments",
         "补全命令参数",

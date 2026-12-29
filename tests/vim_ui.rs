@@ -383,7 +383,8 @@ fn desktop_vim_modes() {
     click(&ui, 100., 555.);
     assert!(ui.get_command_open());
     assert!(!controller.borrow().state.muted);
-    key(&ui, Key::Return);
+    click(&ui, 310., 600.);
+    assert!(!ui.get_command_open());
     assert!(controller.borrow().state.muted);
     command(&ui, "volume 35%");
     assert_eq!(controller.borrow().state.volume, 0.35);
