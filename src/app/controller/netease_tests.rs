@@ -2100,6 +2100,8 @@ fn reports_only_elapsed_cloud_audio_and_keeps_the_previous_song_on_skip() {
             ..
         }
     ));
+    let start = serde_json::to_value(start).unwrap();
+    assert!(start["started_ms"].as_i64().unwrap() > 0);
     let notice = c.state.notice.clone();
     c.netease_event(&ui, token, Event::Failed("offline"));
     assert_eq!(c.state.notice, notice);
@@ -2111,10 +2113,12 @@ fn reports_only_elapsed_cloud_audio_and_keeps_the_previous_song_on_skip() {
         Request::Play { id: 2, .. }
     ));
     let end = rx.try_recv().unwrap().1;
+    let end = serde_json::to_value(end).unwrap();
     assert_eq!(
-        serde_json::to_value(end).unwrap(),
+        end,
         serde_json::json!({
-            "op":"report","id":1,"uid":7,"phase":"ui","seconds":7,"source":"list","source_id":42
+            "op":"report","id":1,"uid":7,"phase":"ui","seconds":7,"source":"list","source_id":42,
+            "started_ms":start["started_ms"],"event_ms":end["event_ms"]
         })
     );
     c.shutdown_netease_reports();

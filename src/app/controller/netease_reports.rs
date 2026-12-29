@@ -16,7 +16,7 @@ struct Listen {
     id: u64,
     source: Option<SongSource>,
     clock: ListeningSession,
-    started: bool,
+    started_ms: Option<i64>,
 }
 
 impl Listen {
@@ -33,6 +33,8 @@ impl Listen {
             id: self.id,
             phase,
             seconds,
+            started_ms: self.started_ms.expect("only started listens are reported"),
+            event_ms: chrono::Utc::now().timestamp_millis(),
             source,
             source_id,
         }
@@ -127,7 +129,7 @@ impl Controller {
                 .source
                 .or_else(|| (song.album_id != 0).then_some(SongSource::Album(song.album_id))),
             clock,
-            started: false,
+            started_ms: None,
         });
     }
 
@@ -151,8 +153,12 @@ impl Controller {
             status == PlaybackStatus::Playing && !self.state.paused,
         );
         // Avoid reporting a load, seek or instant skip as a play.
-        if !listen.started && listen.clock.listened().as_secs() > 0 {
-            listen.started = true;
+        if listen.started_ms.is_none() && listen.clock.listened().as_secs() > 0 {
+            listen.started_ms = Some(
+                chrono::Utc::now().timestamp_millis()
+                    - listen.clock.listened().as_millis() as i64
+                    - observed_at.elapsed().as_millis() as i64,
+            );
             let request = listen.request("start", 0);
             self.netease.send_report(request);
         }
@@ -160,7 +166,7 @@ impl Controller {
 
     pub(in crate::app::controller) fn finish_netease_report(&mut self, phase: &'static str) {
         if let Some(listen) = self.netease.reports.current.take()
-            && listen.started
+            && listen.started_ms.is_some()
             && self.reporting_uid() == Some(listen.uid)
         {
             // Queue the next URL first. The SDK uses a single authenticated pipe.
