@@ -1993,6 +1993,61 @@ fn listening_rankings_use_the_active_account_and_keep_song_identity() {
 }
 
 #[test]
+fn recent_refreshes_on_start_and_each_outstanding_end_acknowledgement() {
+    let (dir, ui, c, rx) = fixture();
+    signed_in(&c, &ui);
+    c.borrow_mut().state.netease.load_resume(dir.path(), 7);
+    click_row(&ui, "最近播放");
+    let (token, _) = rx.try_recv().unwrap();
+    receive(&c, &ui, token, tracks());
+    ui.invoke_item_clicked(0);
+    rx.try_recv().unwrap();
+    let mut tokens = vec![];
+    {
+        let mut c = c.borrow_mut();
+        let slot = c.state.current.unwrap();
+        for _ in 0..2 {
+            c.begin_playback_session(slot);
+            let base = Instant::now();
+            for t in [0, 3] {
+                c.update_playback_session(
+                    slot,
+                    PlaybackStatus::Playing,
+                    t as f64,
+                    base + Duration::from_secs(t),
+                );
+            }
+            c.complete_playback_session();
+            c.poll_netease(&ui);
+            for _ in 0..2 {
+                let (token, request) = rx.try_recv().unwrap();
+                assert!(matches!(request, Request::Report { .. }));
+                tokens.push(token);
+            }
+        }
+    }
+    c.borrow_mut().execute(&ui, Action::Back);
+    for token in tokens {
+        receive(
+            &c,
+            &ui,
+            token,
+            Event::Result(Reply::Reported { reported: true }),
+        );
+        let (refresh, request) = rx.try_recv().unwrap();
+        assert!(matches!(request, Request::Recent));
+        receive(&c, &ui, refresh, tracks());
+        receive(
+            &c,
+            &ui,
+            token,
+            Event::Result(Reply::Reported { reported: true }),
+        );
+        assert!(rx.try_recv().is_err());
+    }
+}
+
+#[test]
 fn reports_only_elapsed_cloud_audio_and_keeps_the_previous_song_on_skip() {
     let (dir, ui, c, rx) = fixture();
     signed_in(&c, &ui);

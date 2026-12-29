@@ -7,7 +7,7 @@ use crate::{library::statistics::ListeningSession, netease::SongSource};
 pub(super) struct Reports {
     current: Option<Listen>,
     pending: Option<Request>,
-    end_token: Option<u64>,
+    in_flight: std::collections::BTreeMap<u64, (u64, &'static str)>,
 }
 
 struct Listen {
@@ -43,18 +43,22 @@ impl Reports {
     pub(super) fn clear(&mut self) {
         self.current = None;
         self.pending = None;
-    }
-
-    pub(super) fn acknowledge(&mut self, token: u64) -> bool {
-        if self.end_token != Some(token) {
-            return false;
-        }
-        self.end_token = None;
-        true
+        self.in_flight.clear();
     }
 }
 
 impl NetEase {
+    fn send_report(&mut self, request: Request) {
+        let Request::Report { uid, phase, .. } = request else {
+            unreachable!()
+        };
+        if let Ok(token) = self.send(request) {
+            self.reports.in_flight.insert(token, (uid, phase));
+        } else {
+            record_report(phase, "unavailable");
+        }
+    }
+
     pub(in crate::app::controller) fn report_clock(&mut self) -> Option<&mut ListeningSession> {
         self.reports
             .current
@@ -63,7 +67,38 @@ impl NetEase {
     }
 }
 
+fn record_report(phase: &str, result: &str) {
+    crate::shared::diagnostics::record(
+        "netease_report",
+        serde_json::json!({"phase": phase, "result": result}),
+    );
+}
+
 impl Controller {
+    pub(super) fn handle_report(&mut self, token: u64, event: &Event) -> bool {
+        let Some((uid, phase)) = self.netease.reports.in_flight.remove(&token) else {
+            return false;
+        };
+        let result = match event {
+            Event::Result(Reply::Reported { reported: true }) => "accepted",
+            Event::Failed("Sign in again") => "login",
+            Event::Failed(_) => "failed",
+            _ => "unexpected",
+        };
+        record_report(phase, result);
+        if result == "accepted" && self.reporting_uid() == Some(uid) {
+            self.state.navigation.invalidate_cloud_page(Page::Recent);
+            if phase != "start" {
+                for weekly in [true, false] {
+                    self.state
+                        .navigation
+                        .invalidate_cloud_page(Page::Ranking { weekly });
+                }
+            }
+        }
+        true
+    }
+
     fn reporting_uid(&self) -> Option<u64> {
         let n = &self.state.netease;
         n.uid.filter(|&uid| {
@@ -116,7 +151,7 @@ impl Controller {
         if !listen.started && listen.clock.listened().as_secs() > 0 {
             listen.started = true;
             let request = listen.request("start", 0);
-            let _ = self.netease.send(request);
+            self.netease.send_report(request);
         }
     }
 
@@ -135,14 +170,15 @@ impl Controller {
         if let Some(request @ Request::Report { uid, .. }) = self.netease.reports.pending.take()
             && self.reporting_uid() == Some(uid)
         {
-            self.netease.reports.end_token = self.netease.send(request).ok();
+            self.netease.send_report(request);
         }
     }
 
     pub(in crate::app) fn shutdown_netease_reports(&mut self) {
         self.finish_netease_report("interrupt");
         self.flush_netease_report();
-        if let Some(token) = self.netease.reports.end_token.take()
+        // The helper processes requests serially, so the newest reply covers older ones.
+        if let Some((token, _)) = self.netease.reports.in_flight.pop_last()
             && let Some(service) = &self.netease.service
         {
             service.wait_for_report(token);

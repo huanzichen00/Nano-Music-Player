@@ -628,16 +628,7 @@ impl Controller {
     }
 
     fn netease_event(&mut self, ui: &AppWindow, token: u64, event: Event) {
-        if self.netease.reports.acknowledge(token) {
-            if matches!(event, Event::Result(Reply::Reported { reported: true })) {
-                for page in [
-                    Page::Recent,
-                    Page::Ranking { weekly: true },
-                    Page::Ranking { weekly: false },
-                ] {
-                    self.state.navigation.invalidate_cloud_page(page);
-                }
-            }
+        if self.handle_report(token, &event) {
             return;
         }
         if self.netease.media == Some(token) {
