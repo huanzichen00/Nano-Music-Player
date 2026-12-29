@@ -22,6 +22,14 @@ func TestReport(t *testing.T) {
 			r.Seconds = 0
 			want = playbackLog{"startPlay", map[string]any{"mainSite": "2", "mainSiteWeb": "2", "type": "song", "id": int64(23), "content": ""}}
 		}
+		if nativeReports {
+			delete(want.Fields, "mainSite")
+			delete(want.Fields, "mainSiteWeb")
+			want.Fields["mainsite"], want.Fields["mainsiteWeb"] = "1", "1"
+			if phase == "start" {
+				want.Action = "startplay"
+			}
+		}
 		calls := 0
 		got := s.report(r, func(v playbackLog) bool { calls++; return reflect.DeepEqual(v, want) })
 		if calls != 1 || got["reported"] != true {
@@ -54,11 +62,19 @@ func TestDesktopReportTransport(t *testing.T) {
 	jar.SetCookies(origin, []*http.Cookie{{Name: "__csrf", Value: "fixture"}})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		os, err := r.Cookie("os")
-		if err != nil || os.Value != "pc" || r.Header.Get("os") != "pc" || !strings.Contains(r.UserAgent(), "Macintosh") {
-			t.Error("inconsistent desktop profile")
-		}
-		if r.Method != "POST" || r.URL.Path != "/weapi/feedback/weblog" || r.URL.Query().Get("csrf_token") != "fixture" || r.FormValue("params") == "" {
-			t.Error("unexpected report transport")
+		if err != nil || r.Method != "POST" || r.FormValue("params") == "" {
+			t.Error("missing report fields")
+		} else if nativeReports {
+			if os.Value != "osx" || r.Header.Get("os") != "osx" || r.Header.Get("appver") != "0.1.3" ||
+				!strings.Contains(r.UserAgent(), "NanoMusicPlayer/0.1.3") || r.URL.Path != "/eapi/feedback/weblog" || r.URL.RawQuery != "" {
+				t.Error("unexpected macOS report")
+			}
+			version, err := r.Cookie("osver")
+			if err != nil || version.Value == "" || version.Value == "17.4.1" {
+				t.Error("unexpected mobile OS default")
+			}
+		} else if os.Value != "pc" || r.Header.Get("os") != "pc" || r.URL.Path != "/weapi/feedback/weblog" || r.URL.Query().Get("csrf_token") != "fixture" {
+			t.Error("unexpected web report")
 		}
 		if login, err := r.Cookie("MUSIC_U"); err != nil || login.Value != "test" {
 			t.Error("session absent")
@@ -68,7 +84,7 @@ func TestDesktopReportTransport(t *testing.T) {
 	defer server.Close()
 	u, _ := url.Parse(server.URL)
 	jar.SetCookies(u, []*http.Cookie{{Name: "MUSIC_U", Value: "test"}})
-	if !postReport(server.URL, playbackLog{Action: "startPlay", Fields: map[string]any{"id": 23}}) {
+	if !postReport(server.URL, playbackLog{Action: "startPlay", Fields: map[string]any{"id": 23}}, "0.1.3") {
 		t.Fatal("no response")
 	}
 	if util.CookieValueByName(jar.Cookies(u), "os", "") != "" {
@@ -108,6 +124,31 @@ func TestReportRequiresBusinessSuccess(t *testing.T) {
 	for _, body := range []string{"", "{}", "not json", `{"code":401}`} {
 		if reportAccepted(200, []byte(body)) {
 			t.Fatal(body)
+		}
+	}
+}
+
+func TestReportSources(t *testing.T) {
+	for _, source := range []string{"list", "album"} {
+		r := request{ID: 12, Phase: "start", Source: source, SourceID: 42}
+		start, ok := reportEvent(r, true)
+		if !ok || start.Action != "startplay" || start.Fields["content"] != "id=42" || start.Fields["source"] != nil {
+			t.Fatal("start", start)
+		}
+		r.Phase = "playend"
+		r.Seconds = 50
+		end, ok := reportEvent(r, true)
+		if !ok || end.Fields["source"] != source || end.Fields["sourceId"] != "42" || end.Fields["content"] != "id=42" {
+			t.Fatal("end", end)
+		}
+		web, ok := reportEvent(r, false)
+		if !ok || web.Fields["sourceId"] != nil || web.Fields["content"] != "" || web.Fields["mainSite"] != "2" {
+			t.Fatal("web", web)
+		}
+	}
+	for _, r := range []request{{Source: "list"}, {Source: "album", SourceID: -1}, {Source: "userfm", SourceID: 3}, {Source: "unknown"}} {
+		if _, ok := reportEvent(r, true); ok {
+			t.Fatal("invalid source")
 		}
 	}
 }

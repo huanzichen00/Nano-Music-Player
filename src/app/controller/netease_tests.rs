@@ -2021,7 +2021,16 @@ fn recent_refreshes_on_start_and_each_outstanding_end_acknowledgement() {
             c.poll_netease(&ui);
             for _ in 0..2 {
                 let (token, request) = rx.try_recv().unwrap();
-                assert!(matches!(request, Request::Report { uid: 7, id: 1, .. }));
+                assert!(matches!(
+                    request,
+                    Request::Report {
+                        uid: 7,
+                        id: 1,
+                        source: "album",
+                        source_id: 55,
+                        ..
+                    }
+                ));
                 tokens.push(token);
             }
         }
@@ -2111,6 +2120,7 @@ fn reports_only_elapsed_cloud_audio_and_keeps_the_previous_song_on_skip() {
         end,
         serde_json::json!({
             "op":"report","id":1,"uid":7,"phase":"ui","seconds":8,
+            "source":"list","source_id":42,"version":env!("CARGO_PKG_VERSION"),
             "started_ms":start["started_ms"]
         })
     );

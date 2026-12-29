@@ -1,7 +1,7 @@
 //! Keep cloud listens out of the local library database. Each load owns a
 //! snapshot, since the reducer may replace the queue before releasing the sink.
 use super::*;
-use crate::library::statistics::ListeningSession;
+use crate::{library::statistics::ListeningSession, netease::SongSource};
 
 #[derive(Default)]
 pub(super) struct Reports {
@@ -91,13 +91,24 @@ struct Listen {
     slot: usize,
     uid: u64,
     id: u64,
+    source: Option<SongSource>,
     clock: ListeningSession,
     started_ms: Option<i64>,
 }
 
 impl Listen {
     fn request(&self, phase: &'static str, seconds: u64) -> Request {
+        let (source, source_id) = match self.source {
+            Some(SongSource::Playlist(id)) => ("list", id),
+            Some(SongSource::Album(id)) => ("album", id),
+            Some(SongSource::Daily) => ("dailySongRecommend", 0),
+            Some(SongSource::Fm) => ("userfm", 0),
+            None => ("", 0),
+        };
         Request::Report {
+            source,
+            source_id,
+            version: env!("CARGO_PKG_VERSION"),
             uid: self.uid,
             id: self.id,
             phase,
@@ -229,6 +240,9 @@ impl Controller {
             slot,
             uid,
             id: song.id,
+            source: song
+                .source
+                .or_else(|| (song.album_id != 0).then_some(SongSource::Album(song.album_id))),
             clock,
             started_ms: None,
         });
