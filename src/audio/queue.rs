@@ -5,6 +5,8 @@ use rand::seq::SliceRandom;
 pub struct Queue {
     pub order: Vec<usize>,
     pub position: usize,
+    // Pending requests immediately follow the cursor in both playback orders.
+    pub(crate) pending_requests: usize,
     // Maps playback positions to original slots. Track IDs alone cannot
     // distinguish two occurrences of the same song. None means identity.
     original_slots: Option<Vec<usize>>,
@@ -20,6 +22,7 @@ impl Queue {
     pub(crate) fn set_at(&mut self, tracks: Vec<usize>, slot: usize, shuffle: bool) {
         self.position = if slot < tracks.len() { slot } else { 0 };
         self.original_slots = None;
+        self.pending_requests = 0;
         self.order = tracks;
         if shuffle {
             self.shuffle();
@@ -35,6 +38,7 @@ impl Queue {
         Self {
             order: slots.iter().map(|&slot| canonical[slot]).collect(),
             position,
+            pending_requests: 0,
             original_slots: (!slots.iter().copied().eq(0..canonical.len())).then_some(slots),
         }
     }
@@ -63,20 +67,26 @@ impl Queue {
     }
 
     #[cfg(not(any(target_os = "ios", feature = "mobile")))]
-    pub(crate) fn insert_after_current(&mut self, id: usize) {
+    pub(crate) fn enqueue_request(&mut self, id: usize, play_next: bool) {
         if self.current().is_none() {
             return;
         }
+        let offset = if play_next {
+            1
+        } else {
+            1 + self.pending_requests
+        };
         if let Some(slots) = &mut self.original_slots {
-            let next = slots[self.position] + 1;
+            let next = slots[self.position] + offset;
             for slot in slots.iter_mut() {
                 if *slot >= next {
                     *slot += 1;
                 }
             }
-            slots.insert(self.position + 1, next);
+            slots.insert(self.position + offset, next);
         }
-        self.order.insert(self.position + 1, id);
+        self.order.insert(self.position + offset, id);
+        self.pending_requests += 1;
     }
 
     // Cloud slots have unique IDs even when the same song occurs twice.
@@ -99,8 +109,21 @@ impl Queue {
         }
         if index < self.position {
             self.position -= 1;
+        } else if index - self.position <= self.pending_requests {
+            self.pending_requests -= 1;
         }
         true
+    }
+
+    pub(crate) fn move_to(&mut self, position: usize) {
+        // Jumping back or wrapping starts a new run of requests.
+        self.pending_requests = if position < self.position {
+            0
+        } else {
+            self.pending_requests
+                .saturating_sub(position - self.position)
+        };
+        self.position = position;
     }
 
     pub fn current(&self) -> Option<usize> {
@@ -132,7 +155,7 @@ impl Queue {
 
     pub fn advance(&mut self, repeat: Repeat, manual: bool) -> Option<usize> {
         let (position, id) = self.next_slot(repeat, manual, |_| true)?;
-        self.position = position;
+        self.move_to(position);
         Some(id)
     }
 
@@ -150,7 +173,7 @@ impl Queue {
 
     pub fn previous(&mut self) -> Option<usize> {
         let (position, id) = self.previous_slot(|_| true)?;
-        self.position = position;
+        self.move_to(position);
         Some(id)
     }
 
@@ -160,9 +183,11 @@ impl Queue {
         }
         // Pin the current occurrence first so Repeat Off visits every remaining slot.
         let mut slots: Vec<_> = self.original_slots().collect();
-        slots.swap(0, self.position);
-        slots[1..].shuffle(&mut rand::rng());
+        let pending = self.pending_requests;
+        slots.rotate_left(self.position);
+        slots[1 + pending..].shuffle(&mut rand::rng());
         *self = Self::from_permutation(&self.canonical(), slots, 0);
+        self.pending_requests = pending;
     }
 
     pub fn unshuffle(&mut self) {
@@ -179,9 +204,39 @@ mod tests {
     use super::*;
 
     #[test]
+    fn requests_play_fifo_with_play_next_first_then_resume_the_playlist() {
+        let mut queue = Queue::default();
+        queue.set(vec![1, 2, 3], 1, false);
+        queue.enqueue_request(4, false);
+        queue.enqueue_request(5, false);
+        queue.enqueue_request(6, true);
+        assert_eq!(queue.order, [1, 6, 4, 5, 2, 3]);
+        assert_eq!(queue.advance(Repeat::Off, false), Some(6));
+        assert!(queue.remove_other(4));
+        queue.enqueue_request(7, false);
+        assert_eq!(queue.order, [1, 6, 5, 7, 2, 3]);
+        for id in [5, 7, 2, 3] {
+            assert_eq!(queue.advance(Repeat::Off, false), Some(id));
+        }
+        assert_eq!(queue.pending_requests, 0);
+    }
+
+    #[test]
+    fn shuffle_keeps_requests_together_in_both_orders() {
+        let mut queue = Queue::from_permutation(&[1, 2, 3, 4], vec![3, 1, 0, 2], 1);
+        queue.enqueue_request(5, false);
+        queue.enqueue_request(6, false);
+        queue.shuffle();
+        assert_eq!(&queue.order[..3], &[2, 5, 6]);
+        queue.enqueue_request(7, true);
+        queue.unshuffle();
+        assert_eq!(queue.order, [1, 2, 7, 5, 6, 3, 4]);
+    }
+
+    #[test]
     fn editing_a_shuffled_queue_updates_both_orders_and_the_cursor() {
         let mut queue = Queue::from_permutation(&[10, 20, 30, 40], vec![3, 1, 0, 2], 1);
-        queue.insert_after_current(25);
+        queue.enqueue_request(25, true);
         queue.append(50);
         assert!(queue.remove_other(40));
         assert!(queue.remove_other(30));

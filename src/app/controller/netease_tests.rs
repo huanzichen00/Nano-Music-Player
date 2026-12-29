@@ -1757,6 +1757,7 @@ fn queue_resume_requires_same_account_and_explicit_play_and_keeps_slots() {
         state.shuffle = true;
         state.queue =
             crate::audio::queue::Queue::from_permutation(&state.queue.order, vec![3, 1, 2, 0], 1);
+        state.enqueue_netease(song(5), false);
         state.position = 0.125;
         controller.save_netease_queue();
         controller.leave_netease();
@@ -1799,9 +1800,11 @@ fn queue_resume_requires_same_account_and_explicit_play_and_keeps_slots() {
     };
     assert!(state.shuffle);
     assert_eq!(state.queue.position, 1);
-    assert_eq!(ids(state), [4, 2, 1, 1]);
+    assert_eq!(ids(state), [4, 2, 5, 1, 1]);
+    state.enqueue_netease(song(6), false);
+    assert_eq!(ids(state), [4, 2, 5, 6, 1, 1]);
     state.queue.unshuffle();
-    assert_eq!(ids(state), [1, 2, 1, 4]);
+    assert_eq!(ids(state), [1, 2, 5, 6, 1, 4]);
     assert_eq!(state.queue.current(), state.current);
     controller.signed_out();
     assert!(!directory.path().join("netease-queue.json").exists());

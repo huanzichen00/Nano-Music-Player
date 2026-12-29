@@ -17,6 +17,8 @@ pub(super) struct SavedQueue {
     songs: Vec<Song>,
     order: Vec<usize>,
     index: usize,
+    #[serde(default)]
+    pending_requests: usize,
     position: f64,
     shuffle: bool,
     fm: bool,
@@ -39,6 +41,7 @@ impl SavedQueue {
             songs,
             order: state.queue.original_slots().collect(),
             index: state.queue.position,
+            pending_requests: state.queue.pending_requests,
             position: state.position,
             shuffle: state.shuffle,
             fm: state.netease.fm,
@@ -62,6 +65,13 @@ impl SavedQueue {
             }
         }
         let current = &self.songs[*self.order.get(self.index)?];
+        // A restored request block must also be contiguous after unshuffling.
+        let slot = self.order[self.index];
+        if self.pending_requests > self.order.len() - self.index - 1
+            || !(1..=self.pending_requests).all(|i| self.order[self.index + i] == slot + i)
+        {
+            return None;
+        }
         if self.position >= current.ms as f64 / 1000.0 {
             self.position = 0.0;
         }
@@ -153,6 +163,7 @@ impl State {
         let canonical: Vec<_> = (FIRST..FIRST + self.netease.queue.len()).collect();
         self.queue =
             crate::audio::queue::Queue::from_permutation(&canonical, saved.order, saved.index);
+        self.queue.pending_requests = saved.pending_requests;
         self.navigation.open(Screen::NowPlaying);
         self.navigation.select(1);
         let effects = self.start(id);

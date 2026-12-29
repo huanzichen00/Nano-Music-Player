@@ -740,7 +740,7 @@ impl State {
             .queue
             .next_slot(self.repeat, manual, |id| self.queued_track_available(id))
         {
-            self.queue.position = slot;
+            self.queue.move_to(slot);
             return self.start(id);
         }
         self.status = PlaybackStatus::Stopped;
@@ -905,7 +905,7 @@ impl State {
                     .queue
                     .previous_slot(|id| self.queued_track_available(id))
                 {
-                    self.queue.position = slot;
+                    self.queue.move_to(slot);
                     return self.start(id);
                 }
             }

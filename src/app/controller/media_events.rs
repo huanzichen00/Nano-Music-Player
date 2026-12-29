@@ -63,7 +63,7 @@ impl Controller {
                     .map(|(position, _)| position)
                     .or_else(|| self.state.queue.order.iter().position(|id| *id == to));
                 if let Some(position) = position {
-                    self.state.queue.position = position;
+                    self.state.queue.move_to(position);
                 }
                 self.state.current = Some(to);
                 self.state.position = 0.0;

@@ -274,11 +274,7 @@ impl State {
         }
         let id = FIRST + self.netease.queue.len();
         self.netease.queue.push(song);
-        if next {
-            self.queue.insert_after_current(id);
-        } else {
-            self.queue.append(id);
-        }
+        self.queue.enqueue_request(id, next);
         self.notice = if next {
             "Queued next"
         } else {
@@ -315,7 +311,7 @@ impl State {
             if self.netease.song(id).is_none() {
                 return Vec::new();
             }
-            self.queue.position = index;
+            self.queue.move_to(index);
             id
         } else {
             let Some(catalog) = self.navigation.current().catalog.as_ref() else {

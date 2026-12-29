@@ -200,7 +200,7 @@ impl Controller {
         self.complete_playback_session();
         self.failed_prefetch = None;
         if let Some(slot) = self.state.queue.order.iter().position(|&id| id == to) {
-            self.state.queue.position = slot;
+            self.state.queue.move_to(slot);
         }
         if from != to {
             self.state.select_netease_track(to);
