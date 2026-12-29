@@ -200,6 +200,7 @@ fn desktop_vim_modes() {
         ":repeat",
         ":queue",
         ":details",
+        ":device",
         ":font",
         ":playlist",
         ":nlist",
@@ -297,6 +298,11 @@ fn desktop_vim_modes() {
     assert_eq!(ui.get_manual_scroll_y(), 0.0);
     command(&ui, "q");
     assert!(!ui.get_manual_open());
+    command(&ui, "device");
+    assert!(!ui.get_command_open());
+    assert!(ui.get_native_status_open());
+    key(&ui, Key::Escape);
+    assert!(!ui.get_native_status_open());
     type_keys(&ui, ":nowjk");
     assert!(!ui.get_command_open());
     type_keys(&ui, ":mute");
