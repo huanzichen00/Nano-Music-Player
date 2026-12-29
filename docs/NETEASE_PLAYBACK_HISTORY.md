@@ -6,7 +6,7 @@ Reviewed 2026-12-29 against Nano revision `27a2d77` on macOS.
 
 Nano received successful start and end responses for a resumed song and the following full 204-second song. A fresh Recently Played request after each natural transition still showed the previous head of the list. Earlier tests of the Musicfox Web reporting method also produced successful responses without a visible update. The time at which Nano last successfully updated the account is unknown. Available logs do not establish a regression date or a service policy change.
 
-The [controller](../src/app/controller/netease_reports.rs) records `accepted` when the [helper](../tools/netease/report.go) receives code 200 and parses code 200 from the response body. This confirms a reply from the upload endpoint. The service does not return a verified history entry in that acknowledgement. The [recent songs reader](../tools/netease/personal.go) projects each entry to its song and drops the server's `playTime`. A song already present in the list can therefore be mistaken for a fresh play if a test checks only the ID.
+The [controller](../src/app/controller/netease_reports.rs) records `accepted` when the [helper](../tools/netease/report.go) receives code 200 and parses code 200 from the response body. This confirms a reply from the upload endpoint. The service does not return a verified history entry in that acknowledgement. At `27a2d77` the [recent songs reader](../tools/netease/personal.go) dropped the server's `playTime`. Checking only the song ID could mistake an older entry for a fresh play.
 
 ## Comparison with the web player
 
@@ -22,6 +22,14 @@ The [official Web Player](https://music.163.com/st/webplayer) shipped [app.4c9df
 | Client profile | Web app configuration includes `os=pc` | Desktop user agent with iOS defaults in an isolated SDK test |
 
 To reproduce the profile check offline, use a Go `httptest.Server` with a fresh cookie jar, synthetic account cookies and no OS cookie. Call [Musicfox v1.7.0 CreateRequest](https://github.com/go-musicfox/netease-music/blob/v1.7.0/util/request.go#L118-L154) with Nano's EAPI options, an empty log array and the loopback server as host. The receiver observed a Macintosh user agent and `ios` in both the OS header and cookie. [Nano's restored cookie list](../tools/netease/session.go) omits the OS. Cookies acquired later could change this result in a live session.
+
+## Release retest on 2026-12-29 and 2026-12-30
+
+`d227475` changed the event fields, client profile and destination together. `2c8b225` preserved server playback timestamps and added an in-memory check on subsequent history reads. For a repeat play, the timestamp must exceed the last observed value and be at least as recent as the start of the new session.
+
+The installed macOS build resumed a queued song partway through and played it to its natural end. Both uploads returned success. The in-app reads after start and end found no new timestamp. Fresh helper processes read the same account independently of the UI cache. At about one and five minutes after the end, the song ID from the saved queue still had its old timestamp and position. All 300 returned songs had timestamps. The weekly ranking lacked a pre-play baseline, so its count cannot establish whether the play counted.
+
+This reproduces the symptom outside the UI cache. The test cannot isolate a particular change, establish a server-side cause or rule out a longer delay. A resumed song also leaves the full-track case open for this build.
 
 ## What NCBL explains
 
