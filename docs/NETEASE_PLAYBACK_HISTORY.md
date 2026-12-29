@@ -1,0 +1,35 @@
+# NetEase playback history investigation
+
+Reviewed 2026-12-29 against Nano revision `27a2d77` on macOS.
+
+## What we could reproduce
+
+Nano received successful start and end responses for a resumed song and the following full 204-second song. A fresh Recently Played request after each natural transition still showed the previous head of the list. Earlier tests of the Musicfox Web reporting method also produced successful responses without a visible update. The time at which Nano last successfully updated the account is unknown. Available logs do not establish a regression date or a service policy change.
+
+The [controller](../src/app/controller/netease_reports.rs) records `accepted` when the [helper](../tools/netease/report.go) receives code 200 and parses code 200 from the response body. This confirms a reply from the upload endpoint. The service does not return a verified history entry in that acknowledgement. The [recent songs reader](../tools/netease/personal.go) projects each entry to its song and drops the server's `playTime`. A song already present in the list can therefore be mistaken for a fresh play if a test checks only the ID.
+
+## Comparison with the web player
+
+The [official Web Player](https://music.163.com/st/webplayer) shipped [app.4c9df986.js](https://s5.music.126.net/static_public/68aea63daca57500bb3fb4b6_68aea63daca57500bb3fb4b7/hybrid/app.4c9df986.js) and [vendors~app.31d15e2d.js](https://s5.music.126.net/static_public/68aea63daca57500bb3fb4b6_68aea63daca57500bb3fb4b7/hybrid/vendors~app.31d15e2d.js) at review time. These are static implementation observations. They do not establish which fields the server requires.
+
+| Observation | Web player bundle | Nano at review |
+| --- | --- | --- |
+| Start event | Web branch maps `_plv` to `startPlay` | `startplay` |
+| End event | Web branch maps `_pld` to `play`, with seconds rounded | `play`, with whole seconds truncated |
+| Site fields | `mainSite` and `mainSiteWeb` set to string `2` | `mainsite` and `mainsiteWeb` set to string `1` |
+| Context | Web mapper supplies empty `content` | Source, source ID when available, timestamps and optional `id=…` content |
+| Destination | Vendor middleware can route weblog to `clientlogusf.music.163.com`. Actual route needs a network observation. | EAPI at `interface.music.163.com` since `9e6aabb`. Earlier builds used WEAPI at the log host. |
+| Client profile | Web app configuration includes `os=pc` | Desktop user agent with iOS defaults in an isolated SDK test |
+
+To reproduce the profile check offline, use a Go `httptest.Server` with a fresh cookie jar, synthetic account cookies and no OS cookie. Call [Musicfox v1.7.0 CreateRequest](https://github.com/go-musicfox/netease-music/blob/v1.7.0/util/request.go#L118-L154) with Nano's EAPI options, an empty log array and the loopback server as host. The receiver observed a Macintosh user agent and `ios` in both the OS header and cookie. [Nano's restored cookie list](../tools/netease/session.go) omits the OS. Cookies acquired later could change this result in a live session.
+
+## What NCBL explains
+
+[MeiloX's account experiment](https://github.com/MeiloX/MeiloX-Netease-Source/commit/184dcbaff2ae80f6eae8a4cca70097f6d0ff151c) reports a case where weblog updated recent songs while daily minutes and weekly count stayed unchanged. Desktop NCBL reporting updated all three for a full play. Its [source documentation](https://github.com/MeiloX/MeiloX-Netease-Source/blob/main/README.md) describes different reporting paths for Web and mobile sessions. This is one project's evidence. It does not establish that NCBL is required for Recently Played or that it would fix this account.
+
+## Next controlled test
+
+1. Establish a positive control with the official Web Player on the same account. Choose a distinct song outside the current recent list, play it normally and check the official client and Nano's cloud reader after completion, then after 1, 5 and 15 minutes. Keep other devices idle. If the official client updates but the reader misses it, investigate the read path first.
+2. Compare song ID and server `playTime` against a pre-play snapshot in memory. Separate upload acceptance, recent-list confirmation and ranking changes. Keep account identifiers, cookies and full responses out of diagnostics.
+3. If the control works, compare a normal Nano play with the current build, then test one change at a time with distinct tracks. First check client profile consistency, then the Web event mapping and finally the observed destination. Keep the source account, playback conditions and readback windows constant. Do not replay accepted events, synthesize listens or overlay local rows on the remote list.
+4. Require a new matching cloud timestamp and confirmation in the official client across repeated natural plays. Assess listening minutes and rankings separately. Consider NCBL only if evidence calls for it and a supported integration is available.
