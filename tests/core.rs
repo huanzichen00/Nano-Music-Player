@@ -1044,6 +1044,30 @@ fn library_hierarchy_opens_complete_albums_and_searches_metadata() {
 }
 
 #[test]
+fn library_search_combines_fields_and_queues_only_matching_tracks() {
+    let mut state = music_state();
+    state.tracks[0].title = "夏日 Cafe\u{301} Ｌｉｖｅ".into();
+    state.navigation.open(Screen::Search);
+    for query in [
+        "  ALICE　夏日  live ",
+        "jazz café Shared",
+        "LIVE 夏日",
+        "Ａｌｉｃｅ café",
+    ] {
+        state.query = query.into();
+        assert!(state.tracks[0].matches(query), "{query}");
+        assert_eq!(state.selection_count(), 1, "{query}");
+        assert!(matches!(state.rows()[0].target, Target::Play(0)));
+    }
+    state.query = "Alice Third".into();
+    assert!(state.rows().is_empty());
+    state.query = "SHARED alice".into();
+    state.apply(Action::Activate);
+    assert_eq!(state.queue.order, [0]);
+    assert_eq!(state.current, Some(0));
+}
+
+#[test]
 fn activation_builds_a_queue_from_visible_results_and_back_restores_selection() {
     let mut state = music_state();
     state

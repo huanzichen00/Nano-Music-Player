@@ -128,7 +128,7 @@ On a regular screen, type `:help` and press Enter. Choose **Default navigation**
 
 Try `:home`, `:search`, `:now`, `:toggle` (play / pause), `:prev`, `:next`, `:mute`, `:lyrics` or `:keys`. Escape cancels command entry. Use `:black` for black mode and `:light` for classic colors. The choice persists across restarts. Playback remains accessible across screens and during background scanning. **Help → Keyboard Shortcuts** displays the currently loaded bindings, grouped into the three categories above.
 
-- `:search Live Mix` searches the local library and preserves case and spaces. The blue selection stays hidden while typing. Press `jk` quickly to navigate the list.
+- Both `:search Live Mix` and the local search box accept space-separated terms in any order. Each term must match the same song’s title, artist, album or genre. For example, `Summer Alice` finds “Summer” by Alice. Matching ignores case and full-width versus half-width differences. The field keeps your original text. Press `jk` quickly to navigate the list.
 - `:volume 35` or `:volume 35%` sets the volume to 35% and unmutes playback. The range is 0–100.
 - `:seek 1:20.5` jumps to 80.5 seconds. Use `:seek +10` or `:seek -5` for relative jumps.
 - Add `on` or `off` to `:mute`, `:shuffle` or `:seamless`. Use `:repeat off`, `:repeat all` or `:repeat one` to set a repeat mode. Omit the argument to toggle or cycle as before.
@@ -289,7 +289,7 @@ Native macOS Apple Silicon, Windows x86-64 and Linux x86-64 packages are built b
 
 Saved playlists can be edited from their **Edit** toolbar or **File → Edit Playlist…**. **Add** opens the name/song picker; the red minus then **Delete** removes a row from the draft. Drag the right-hand three-line grip (with edge scrolling), or use **Move Up/Down**, to change order; **Done** saves the existing playlist, and **Cancel** discards changes. Edit, Shuffle and songs share J/K selection; Enter/L opens the selected control. Missing songs remain visible and stored until explicitly removed. Home preserves the draft for reopening through New Playlist. Editing leaves the currently playing queue intact.
 
-**Shuffle** at the top of Songs, album collections and individual album/playlist/genre lists starts a random run scoped to that list. Search shuffles only its results. The entry participates in J/K and Enter/L; F plus a letter skips the control and jumps to metadata. Turning Shuffle off restores the list’s canonical order.
+**Shuffle** at the top of Songs, album collections and individual album/playlist/genre lists starts a random run scoped to that list. Use J/K and Enter/L to select and activate it. F plus a letter skips the control and jumps to metadata. On desktop, playing a local search result queues only matching songs. Press S to shuffle that queue. Turning Shuffle off restores the list’s original order.
 
 Rightward pointer swipes and horizontal trackpad scrolling return to the parent from library lists. Vertical gestures retain scrolling; small/diagonal motions and text/modal/transition input are guarded.
 

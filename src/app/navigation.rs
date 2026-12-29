@@ -231,13 +231,13 @@ pub enum Screen {
 impl Screen {
     /// Normalize search input once per list. Each frontend retains its own ordering.
     pub(crate) fn track_filter(&self, query: &str) -> impl Fn(&crate::library::Track) -> bool + '_ {
-        let query = if matches!(self, Self::Search) {
-            query.trim().to_lowercase()
+        let search = crate::library::TrackSearch::new(if matches!(self, Self::Search) {
+            query
         } else {
-            String::new()
-        };
+            ""
+        });
         move |track| match self {
-            Self::Search => track.matches_normalized(&query),
+            Self::Search => search.matches(track),
             Self::Artist(name) => track.artist == *name,
             Self::Songs(Filter::Album { name, artist }) => {
                 track.album == *name && artist.as_ref().is_none_or(|artist| track.artist == *artist)

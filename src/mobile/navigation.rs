@@ -612,6 +612,10 @@ mod tests {
             }
         );
         assert!(navigation.rows(&tracks, "no results", &[]).is_empty());
+        let filtered = navigation.rows(&tracks, "Jazz ＯＮＥ artist", &[]);
+        assert_eq!(filtered.len(), 2);
+        assert_eq!(filtered[0].action, Selection::Shuffle(vec![3].into()));
+        assert_eq!(filtered[1].track, Some(3));
         navigation.open(Page::Songs(Filter::Album {
             name: "Music".into(),
             artist: None,
