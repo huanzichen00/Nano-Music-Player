@@ -135,7 +135,7 @@ Try `:home`, `:search`, `:now`, `:toggle` (play / pause), `:prev`, `:next`, `:mu
 
 For those four playback commands, `:font` and `:practice`, press Tab or Shift+Tab to cycle through matching arguments. You can also click a suggestion. Press Enter to run the command. For example, type `:practice de`, press Tab to complete `delay`, then enter the number of seconds. Pressing Tab again keeps the number you typed.
 
-Use `:seamless` to toggle gapless playback for local music and NetEase. The setting persists across restarts. Use `:repeat` to cycle repeat modes, `:queue` to open the NetEase queue or current local album, and `:details` to view song details.
+Use `:seamless` to toggle gapless playback for local music and NetEase. The setting persists across restarts. Use `:repeat` to cycle repeat modes, `:queue` to open the NetEase queue or current local album, and `:details` to view song details. Type `:device` or press the default shortcut `B` to check battery levels for your Mac and supported headphones.
 
 On macOS, **Option + R** is a native global shortcut that restores and focuses the running player from other applications. **Option + Shift + R** hides the player while playback continues; Option + R brings it back. These work independently of AeroSpace and the in-app keymap. See [macOS integration](docs/MACOS_INTEGRATION.md#focus-with-option--r).
 

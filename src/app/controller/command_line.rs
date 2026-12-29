@@ -21,6 +21,7 @@ const COMMANDS: &[(&str, Action)] = &[
     ("seamless", Action::ToggleGaplessPlayback),
     ("queue", Action::TrackList),
     ("details", Action::TrackDetails),
+    ("device", Action::DeviceInformation),
 ];
 
 // Keep the completion order and the values accepted on Enter together.
