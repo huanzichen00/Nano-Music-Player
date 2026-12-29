@@ -122,7 +122,10 @@ impl Controller {
             slot,
             uid,
             id: song.id,
-            source: song.source,
+            // Search, recent and artist results lack a playlist context.
+            source: song
+                .source
+                .or_else(|| (song.album_id != 0).then_some(SongSource::Album(song.album_id))),
             clock,
             started: false,
         });

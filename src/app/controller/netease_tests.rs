@@ -2021,7 +2021,14 @@ fn recent_refreshes_on_start_and_each_outstanding_end_acknowledgement() {
             c.poll_netease(&ui);
             for _ in 0..2 {
                 let (token, request) = rx.try_recv().unwrap();
-                assert!(matches!(request, Request::Report { .. }));
+                assert!(matches!(
+                    request,
+                    Request::Report {
+                        source: "album",
+                        source_id: 55,
+                        ..
+                    }
+                ));
                 tokens.push(token);
             }
         }
