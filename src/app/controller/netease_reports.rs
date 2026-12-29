@@ -7,7 +7,84 @@ use crate::library::statistics::ListeningSession;
 pub(super) struct Reports {
     current: Option<Listen>,
     pending: Option<Request>,
-    in_flight: std::collections::BTreeMap<u64, (u64, &'static str)>,
+    in_flight: std::collections::BTreeMap<u64, Receipt>,
+    history: HistoryCheck,
+}
+
+struct Receipt {
+    uid: u64,
+    phase: &'static str,
+    id: u64,
+    started_ms: i64,
+}
+
+#[derive(Default)]
+struct HistoryCheck {
+    uid: u64,
+    last_seen: std::collections::HashMap<u64, i64>,
+    checks: std::collections::VecDeque<PlayCheck>,
+}
+
+struct PlayCheck {
+    id: u64,
+    start: i64,
+    baseline: i64,
+    matched: bool,
+}
+
+impl HistoryCheck {
+    fn for_account(&mut self, uid: u64) -> &mut Self {
+        if self.uid != uid {
+            *self = Self {
+                uid,
+                ..Default::default()
+            };
+        }
+        self
+    }
+
+    fn expect_play(&mut self, id: u64, started_ms: i64) {
+        // Recently Played exposes one latest timestamp per song.
+        // A late end reply must not reset a match observed after start.
+        if self
+            .checks
+            .iter()
+            .any(|c| c.id == id && c.start >= started_ms)
+        {
+            return;
+        }
+        self.checks.retain(|c| c.id != id);
+        self.checks.push_back(PlayCheck {
+            id,
+            start: started_ms,
+            matched: false,
+            baseline: self.last_seen.get(&id).copied().unwrap_or_default(),
+        });
+        if self.checks.len() > 32 {
+            self.checks.pop_front();
+        }
+    }
+
+    fn observe(&mut self, times: &[(u64, i64)]) -> (usize, usize) {
+        let mut latest = std::collections::HashMap::<u64, i64>::new();
+        for &(id, time) in times {
+            let entry = latest.entry(id).or_default();
+            *entry = (*entry).max(time);
+        }
+        let mut matched = 0;
+        let mut pending = 0;
+        for check in self.checks.iter_mut().filter(|check| !check.matched) {
+            let played = latest.get(&check.id).copied().unwrap_or_default();
+            if played >= check.start && played > check.baseline {
+                check.matched = true;
+                matched += 1;
+            } else {
+                pending += 1;
+            }
+        }
+        self.last_seen = latest;
+        (matched, pending)
+    }
 }
 
 struct Listen {
@@ -35,16 +112,32 @@ impl Reports {
         self.current = None;
         self.pending = None;
         self.in_flight.clear();
+        self.history = HistoryCheck::default();
     }
 }
 
 impl NetEase {
     fn send_report(&mut self, request: Request) {
-        let Request::Report { uid, phase, .. } = request else {
+        let Request::Report {
+            uid,
+            phase,
+            id,
+            started_ms,
+            ..
+        } = request
+        else {
             unreachable!()
         };
         if let Ok(token) = self.send(request) {
-            self.reports.in_flight.insert(token, (uid, phase));
+            self.reports.in_flight.insert(
+                token,
+                Receipt {
+                    uid,
+                    phase,
+                    id,
+                    started_ms,
+                },
+            );
         } else {
             record_report(phase, "unavailable");
         }
@@ -67,7 +160,13 @@ fn record_report(phase: &str, result: &str) {
 
 impl Controller {
     pub(super) fn handle_report(&mut self, token: u64, event: &Event) -> bool {
-        let Some((uid, phase)) = self.netease.reports.in_flight.remove(&token) else {
+        let Some(Receipt {
+            uid,
+            phase,
+            id,
+            started_ms,
+        }) = self.netease.reports.in_flight.remove(&token)
+        else {
             return false;
         };
         let result = match event {
@@ -79,6 +178,11 @@ impl Controller {
         record_report(phase, result);
         if result == "accepted" && self.reporting_uid() == Some(uid) {
             self.state.navigation.invalidate_cloud_page(Page::Recent);
+            self.netease
+                .reports
+                .history
+                .for_account(uid)
+                .expect_play(id, started_ms);
             if phase != "start" {
                 for weekly in [true, false] {
                     self.state
@@ -88,6 +192,18 @@ impl Controller {
             }
         }
         true
+    }
+
+    pub(super) fn observe_recent(&mut self, times: &[(u64, i64)]) {
+        if let Some(uid) = self.reporting_uid() {
+            let (matched, pending) = self.netease.reports.history.for_account(uid).observe(times);
+            if matched + pending > 0 {
+                crate::shared::diagnostics::record(
+                    "netease_history_check",
+                    serde_json::json!({"matched":matched,"pending":pending}),
+                );
+            }
+        }
     }
 
     fn reporting_uid(&self) -> Option<u64> {
@@ -177,5 +293,33 @@ impl Controller {
         {
             service.wait_for_report(token);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn recent_requires_a_new_timestamp_for_the_right_song_and_account() {
+        let mut check = HistoryCheck::default();
+        check.for_account(7).observe(&[(1, 500)]);
+        check.expect_play(1, 500);
+        check.expect_play(2, 600);
+        assert_eq!(check.observe(&[(1, 500), (2, 599), (3, 700)]), (0, 2));
+        assert_eq!(check.observe(&[(1, 700), (1, 500), (2, 599)]), (1, 1));
+        check.expect_play(1, 500);
+        assert_eq!(check.observe(&[(1, 700)]), (0, 1));
+        assert_eq!(check.for_account(8).observe(&[(2, 900)]), (0, 0));
+    }
+
+    #[test]
+    fn recent_reply_preserves_time_without_changing_song_order() {
+        let reply: Reply =
+            serde_json::from_str(r#"{"songs":[],"more":false,"play_times":[[23,1700000000123]]}"#)
+                .unwrap();
+        let Reply::Recent { play_times, .. } = reply else {
+            panic!()
+        };
+        assert_eq!(play_times, [(23, 1700000000123)]);
     }
 }

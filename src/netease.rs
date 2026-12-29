@@ -240,6 +240,11 @@ pub enum Reply {
         more: bool,
         offset: usize,
     },
+    // Match before Songs, which accepts extra fields from the helper.
+    Recent {
+        songs: Vec<Song>,
+        play_times: Vec<(u64, i64)>,
+    },
     Songs {
         songs: Vec<Song>,
         more: bool,

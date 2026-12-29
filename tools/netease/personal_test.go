@@ -69,3 +69,12 @@ func TestLikedPage(t *testing.T) {
 		t.Fatal(out)
 	}
 }
+
+func TestRecentTimesStayBoundToValidSongs(t *testing.T) {
+	body := []byte(`{"data":{"list":[{"data":null,"playTime":1},{"data":{"id":13,"name":"A"}},{"data":{"id":42,"name":"B"},"playTime":1700000000123}]}}`)
+	got := feedReply("recent", 200, body)
+	times := got["play_times"].([][2]int64)
+	if len(got["songs"].([]reply)) != 2 || len(times) != 1 || times[0] != [2]int64{42, 1700000000123} {
+		t.Fatal(got)
+	}
+}

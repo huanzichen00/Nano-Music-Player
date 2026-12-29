@@ -135,13 +135,25 @@ func feedReply(op string, code float64, data []byte) reply {
 		}
 	case "recent":
 		var result struct {
-			Data struct{ List []struct{ Data song } }
+			Data struct {
+				List []struct {
+					Data     song
+					PlayTime int64
+				}
+			}
 		}
 		if decode(code, data, &result) && result.Data.List != nil {
-			songs = make([]song, 0, len(result.Data.List))
+			times := make([][2]int64, 0, len(result.Data.List))
+			rows := make([]reply, 0, len(result.Data.List))
 			for _, item := range result.Data.List {
-				songs = append(songs, item.Data)
+				if row := songRow(item.Data); row != nil {
+					rows = append(rows, row)
+					if item.PlayTime > 0 {
+						times = append(times, [2]int64{item.Data.ID, item.PlayTime})
+					}
+				}
 			}
+			return reply{"songs": rows, "more": false, "play_times": times}
 		}
 	case "recommended":
 		var result struct {

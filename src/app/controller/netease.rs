@@ -723,6 +723,18 @@ impl Controller {
             }
             return;
         }
+        // Reuse the user's history read. Never synthesize rows or retry a play.
+        let event = match event {
+            Event::Result(Reply::Recent { songs, play_times }) => {
+                self.observe_recent(&play_times);
+                Event::Result(Reply::Songs {
+                    songs,
+                    more: false,
+                    offset: None,
+                })
+            }
+            other => other,
+        };
         let nav = &mut self.state.navigation;
         let visible = nav
             .current()
