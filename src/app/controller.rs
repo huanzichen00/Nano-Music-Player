@@ -152,6 +152,17 @@ pub struct Controller {
 }
 
 impl Controller {
+    fn edit_search(&mut self, ui: &AppWindow, query: String) {
+        if self.state.navigation.current().screen.is_netease_search() {
+            self.netease_edit(query);
+        } else {
+            self.state.query = query;
+        }
+        // Wheel scrolling can leave row zero selected but outside the viewport.
+        self.state.navigation.select(0);
+        ui.set_list_scroll_y(0.);
+    }
+
     fn remove_history_row(&mut self, ui: &AppWindow, index: usize) -> bool {
         let rows = self.state.rows();
         let Some(Target::SearchHistory(term)) = rows.get(index).map(|row| &row.target) else {
@@ -560,13 +571,10 @@ impl Controller {
                 }
                 Effect::RecallSearch(term) => {
                     ui.set_search_text(term.as_str().into());
-                    self.state.navigation.select(0);
-                    ui.set_list_scroll_y(0.);
+                    self.edit_search(ui, term);
                     if self.state.navigation.current().screen == Screen::Search {
-                        self.state.query = term;
                         ui.invoke_focus_screen();
                     } else {
-                        self.netease_edit(term);
                         self.netease_command(ui, super::netease_state::Command::Search);
                     }
                     self.sync(ui);

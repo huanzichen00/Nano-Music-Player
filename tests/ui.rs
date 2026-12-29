@@ -466,9 +466,17 @@ fn actual_slint_key_capture_search_focus_scroll_and_display_modes() {
     primary(&ui, "f");
     primary(&ui, "a");
     tap(&ui, Key::Backspace);
-    for key in ["T", "e", "s", "t"] {
+    for key in ["T", "e", "s"] {
         tap(&ui, key);
     }
+    i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(350));
+    scroll(&ui, 120.0, 180.0, 0.0, -120.0);
+    assert!(ui.get_list_scroll_y() < 0.0);
+    assert_eq!(ui.get_selected(), 0);
+    // The result count and selected index stay the same while the query changes.
+    tap(&ui, "t");
+    i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(20));
+    assert_eq!(ui.get_list_scroll_y(), 0.0);
     assert_eq!(ui.get_search_text(), "Test");
     snapshot(&ui, "search");
     tap(&ui, Key::Escape);

@@ -396,12 +396,7 @@ pub fn connect(ui: &AppWindow, controller: &Rc<RefCell<Controller>>) {
     ui.on_query_changed(move |text| {
         if let Some(ui) = weak.upgrade() {
             let mut state = state.borrow_mut();
-            if state.state.navigation.current().screen.is_netease_search() {
-                state.netease_edit(text.to_string());
-            } else {
-                state.state.query = text.to_string();
-            }
-            state.state.navigation.select(0);
+            state.edit_search(&ui, text.to_string());
             state.sync(&ui);
         }
     });

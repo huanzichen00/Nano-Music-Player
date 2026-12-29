@@ -187,12 +187,13 @@ impl Controller {
                     self.practice_command(ui, "close", "", "");
                 }
                 if !args.is_empty() {
-                    self.state.query = args.to_owned();
                     if self.state.navigation.current().screen == Screen::Search {
-                        self.state.navigation.select(0);
+                        ui.set_search_text(args.into());
+                        self.edit_search(ui, args.to_owned());
+                    } else {
+                        // Opening Search restores this query without editing the outgoing page.
+                        self.state.query = args.to_owned();
                     }
-                    ui.set_search_text(args.into());
-                    ui.set_list_scroll_y(0.);
                 }
                 ui.set_keyboard_navigation(true);
                 self.execute(ui, Action::Search);
