@@ -1,6 +1,7 @@
 use super::*;
 use crate::app::{navigation::NetEasePage, netease_state::Command, typography::Font};
-use crate::ui::{ManualRow, ManualSection};
+use crate::audio::Repeat;
+use crate::ui::{CommandChoice, ManualRow, ManualSection};
 
 // One table for execution and the localized in-app manual.
 const COMMANDS: &[(&str, Action)] = &[
@@ -21,6 +22,76 @@ const COMMANDS: &[(&str, Action)] = &[
     ("queue", Action::TrackList),
     ("details", Action::TrackDetails),
 ];
+
+// Keep the completion order and the values accepted on Enter together.
+// A trailing space leaves the cursor ready for a numeric argument.
+const PRACTICE: &[(&str, &str)] = &[
+    ("on", "on"),
+    ("off", "off"),
+    ("delay ", "delay"),
+    ("lead ", "lead_in"),
+    ("start", "start"),
+    ("restart", "restart"),
+    ("prev", "previous"),
+    ("next", "next"),
+    ("cancel", "cancel"),
+    ("open", "open"),
+    ("close", "close"),
+];
+const FONTS: &[(&str, Font)] = &[
+    ("classic", Font::Classic),
+    ("jetbrains", Font::JetBrainsMono),
+    ("maple", Font::MapleMono),
+];
+const SWITCHES: &[(&str, bool)] = &[("on", true), ("off", false)];
+const REPEATS: &[(&str, Repeat)] = &[
+    ("off", Repeat::Off),
+    ("all", Repeat::All),
+    ("one", Repeat::One),
+];
+
+fn argument<T: Copy>(choices: &[(&str, T)], input: &str) -> Option<T> {
+    choices.iter().find_map(|(name, value)| {
+        name.trim_end()
+            .eq_ignore_ascii_case(input)
+            .then_some(*value)
+    })
+}
+
+pub(super) fn complete_command(input: &str) -> ModelRc<CommandChoice> {
+    let (verb, prefix) = split_command(input);
+    let verb = verb.to_ascii_lowercase();
+    let prefix = prefix.to_ascii_lowercase();
+    let mut choices = Vec::new();
+    let mut add = |name: &str| {
+        if name.starts_with(&prefix) {
+            choices.push(CommandChoice {
+                label: name.trim_end().into(),
+                text: format!("{verb} {name}").into(),
+            });
+        }
+    };
+    match verb.as_str() {
+        "practice" => PRACTICE.iter().for_each(|(name, _)| add(name)),
+        "font" => FONTS.iter().for_each(|(name, _)| add(name)),
+        "repeat" => REPEATS.iter().for_each(|(name, _)| add(name)),
+        "mute" | "shuffle" | "seamless" => SWITCHES.iter().for_each(|(name, _)| add(name)),
+        _ => {}
+    }
+    ModelRc::new(VecModel::from(choices))
+}
+
+fn practice_arguments<'a>(verb: &str, args: &'a str) -> Option<(&'static str, &'a str)> {
+    if verb == "mark" {
+        return Some(("add", args));
+    }
+    if args.is_empty() {
+        return Some(("open", ""));
+    }
+    let (sub, value) = split_command(args);
+    let command = argument(PRACTICE, sub)?;
+    (value.is_empty() || matches!(command, "delay" | "lead_in")).then_some((command, value))
+}
 
 impl Controller {
     pub(super) fn refresh_manual(&self, ui: &AppWindow) {
@@ -116,7 +187,7 @@ impl Controller {
                     row("Ctrl+F", "Move forward one character"),
                     row("Ctrl+A", "Start of line"),
                     row("Ctrl+E", "End of line"),
-                    row("Tab", "Complete font or practice"),
+                    row("Tab", "Complete command arguments"),
                     row("Esc", "Cancel command or go back"),
                 ],
             ),
@@ -147,23 +218,9 @@ impl Controller {
         let name = verb.to_ascii_lowercase();
         match name.as_str() {
             "practice" | "mark" => {
-                let (sub, value) = split_command(args);
-                let sub = sub.to_ascii_lowercase();
-                let (command, payload) = match (name.as_str(), sub.as_str(), value) {
-                    ("mark", _, _) => ("add", args),
-                    (_, "", "") => ("open", ""),
-                    (_, "prev", "") => ("previous", ""),
-                    (
-                        _,
-                        "open" | "close" | "on" | "off" | "start" | "restart" | "cancel" | "next",
-                        "",
-                    ) => (sub.as_str(), ""),
-                    (_, "delay", _) => ("delay", value),
-                    (_, "lead", _) => ("lead_in", value),
-                    _ => {
-                        ui.set_command_error(":practice + Tab".into());
-                        return false;
-                    }
+                let Some((command, payload)) = practice_arguments(&name, args) else {
+                    ui.set_command_error(":practice + Tab".into());
+                    return false;
                 };
                 if let Err(error) = self.try_practice_command(ui, command, "", payload) {
                     ui.set_command_error(self.text(&error));
@@ -172,12 +229,10 @@ impl Controller {
                 ui.invoke_close_manual();
             }
             "font" => {
-                self.state.font = match args.to_ascii_lowercase().as_str() {
-                    "classic" => Font::Classic,
-                    "jetbrains" => Font::JetBrainsMono,
-                    "maple" => Font::MapleMono,
-                    _ => return false,
+                let Some(font) = argument(FONTS, args) else {
+                    return false;
                 };
+                self.state.font = font;
                 ui.invoke_close_command();
                 self.effects(ui, vec![Effect::FontChanged]);
             }
@@ -224,13 +279,9 @@ impl Controller {
                 self.publish_media_snapshot();
             }
             "mute" | "shuffle" | "seamless" if !args.is_empty() => {
-                let enabled = match args.to_ascii_lowercase().as_str() {
-                    "on" => true,
-                    "off" => false,
-                    _ => {
-                        ui.set_command_error(format!(":{name} on / off").into());
-                        return false;
-                    }
+                let Some(enabled) = argument(SWITCHES, args) else {
+                    ui.set_command_error(format!(":{name} on / off").into());
+                    return false;
                 };
                 let (current, action) = match name.as_str() {
                     "mute" => (self.state.muted, Action::ToggleMute),
@@ -243,15 +294,9 @@ impl Controller {
                 }
             }
             "repeat" if !args.is_empty() => {
-                use crate::audio::Repeat;
-                let mode = match args.to_ascii_lowercase().as_str() {
-                    "off" => Repeat::Off,
-                    "all" => Repeat::All,
-                    "one" => Repeat::One,
-                    _ => {
-                        ui.set_command_error(":repeat off / all / one".into());
-                        return false;
-                    }
+                let Some(mode) = argument(REPEATS, args) else {
+                    ui.set_command_error(":repeat off / all / one".into());
+                    return false;
                 };
                 ui.invoke_close_manual();
                 self.state.set_repeat(mode);

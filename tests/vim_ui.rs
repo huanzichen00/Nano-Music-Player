@@ -264,10 +264,29 @@ fn desktop_vim_modes() {
     assert!(ui.get_practice_open());
     type_keys(&ui, ":practice");
     key(&ui, Key::Tab);
+    snapshot(&ui, "practice-choices");
     key(&ui, Key::Return);
     assert!(ui.get_practice_enabled());
     command(&ui, "practice off");
     assert!(!ui.get_practice_enabled());
+    type_keys(&ui, ":practice de");
+    key(&ui, Key::Tab);
+    snapshot(&ui, "practice-delay");
+    type_keys(&ui, "7");
+    key(&ui, Key::Return);
+    assert!(!ui.get_command_open());
+    assert_eq!(ui.get_practice_delay(), 7.);
+    type_keys(&ui, ":practice lead 4");
+    key(&ui, Key::Tab);
+    key(&ui, Key::Return);
+    assert_eq!(ui.get_practice_lead_in(), 4.);
+    assert!(!ui.get_practice_enabled());
+    type_keys(&ui, ":practice typo");
+    key(&ui, Key::Tab);
+    key(&ui, Key::Return);
+    assert!(ui.get_command_invalid());
+    assert!(!ui.get_practice_enabled());
+    key(&ui, Key::Escape);
     command(&ui, "practice close");
     assert!(!ui.get_practice_open());
     command(&ui, "invalid");
@@ -338,11 +357,34 @@ fn desktop_vim_modes() {
     assert!(!controller.borrow().state.gapless_playback);
     command(&ui, "seamless on");
     assert!(controller.borrow().state.gapless_playback);
-    command(&ui, "repeat one");
+    type_keys(&ui, ":REPEAT o");
+    key(&ui, Key::Backtab);
+    assert_eq!(
+        controller.borrow().state.repeat,
+        nano_music_player::audio::Repeat::All
+    );
+    key(&ui, Key::Return);
     assert_eq!(
         controller.borrow().state.repeat,
         nano_music_player::audio::Repeat::One
     );
+    type_keys(&ui, ":repeat o");
+    key(&ui, Key::Tab);
+    key(&ui, Key::Tab);
+    key(&ui, Key::Return);
+    assert_eq!(
+        controller.borrow().state.repeat,
+        nano_music_player::audio::Repeat::One,
+        "cycling the o prefix must skip all"
+    );
+    type_keys(&ui, ":mute");
+    key(&ui, Key::Backtab);
+    snapshot(&ui, "mute-choices");
+    click(&ui, 100., 555.);
+    assert!(ui.get_command_open());
+    assert!(!controller.borrow().state.muted);
+    key(&ui, Key::Return);
+    assert!(controller.borrow().state.muted);
     command(&ui, "volume 35%");
     assert_eq!(controller.borrow().state.volume, 0.35);
     command(&ui, "volume 101");

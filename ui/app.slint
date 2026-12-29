@@ -1,8 +1,8 @@
 import { LyricHighlight } from "lyric-text.slint";
 export { LyricHighlight }
 export { EditorKeys } from "vim-input.slint";
-import { CommandLine, ManualRow, ManualSection } from "command-line.slint";
-export { ManualRow, ManualSection }
+import { CommandLine, CommandChoice, ManualRow, ManualSection } from "command-line.slint";
+export { CommandChoice, ManualRow, ManualSection }
 import { BlackShell, DesktopStyle, DesktopSurface, SurfaceText } from "desktop-surfaces.slint";
 import { DesktopBattery, DesktopStatusPanel } from "desktop-status.slint";
 import { BackScroll } from "back-scroll.slint";
@@ -516,6 +516,7 @@ export component AppWindow inherits Window {
     in property <string> command-error;
     out property <bool> command-invalid: vim.invalid;
     out property <length> manual-scroll-y: vim.scroll-y;
+    callback complete-command(string) -> [CommandChoice];
     callback run-command(string) -> bool;
     public function start-command() { vim.start(); }
     public function close-command() { vim.cancel(); }
@@ -1118,6 +1119,7 @@ export component AppWindow inherits Window {
             height: root.presentation-mode ? presentation-view.height : root.screen == 9 ? video-device.display-height : display.height;
             s: root.s; sections: root.manual-sections; error: root.command-error;
             normal => { keyboard.focus(); }
+            completions(text) => { return root.complete-command(text); }
             submit(text) => { return root.run-command(text); }
         }
     }

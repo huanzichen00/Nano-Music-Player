@@ -3,6 +3,8 @@ import { DesktopStyle, SurfaceText } from "desktop-surfaces.slint";
 import { ElasticAxis } from "overscroll.slint";
 import { VimInput } from "vim-input.slint";
 
+export struct CommandChoice { label: string, text: string }
+
 export struct ManualRow { keys: string, label: string }
 
 export struct ManualSection { title: string, preview: string, rows: [ManualRow] }
@@ -23,37 +25,28 @@ export component CommandLine inherits Rectangle {
     visible: root.editing || root.manual;
     clip: true;
 
-    private property <[string]> fonts: ["classic", "jetbrains", "maple"];
-    private property <[string]> practice-options: ["on", "off", "delay ", "lead ", "start", "restart", "prev", "next", "cancel", "close"];
-    private property <int> practice-choice: -1;
-    function complete-practice(reverse: bool) {
-        input.flush();
-        root.invalid = false;
-        let count = root.practice-options.length;
-        root.practice-choice = Math.mod(max(0, root.practice-choice) + (reverse ? count - 1 : root.practice-choice < 0 ? 0 : 1), count);
-        input.text = "practice " + root.practice-options[root.practice-choice];
-        let end = input.text.character-count;
-        input.set-selection-offsets(end, end);
-    }
+    callback completions(string) -> [CommandChoice];
+    private property <[CommandChoice]> choices;
     private property <int> choice: -1;
-    function complete-font(reverse: bool) {
-        input.flush();
+    function choose(index: int) {
         root.invalid = false;
-        if root.choice < 0 {
-            let bare = input.text == "font" || input.text == "font ";
-            root.choice = bare ? (reverse ? 2 : 0)
-                : "font jetbrains".starts-with(input.text) ? 1
-                : "font maple".starts-with(input.text) ? 2 : 0;
-        } else {
-            root.choice = Math.mod(root.choice + (reverse ? 2 : 1), 3);
-        }
-        input.text = "font " + root.fonts[root.choice];
+        root.choice = index;
+        input.text = root.choices[index].text;
         let end = input.text.character-count;
         input.set-selection-offsets(end, end);
     }
-
+    function complete(reverse: bool) {
+        input.flush();
+        // Keep cycling over the original prefix until the user edits it.
+        if root.choice < 0 { root.choices = root.completions(input.text); }
+        let count = root.choices.length;
+        if count > 0 {
+            let next = root.choice < 0 ? (reverse ? count - 1 : 0)
+                : Math.mod(root.choice + (reverse ? count - 1 : 1), count);
+            root.choose(next);
+        }
+    }
     public function start() {
-        root.practice-choice = -1;
         root.choice = -1;
         root.invalid = false;
         input.text = "";
@@ -98,14 +91,8 @@ export component CommandLine inherits Rectangle {
                 root.cancel();
                 return accept;
             }
-            if (event.text == Key.Tab || event.text == Key.Backtab)
-                && (input.text == "practice" || input.text.starts-with("practice ")) {
-                if !event.repeat { root.complete-practice(event.modifiers.shift || event.text == Key.Backtab); }
-                return accept;
-            }
-            if (event.text == Key.Tab || event.text == Key.Backtab)
-                && (input.text == "font" || input.text.starts-with("font ")) {
-                if !event.repeat { root.complete-font(event.modifiers.shift || event.text == Key.Backtab); }
+            if event.text == Key.Tab || event.text == Key.Backtab {
+                if !event.repeat { root.complete(event.modifiers.shift || event.text == Key.Backtab); }
                 return accept;
             }
             if event.text == Key.Return {
@@ -265,13 +252,20 @@ export component CommandLine inherits Rectangle {
         Rectangle { y: 0px; height: 2px * root.s; background: root.invalid ? #ff8579 : #73d5ca; }
         if root.choice >= 0 && !root.invalid: Rectangle {
             y: -30px * root.s; height: 30px * root.s; background: #202731;
-            for font[index] in root.fonts: Rectangle {
-                width: parent.width / 3; x: index * self.width;
-                background: root.choice == index ? #73d5ca : transparent;
+            private property <int> count: min(3, root.choices.length);
+            private property <int> first: clamp(root.choice - 1, 0, root.choices.length - self.count);
+            for slot in self.count: Rectangle {
+                private property <int> index: parent.first + slot;
+                width: parent.width / max(1, parent.count); x: slot * self.width;
+                background: root.choice == self.index ? #73d5ca : transparent;
                 Text {
-                    text: font; font-family: "JetBrains Mono"; font-size: 12px * root.s;
-                    color: root.choice == index ? #14181e : white;
+                    text: root.choices[parent.index].label; font-family: "JetBrains Mono"; font-size: 12px * root.s;
+                    color: root.choice == parent.index ? #14181e : white;
                     horizontal-alignment: center; vertical-alignment: center;
+                }
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.choose(parent.index); input.focus(); }
                 }
             }
         }
@@ -288,7 +282,7 @@ export component CommandLine inherits Rectangle {
             x: 21px * root.s; width: parent.width - 60px * root.s; height: parent.height;
             enabled: root.editing; single-line: true; color: white;
             font-family: "JetBrains Mono"; font-size: 14px * root.s; vertical-alignment: center;
-            committed => { root.practice-choice = -1; root.choice = -1; root.invalid = false; }
+            committed => { root.choice = -1; root.invalid = false; }
             normal => { root.cancel(); }
         }
         Rectangle {

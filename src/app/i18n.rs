@@ -90,9 +90,9 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ("Start of line", "移到行首", "行頭へ"),
     ("End of line", "移到行尾", "行末へ"),
     (
-        "Complete font or practice",
-        "补全字体或练琴参数",
-        "フォント・練習コマンドを補完",
+        "Complete command arguments",
+        "补全命令参数",
+        "コマンドの引数を補完",
     ),
     (
         "j/k  Select    Enter  Open",
