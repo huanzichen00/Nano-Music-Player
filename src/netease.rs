@@ -100,9 +100,6 @@ pub enum Request {
         phase: &'static str,
         seconds: u64,
         started_ms: i64,
-        event_ms: i64,
-        source: &'static str,
-        source_id: u64,
     },
     Ranking {
         query: &'static str,

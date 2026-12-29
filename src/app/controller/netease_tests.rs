@@ -2021,14 +2021,7 @@ fn recent_refreshes_on_start_and_each_outstanding_end_acknowledgement() {
             c.poll_netease(&ui);
             for _ in 0..2 {
                 let (token, request) = rx.try_recv().unwrap();
-                assert!(matches!(
-                    request,
-                    Request::Report {
-                        source: "album",
-                        source_id: 55,
-                        ..
-                    }
-                ));
+                assert!(matches!(request, Request::Report { uid: 7, id: 1, .. }));
                 tokens.push(token);
             }
         }
@@ -2081,7 +2074,7 @@ fn reports_only_elapsed_cloud_audio_and_keeps_the_previous_song_on_skip() {
         (12, 0., PlaybackStatus::Playing),
         (13, 100., PlaybackStatus::Playing),
         (16, 103., PlaybackStatus::Playing),
-        (20, 107., PlaybackStatus::Playing),
+        (21, 107.6, PlaybackStatus::Playing),
     ] {
         c.update_playback_session(slot, status, pos, base + Duration::from_secs(t));
         if t < 16 {
@@ -2117,8 +2110,8 @@ fn reports_only_elapsed_cloud_audio_and_keeps_the_previous_song_on_skip() {
     assert_eq!(
         end,
         serde_json::json!({
-            "op":"report","id":1,"uid":7,"phase":"ui","seconds":7,"source":"list","source_id":42,
-            "started_ms":start["started_ms"],"event_ms":end["event_ms"]
+            "op":"report","id":1,"uid":7,"phase":"ui","seconds":8,
+            "started_ms":start["started_ms"]
         })
     );
     c.shutdown_netease_reports();

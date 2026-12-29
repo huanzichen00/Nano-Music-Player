@@ -17,18 +17,16 @@ import (
 )
 
 type request struct {
-	Op            string
-	Query         string
-	ID            int64
-	Offset        int
-	Public        bool
-	Enabled       *bool
-	Playlist      int64
-	UID, Seconds  int64
-	StartedMS     int64 `json:"started_ms"`
-	EventMS       int64 `json:"event_ms"`
-	SourceID      int64 `json:"source_id"`
-	Source, Phase string
+	Op           string
+	Query        string
+	ID           int64
+	Offset       int
+	Public       bool
+	Enabled      *bool
+	Playlist     int64
+	UID, Seconds int64
+	StartedMS    int64 `json:"started_ms"`
+	Phase        string
 }
 
 type session struct {

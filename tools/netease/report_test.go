@@ -1,44 +1,78 @@
 package main
 
 import (
-	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/cookiejar"
+	"net/http/httptest"
+	"net/url"
+	"reflect"
+	"strings"
 	"testing"
+
+	"github.com/go-musicfox/netease-music/util"
 )
 
 func TestReport(t *testing.T) {
 	s := session{uid: 7}
-	var r request
-	if err := json.Unmarshal([]byte(`{"op":"report","uid":7,"id":23,"phase":"ui","seconds":19,"source":"list","source_id":42,"started_ms":1700000000123,"event_ms":1700000020123}`), &r); err != nil {
-		t.Fatal(err)
-	}
-	var got playbackLog
-	send := func(v playbackLog) bool { got = v; return true }
-	if s.report(r, send)["reported"] != true || got.Action != "play" || got.Fields["sourceId"] != "42" || got.Fields["id"] != "23" || got.Fields["time"] != int64(19) || got.Fields["end"] != "ui" || got.Fields["source"] != "list" || got.Fields["startlogtime"] != int64(1700000000) || got.Fields["logtime"] != r.EventMS {
-		t.Fatal(got)
-	}
-	r.Phase = "start"
-	r.Seconds = 0
-	if s.report(r, send)["reported"] != true || got.Action != "startplay" || got.Fields["time"] != nil || got.Fields["logtime"] != r.StartedMS {
-		t.Fatal(got)
-	}
-	if s.report(r, func(playbackLog) bool { return false })["error"] != "api" {
-		t.Fatal("lost failure")
+	for _, phase := range []string{"start", "playend", "ui", "interrupt", "exception"} {
+		r := request{UID: 7, ID: 23, Phase: phase, Seconds: 19}
+		want := playbackLog{"play", map[string]any{"mainSite": "2", "mainSiteWeb": "2", "type": "song", "id": int64(23), "content": "", "end": phase, "time": int64(19), "wifi": 0, "download": 0}}
+		if phase == "start" {
+			r.Seconds = 0
+			want = playbackLog{"startPlay", map[string]any{"mainSite": "2", "mainSiteWeb": "2", "type": "song", "id": int64(23), "content": ""}}
+		}
+		calls := 0
+		got := s.report(r, func(v playbackLog) bool { calls++; return reflect.DeepEqual(v, want) })
+		if calls != 1 || got["reported"] != true {
+			t.Fatal(phase, got, calls)
+		}
+		if s.report(r, func(playbackLog) bool { return false })["error"] != "api" {
+			t.Fatal("lost failure")
+		}
 	}
 	for _, bad := range []request{
 		{UID: 8, ID: 23, Phase: "start"}, {UID: 7, ID: 23, Phase: "ui"}, {UID: 7, Phase: "start"},
-		{UID: 7, ID: 23, Phase: "start", Seconds: 3}, {UID: 7, ID: 23, Phase: "start", Source: "list"},
-		{UID: 7, ID: 23, Phase: "unknown", Seconds: 3},
+		{UID: 7, ID: 23, Phase: "start", Seconds: 3}, {UID: 7, ID: 23, Phase: "unknown", Seconds: 3},
+		{UID: 7, ID: 23, Phase: "playend", Seconds: -1},
 	} {
-		bad.StartedMS, bad.EventMS = r.StartedMS, r.EventMS
-		got = playbackLog{}
-		if s.report(bad, send)["error"] == nil || got.Action != "" {
+		if s.report(bad, func(playbackLog) bool { t.Fatal("invalid request sent"); return false })["error"] == nil {
 			t.Fatal(bad)
 		}
 	}
 	s.uid = 0
-	r.UID = 0
-	if s.report(r, send)["error"] != "login" {
+	if s.report(request{ID: 23, Phase: "start"}, nil)["error"] != "login" {
 		t.Fatal("guest")
+	}
+}
+
+func TestDesktopReportTransport(t *testing.T) {
+	old := util.GetGlobalCookieJar()
+	defer util.SetGlobalCookieJar(old)
+	jar, _ := cookiejar.New(nil)
+	util.SetGlobalCookieJar(jar)
+	jar.SetCookies(origin, []*http.Cookie{{Name: "__csrf", Value: "fixture"}})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		os, err := r.Cookie("os")
+		if err != nil || os.Value != "pc" || r.Header.Get("os") != "pc" || !strings.Contains(r.UserAgent(), "Macintosh") {
+			t.Error("inconsistent desktop profile")
+		}
+		if r.Method != "POST" || r.URL.Path != "/weapi/feedback/weblog" || r.URL.Query().Get("csrf_token") != "fixture" || r.FormValue("params") == "" {
+			t.Error("unexpected report transport")
+		}
+		if login, err := r.Cookie("MUSIC_U"); err != nil || login.Value != "test" {
+			t.Error("session absent")
+		}
+		io.WriteString(w, `{"code":200,"data":"success"}`)
+	}))
+	defer server.Close()
+	u, _ := url.Parse(server.URL)
+	jar.SetCookies(u, []*http.Cookie{{Name: "MUSIC_U", Value: "test"}})
+	if !postReport(server.URL, playbackLog{Action: "startPlay", Fields: map[string]any{"id": 23}}) {
+		t.Fatal("no response")
+	}
+	if util.CookieValueByName(jar.Cookies(u), "os", "") != "" {
+		t.Fatal("profile persisted")
 	}
 }
 

@@ -1,7 +1,7 @@
 //! Keep cloud listens out of the local library database. Each load owns a
 //! snapshot, since the reducer may replace the queue before releasing the sink.
 use super::*;
-use crate::{library::statistics::ListeningSession, netease::SongSource};
+use crate::library::statistics::ListeningSession;
 
 #[derive(Default)]
 pub(super) struct Reports {
@@ -14,29 +14,18 @@ struct Listen {
     slot: usize,
     uid: u64,
     id: u64,
-    source: Option<SongSource>,
     clock: ListeningSession,
     started_ms: Option<i64>,
 }
 
 impl Listen {
     fn request(&self, phase: &'static str, seconds: u64) -> Request {
-        let (source, source_id) = match self.source {
-            Some(SongSource::Playlist(id)) => ("list", id),
-            Some(SongSource::Album(id)) => ("album", id),
-            Some(SongSource::Daily) => ("dailySongRecommend", 0),
-            Some(SongSource::Fm) => ("userfm", 0),
-            None => ("", 0),
-        };
         Request::Report {
             uid: self.uid,
             id: self.id,
             phase,
             seconds,
             started_ms: self.started_ms.expect("only started listens are reported"),
-            event_ms: chrono::Utc::now().timestamp_millis(),
-            source,
-            source_id,
         }
     }
 }
@@ -124,10 +113,6 @@ impl Controller {
             slot,
             uid,
             id: song.id,
-            // Search, recent and artist results lack a playlist context.
-            source: song
-                .source
-                .or_else(|| (song.album_id != 0).then_some(SongSource::Album(song.album_id))),
             clock,
             started_ms: None,
         });
@@ -171,7 +156,7 @@ impl Controller {
         {
             // Queue the next URL first. The SDK uses a single authenticated pipe.
             self.netease.reports.pending =
-                Some(listen.request(phase, listen.clock.listened().as_secs()));
+                Some(listen.request(phase, listen.clock.listened().as_secs_f64().round() as u64));
         }
     }
 
