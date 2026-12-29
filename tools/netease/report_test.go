@@ -76,6 +76,31 @@ func TestDesktopReportTransport(t *testing.T) {
 	}
 }
 
+// Login is restored on the main site, while uploads go to a subdomain.
+// Check the actual upload URL without ever making a network request.
+func TestRestoredSessionCoversReportHost(t *testing.T) {
+	old := util.GetGlobalCookieJar()
+	defer util.SetGlobalCookieJar(old)
+	s := session{store: &memoryStore{data: []byte(`{"MUSIC_U":"fixture","__csrf":"token"}`)}}
+	result := s.restore(func() (float64, []byte) {
+		return 200, []byte(`{"profile":{"userId":23,"nickname":"User"}}`)
+	})
+	if result["status"] != 803 {
+		t.Fatal("fixture login failed")
+	}
+	endpoint, err := url.Parse(reportOrigin + reportPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	jar := util.GetGlobalCookieJar()
+	cookies := jar.Cookies(endpoint)
+	if util.CookieValueByName(cookies, "MUSIC_U", "") != "fixture" ||
+		util.CookieValueByName(cookies, "__csrf", "") != "token" ||
+		util.GetCsrfToken(jar) != "token" {
+		t.Fatal("report host lost the restored session")
+	}
+}
+
 func TestReportRequiresBusinessSuccess(t *testing.T) {
 	if !reportAccepted(200, []byte(`{"code":200}`)) {
 		t.Fatal("missing success")
