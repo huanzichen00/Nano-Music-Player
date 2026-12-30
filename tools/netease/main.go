@@ -26,6 +26,10 @@ type request struct {
 	Playlist        int64
 	UID, Seconds    int64
 	SourceID        int64 `json:"source_id"`
+	StartedMS       int64 `json:"started_ms"`
+	EventMS         int64 `json:"event_ms"`
+	DurationMS      int64 `json:"duration_ms"`
+	BitrateKbps     int   `json:"bitrate_kbps"`
 	Source, Version string
 	Phase           string
 }
@@ -226,12 +230,13 @@ func playbackURL(id int64, body []byte) reply {
 			URL           string
 			Code          int
 			FreeTrialInfo any
+			Br            int
 		}
 	}
 	if json.Unmarshal(body, &result) == nil {
 		for _, t := range result.Data {
 			if t.ID == id && t.Code == 200 && t.URL != "" && t.FreeTrialInfo == nil {
-				return reply{"url": t.URL}
+				return reply{"url": t.URL, "bitrate_kbps": max(0, t.Br) / 1000}
 			}
 		}
 	}

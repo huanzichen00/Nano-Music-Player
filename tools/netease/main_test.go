@@ -29,8 +29,8 @@ func TestOnlyRequestedFullPlayback(t *testing.T) {
 			t.Fatal(result)
 		}
 	}
-	got := playbackURL(1, []byte(`{"data":[{"id":1,"code":200,"url":"ok","freeTrialInfo":null}]}`))
-	if got["url"] != "ok" {
+	got := playbackURL(1, []byte(`{"data":[{"id":1,"code":200,"url":"ok","br":128000,"freeTrialInfo":null}]}`))
+	if got["url"] != "ok" || got["bitrate_kbps"] != 128 {
 		t.Fatal(got)
 	}
 }

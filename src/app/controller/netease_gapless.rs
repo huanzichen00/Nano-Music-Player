@@ -9,6 +9,7 @@ pub(super) struct Next {
     uid: Option<u64>,
     pub(super) request: u64,
     file: Option<tempfile::NamedTempFile>,
+    bitrate_kbps: u32,
     metadata: Vec<Event>,
     appended: Option<u64>,
     started: bool,
@@ -66,6 +67,7 @@ impl Controller {
                 uid: self.state.netease.uid,
                 request,
                 file: None,
+                bitrate_kbps: 0,
                 metadata: Vec::new(),
                 appended: None,
                 started: false,
@@ -143,7 +145,10 @@ impl Controller {
     pub(super) fn netease_next_event(&mut self, event: Event) {
         let next = self.netease.next.as_mut().unwrap();
         match event {
-            Event::Audio(file) => next.file = Some(file),
+            Event::Audio(file, bitrate_kbps) => {
+                next.bitrate_kbps = bitrate_kbps;
+                next.file = Some(file);
+            }
             Event::Lyrics { .. } | Event::Artwork(_) => next.metadata.push(event),
             Event::Failed(_) | Event::Result(_) => self.fail_netease_next(),
         }
@@ -174,13 +179,14 @@ impl Controller {
         }
         self.netease.media = Some(next.request);
         self.netease.file = None;
+        self.netease.bitrate_kbps = next.bitrate_kbps;
         for event in next.metadata {
             self.netease_media(event);
         }
         if playing {
             self.netease.file = next.file;
         } else if let Some(file) = next.file {
-            self.netease_media(Event::Audio(file));
+            self.netease_media(Event::Audio(file, next.bitrate_kbps));
         }
     }
 

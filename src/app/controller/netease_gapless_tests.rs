@@ -37,7 +37,7 @@ fn gapless_cloud_buffers_metadata_and_adopts_the_file_only_at_first_sample() {
     let file = buffered_song();
     let path = file.path().to_owned();
     receive(&c, &ui, token, lines("[00:00]新译文", ""));
-    receive(&c, &ui, token, Event::Audio(file));
+    receive(&c, &ui, token, Event::Audio(file, 128));
     receive(&c, &ui, active, lines("[00:00]旧译文", ""));
     let mut controller = c.borrow_mut();
     controller.schedule_gapless_prefetch();
@@ -73,6 +73,7 @@ fn gapless_cloud_buffers_metadata_and_adopts_the_file_only_at_first_sample() {
     assert_eq!(controller.state.queue.position, 1);
     assert_eq!(controller.state.status, PlaybackStatus::Playing);
     assert_eq!(controller.netease.file.as_ref().unwrap().path(), path);
+    assert_eq!(controller.netease.bitrate_kbps, 128);
     assert_eq!(ui.get_track_title(), "测试曲 2");
     assert_eq!(ui.get_translated_lines().row_data(0).unwrap(), "新译文");
     assert!(controller.pending_media.is_none());
@@ -92,11 +93,11 @@ fn gapless_cloud_cancels_superseded_downloads_and_reuses_repeat_file() {
     assert!(matches!(request, Request::Play { id: 3, .. }));
     let late = buffered_song();
     let path = late.path().to_owned();
-    controller.netease_event(&ui, old, Event::Audio(late));
+    controller.netease_event(&ui, old, Event::Audio(late, 128));
     assert!(!path.exists());
     let file = buffered_song();
     let path = file.path().to_owned();
-    controller.netease_event(&ui, token, Event::Audio(file));
+    controller.netease_event(&ui, token, Event::Audio(file, 128));
     controller.schedule_gapless_prefetch();
     assert!(path.exists());
     controller.state.gapless_playback = false;
@@ -169,11 +170,11 @@ fn gapless_cloud_outputs_both_tracks_back_to_back_even_if_cancel_loses_the_race(
     let expected: Vec<_> = rodio::Decoder::try_from(file.reopen().unwrap())
         .unwrap()
         .collect();
-    controller.netease_event(&ui, active, Event::Audio(file));
+    controller.netease_event(&ui, active, Event::Audio(file, 128));
     let handoff = controller.handoff;
     controller.finish_music_handoff(handoff);
     let (next, _) = rx.try_recv().unwrap();
-    controller.netease_event(&ui, next, Event::Audio(buffered_song()));
+    controller.netease_event(&ui, next, Event::Audio(buffered_song(), 128));
     controller.schedule_gapless_prefetch();
     // Rodio primes an empty mixer with silence when it first connects.
     // Align once at startup, then compare every sample across the join.
@@ -202,7 +203,7 @@ fn gapless_cloud_manual_skip_reuses_ready_file_and_late_artwork() {
     let file = buffered_song();
     let path = file.path().to_owned();
     let mut c = c.borrow_mut();
-    c.netease_event(&ui, next, Event::Audio(file));
+    c.netease_event(&ui, next, Event::Audio(file, 128));
     c.schedule_gapless_prefetch();
     let effects = c.state.advance(true);
     c.effects(&ui, effects);
@@ -220,7 +221,7 @@ fn gapless_cloud_decoder_failure_is_private_to_the_next_song() {
     let mut c = c.borrow_mut();
     let file = buffered_song();
     let path = file.path().to_owned();
-    c.netease_event(&ui, next, Event::Audio(file));
+    c.netease_event(&ui, next, Event::Audio(file, 128));
     c.schedule_gapless_prefetch();
     let id = c.state.queue.order[1];
     let token = c.prefetch_token;

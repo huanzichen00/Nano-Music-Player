@@ -28,6 +28,7 @@ pub(super) struct NetEase {
     next: Option<gapless::Next>,
     media: Option<u64>,
     file: Option<tempfile::NamedTempFile>,
+    bitrate_kbps: u32,
 }
 
 impl NetEase {
@@ -485,6 +486,7 @@ impl Controller {
         self.netease.next = None;
         self.netease.media = None;
         self.netease.file = None;
+        self.netease.bitrate_kbps = 0;
     }
 
     fn refill_fm(&mut self) {
@@ -555,7 +557,8 @@ impl Controller {
             return;
         };
         match event {
-            Event::Audio(file) => {
+            Event::Audio(file, bitrate_kbps) => {
+                self.netease.bitrate_kbps = bitrate_kbps;
                 let path = file.path().to_owned();
                 self.netease.file = Some(file);
                 self.state.status = PlaybackStatus::Loading;

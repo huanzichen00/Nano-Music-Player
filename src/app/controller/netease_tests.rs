@@ -341,7 +341,7 @@ fn desktop_search_queue_and_late_media_respect_the_selected_song() {
         &c,
         &ui,
         old,
-        Event::Audio(tempfile::NamedTempFile::new().unwrap()),
+        Event::Audio(tempfile::NamedTempFile::new().unwrap(), 128),
     );
     assert!(c.borrow().netease.buffering());
     assert_eq!(c.borrow().state.status, PlaybackStatus::Loading);
@@ -377,7 +377,7 @@ fn desktop_search_queue_and_late_media_respect_the_selected_song() {
     file.write_all(include_bytes!("../../../tests/fixtures/quiet.wav"))
         .unwrap();
     let path = file.path().to_owned();
-    receive(&c, &ui, active, Event::Audio(file));
+    receive(&c, &ui, active, Event::Audio(file, 128));
     assert_eq!(c.borrow().pending_seek, Some(0.125));
     assert!(c.borrow().state.paused && path.is_file());
     assert!(matches!(
@@ -515,7 +515,7 @@ fn native_cloud_queue_finishes_two_local_fixtures() {
         let mut file = tempfile::NamedTempFile::new().unwrap();
         file.write_all(include_bytes!("../../../tests/fixtures/quiet.wav"))
             .unwrap();
-        receive(&c, &ui, token, Event::Audio(file));
+        receive(&c, &ui, token, Event::Audio(file, 128));
         let mut played = false;
         while Instant::now() < deadline {
             c.borrow_mut().poll(&ui);
@@ -1787,7 +1787,7 @@ fn queue_resume_requires_same_account_and_explicit_play_and_keeps_slots() {
     let mut file = tempfile::NamedTempFile::new().unwrap();
     file.write_all(include_bytes!("../../../tests/fixtures/quiet.wav"))
         .unwrap();
-    receive(&c, &ui, token, Event::Audio(file));
+    receive(&c, &ui, token, Event::Audio(file, 128));
     let mut controller = c.borrow_mut();
     assert_eq!(controller.pending_seek, Some(0.125));
     let state = &mut controller.state;
@@ -2104,6 +2104,7 @@ fn reports_only_elapsed_cloud_audio_and_keeps_the_previous_song_on_skip() {
     ));
     let start = serde_json::to_value(start).unwrap();
     assert!(start["started_ms"].as_i64().unwrap() > 0);
+    assert_eq!(start["event_ms"], start["started_ms"]);
     let notice = c.state.notice.clone();
     c.netease_event(&ui, token, Event::Failed("offline"));
     assert_eq!(c.state.notice, notice);
@@ -2121,7 +2122,7 @@ fn reports_only_elapsed_cloud_audio_and_keeps_the_previous_song_on_skip() {
         serde_json::json!({
             "op":"report","id":1,"uid":7,"phase":"ui","seconds":8,
             "source":"list","source_id":42,"version":env!("CARGO_PKG_VERSION"),
-            "started_ms":start["started_ms"]
+            "started_ms":start["started_ms"],"event_ms":end["event_ms"],"duration_ms":180000,"bitrate_kbps":0
         })
     );
     c.shutdown_netease_reports();

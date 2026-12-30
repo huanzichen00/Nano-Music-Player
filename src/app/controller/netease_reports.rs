@@ -92,6 +92,8 @@ struct Listen {
     uid: u64,
     id: u64,
     source: Option<SongSource>,
+    duration_ms: u64,
+    bitrate_kbps: u32,
     clock: ListeningSession,
     started_ms: Option<i64>,
 }
@@ -105,15 +107,23 @@ impl Listen {
             Some(SongSource::Fm) => ("userfm", 0),
             None => ("", 0),
         };
+        let started_ms = self.started_ms.expect("only started listens are reported");
         Request::Report {
             source,
+            event_ms: if phase == "start" {
+                started_ms
+            } else {
+                chrono::Utc::now().timestamp_millis()
+            },
+            duration_ms: self.duration_ms,
+            bitrate_kbps: self.bitrate_kbps,
             source_id,
             version: env!("CARGO_PKG_VERSION"),
             uid: self.uid,
             id: self.id,
             phase,
             seconds,
-            started_ms: self.started_ms.expect("only started listens are reported"),
+            started_ms,
         }
     }
 }
@@ -250,6 +260,8 @@ impl Controller {
             slot,
             uid,
             id: song.id,
+            duration_ms: song.ms,
+            bitrate_kbps: self.netease.bitrate_kbps,
             source: song
                 .source
                 .or_else(|| (song.album_id != 0).then_some(SongSource::Album(song.album_id))),

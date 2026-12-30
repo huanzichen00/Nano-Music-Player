@@ -100,6 +100,9 @@ pub enum Request {
         phase: &'static str,
         seconds: u64,
         started_ms: i64,
+        event_ms: i64,
+        duration_ms: u64,
+        bitrate_kbps: u32,
         source: &'static str,
         source_id: u64,
         version: &'static str,
@@ -308,6 +311,8 @@ pub enum Reply {
     Lyrics(LyricTracks),
     Url {
         url: String,
+        #[serde(default)]
+        bitrate_kbps: u32,
     },
     Error {
         error: String,
@@ -317,7 +322,7 @@ pub enum Reply {
 #[derive(Debug)]
 pub enum Event {
     Result(Reply),
-    Audio(NamedTempFile),
+    Audio(NamedTempFile, u32),
     Artwork(Vec<u8>),
     Lyrics {
         original: Lyrics,
@@ -464,7 +469,7 @@ impl Service {
                         "forget" => "Cannot remove saved login",
                         _ => API,
                     }),
-                    Ok(Reply::Url { url }) => {
+                    Ok(Reply::Url { url, bitrate_kbps }) => {
                         let Request::Play { id, art } = request else {
                             continue;
                         };
@@ -476,7 +481,7 @@ impl Service {
                         thread::spawn(move || {
                             let live = || current.lock().unwrap().live(token);
                             let result = buffer_audio(&url, live)
-                                .map(Event::Audio)
+                                .map(|file| Event::Audio(file, bitrate_kbps))
                                 .unwrap_or(Event::Failed(MEDIA));
                             if live() {
                                 let _ = sender.send((token, result));
