@@ -41,6 +41,12 @@ impl Language {
 // Keep English source strings as stable catalog keys so call sites can pass the
 // existing UI text directly. Runtime metadata and user-provided text stay untouched.
 const CATALOG: &[(&str, &str, &str)] = &[
+    ("Games", "游戏", "ゲーム"),
+    ("Vinyl Breaker", "唱片弹球", "レコード崩し"),
+    ("Best", "最高分", "ベスト"),
+    ("Slide to move · Tap to serve", "滑动移动 · 轻点发球", "スライドで移動 · タップで発射"),
+    ("Play again", "再来一局", "もう一度"),
+    ("Resume", "继续", "再開"),
     ("Black mode", "黑色模式", "ブラックモード"),
     ("Classic colors", "恢复经典配色", "標準の配色に戻す"),
     ("User manual", "使用手册", "使い方"),

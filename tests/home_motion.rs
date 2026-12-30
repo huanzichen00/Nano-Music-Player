@@ -264,7 +264,7 @@ fn home_pages_render_real_intermediate_frames_and_ignore_boundary_momentum() {
     drag(176., 90.);
     save(&ui.window().take_snapshot().unwrap(), "home-drag");
     release(176., 90.);
-    assert_eq!(order(), [1, 0, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+    assert_eq!(order(), [1, 0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
     assert_eq!(ui.get_selected(), 1);
 
     // Carry Music to the second page, swapping with Settings.
@@ -279,13 +279,13 @@ fn home_pages_render_real_intermediate_frames_and_ignore_boundary_momentum() {
     wait(200);
     drag(176., 90.);
     release(176., 90.);
-    assert_eq!(order(), [1, 7, 2, 3, 4, 5, 6, 0, 8, 9, 10]);
+    assert_eq!(order(), [1, 7, 2, 3, 4, 5, 6, 0, 8, 9, 10, 11]);
     let saved = order();
     press(176.);
     wait(150);
     wait(400);
-    drag(176., 320.);
-    release(176., 320.);
+    drag(176., 395.);
+    release(176., 395.);
     assert_eq!(order(), saved);
     assert_eq!(ui.get_screen(), 0);
     press(176.);

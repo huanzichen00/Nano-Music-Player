@@ -7,6 +7,7 @@ pub(crate) mod artwork;
 #[path = "../app/config.rs"]
 pub mod config;
 pub(crate) mod diagnostics;
+pub(crate) mod games;
 #[path = "../app/i18n.rs"]
 pub mod i18n;
 pub(crate) mod lyric_highlight;

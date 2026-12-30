@@ -33,7 +33,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            home_order: (0..11).collect(),
+            home_order: (0..12).collect(),
             language: super::i18n::Language::English,
             font: super::typography::Font::Classic,
             always_on_top: true,

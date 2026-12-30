@@ -11,6 +11,8 @@ import { ElasticFlickable, WheelGesture } from "overscroll.slint";
 export { WheelGesture }
 import { NotesView, Notes, NoteEdit } from "notes.slint";
 export { Notes, NoteEdit }
+import { Games, GamesView } from "games.slint";
+export { Games }
 import { HomeView } from "home.slint";
 import { StatisticsView, StatisticsItem, StatisticsDay, StatisticsSummary } from "statistics.slint";
 import { CommentReader, CommentData } from "comment-reader.slint";
@@ -525,7 +527,12 @@ export component AppWindow inherits Window {
     forward-focus: keyboard;
     keyboard := FocusScope {
         // The sole keyboard entry point for the entire application.
+        capture-key-released(event) => {
+            if Games.active { games-panel.release(event); return accept; }
+            return reject;
+        }
         capture-key-pressed(event) => {
+            if Games.active { games-panel.handle(event); return accept; }
             if Notes.active { return notes-panel.handle(event); }
             if vim.editing || vim.manual { return vim.handle(event); }
             if root.presentation-mode { return root.key-event(event, false) ? accept : reject; }
@@ -746,7 +753,7 @@ export component AppWindow inherits Window {
             home := HomeView {
                 visible: root.screen == 0; y: 26px * root.s; height: 406px * root.s; s: root.s;
                 desktop-entries: true; order: root.home-order;
-                navigation-enabled: !Notes.active && root.screen == 0 && !root.transition-active && !root.reference-open && !root.shortcut-editor-open && !root.deepseek-settings-open && !root.genius-preview-open && !root.practice-open && !root.playlist-editor-open && !root.podcast-subscribe-open;
+                navigation-enabled: !Games.active && !Notes.active && root.screen == 0 && !root.transition-active && !root.reference-open && !root.shortcut-editor-open && !root.deepseek-settings-open && !root.genius-preview-open && !root.practice-open && !root.playlist-editor-open && !root.podcast-subscribe-open;
                 swap(a, b) => { root.home-swap(a, b); keyboard.focus(); }
                 page: root.home-page; selected: root.selected; page-direction: root.home-transition-direction; smooth-slides: root.smooth-slides;
                 activated(index) => { root.item-clicked(index); keyboard.focus(); }
@@ -909,6 +916,9 @@ export component AppWindow inherits Window {
                 volume-changed(value) => { root.volume-changed(value); }
                 back => { root.command("back"); keyboard.focus(); }
             }
+            games-panel := GamesView {
+                visible: Games.active; y: 26px * root.s; height: 406px * root.s; s: root.s;
+            }
             notes-panel := NotesView {
                 visible: Notes.active; y: 26px * root.s; height: 406px * root.s; s: root.s;
                 unfocus => { keyboard.focus(); }
@@ -1062,7 +1072,7 @@ export component AppWindow inherits Window {
             command(name) => { root.deepseek-command(name); }
         }
         // Status stays inside the display; the window has no surrounding panel or footer.
-        if !Notes.active && !root.statistics-page && !root.track-details-open && root.notice != "" && root.notice != "Ready" && !root.podcast-subscribe-open && !root.deepseek-settings-open && !root.genius-preview-open && !root.practice-open && !root.playlist-editor-open: Rectangle {
+        if !Games.active && !Notes.active && !root.statistics-page && !root.track-details-open && root.notice != "" && root.notice != "Ready" && !root.podcast-subscribe-open && !root.deepseek-settings-open && !root.genius-preview-open && !root.practice-open && !root.playlist-editor-open: Rectangle {
             x: (root.screen == 9 ? video-device.display-x : display.x) + 4px * root.s; y: root.screen == 9 ? video-device.display-y + video-device.display-height - 24px * root.s : display.y + (root.screen == 2 ? 296px : 408px) * root.s;
             width: (root.screen == 9 ? video-device.display-width : display.width) - 8px * root.s; height: 20px * root.s; background: #222d;
             Text { x: 5px * root.s; width: parent.width - 10px * root.s; text: root.notice; color: white; font-size: 10px * root.s; overflow: elide; vertical-alignment: center; }

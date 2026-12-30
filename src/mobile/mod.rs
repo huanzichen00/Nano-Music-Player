@@ -60,6 +60,7 @@ use storage::Storage;
 use transfer::{Transfer, TransferEvent};
 
 struct Controller {
+    games: crate::shared::games::Arcade,
     storage: Storage,
     engine: Engine,
     bridge: Bridge,
@@ -109,6 +110,15 @@ struct Controller {
 type ControllerHandle = Rc<RefCell<Controller>>;
 
 impl Controller {
+    fn game_event(&mut self, ui: &MobileWindow, key: &str, value: f32) {
+        let ctx = crate::shared::games::Context {
+            tracks: &self.tracks,
+            current: self.playback.current.and_then(|id| self.tracks.get(id)),
+        };
+        self.games
+            .input(ui.global::<crate::ui::Games>(), key, value, ctx);
+    }
+
     fn new(storage: Storage) -> Result<Self, String> {
         let settings = Settings::load(&storage.settings_path())?;
         let (sender, loading) = mpsc::channel();
@@ -123,6 +133,7 @@ impl Controller {
         let statistics =
             statistics_service::StatisticsService::new(storage.database_path().to_owned());
         let mut controller = Self {
+            games: crate::shared::games::Arcade::new(storage.support_dir()),
             storage,
             engine: Engine::default(),
             bridge: Bridge::new(),
@@ -628,6 +639,9 @@ impl Controller {
     }
 
     fn command(&mut self, ui: &MobileWindow, command: &str) {
+        if ui.global::<crate::ui::Games>().get_active() && matches!(command, "back" | "home") {
+            return self.game_event(ui, "close", 0.);
+        }
         if matches!(command, "back" | "home") {
             if ui.get_api_settings_open() {
                 self.api_command(ui, "cancel");
@@ -1200,6 +1214,13 @@ fn time(seconds: f64) -> String {
 }
 
 fn connect_controller(ui: &MobileWindow, controller: ControllerHandle) {
+    let weak = ui.as_weak();
+    let state = controller.clone();
+    ui.global::<crate::ui::Games>().on_input(move |key, value| {
+        if let Some(ui) = weak.upgrade() {
+            state.borrow_mut().game_event(&ui, &key, value);
+        }
+    });
     controller.borrow_mut().sync_preferences(ui);
     {
         let weak = ui.as_weak();
@@ -1288,6 +1309,9 @@ fn connect_controller(ui: &MobileWindow, controller: ControllerHandle) {
         ui.on_home_activated(move |page, index| {
             if let Some(ui) = weak.upgrade() {
                 let mut controller = controller.borrow_mut();
+                if (page, index) == (1, 2) {
+                    return controller.game_event(&ui, "open", 0.);
+                }
                 controller.navigation.open_home(page, index);
                 controller.rebuild_rows(&ui);
                 controller.present(&ui);

@@ -54,6 +54,7 @@ pub struct Row {
 
 pub enum Effect {
     OpenNotes,
+    OpenGames,
     RecallSearch(String),
     RetryArtistImages,
     DeviceInformation,
@@ -148,7 +149,7 @@ pub struct State {
     pub presentation_mode: bool,
     pub zoom: f32,
     pub home_page: usize,
-    pub home_order: [usize; 11],
+    pub home_order: [usize; 12],
     pub query: String,
     pub search_history: super::search_history::SearchHistory,
     pub reference_open: bool,

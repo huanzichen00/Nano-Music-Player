@@ -9,12 +9,13 @@ impl State {
         match self.navigation.current().screen {
             Screen::Home => {
                 const NOTES: usize = 10;
+                const GAMES: usize = 11;
                 let icons = self.home_icons();
                 // Clamp a stale selection within this page. Only an explicit
-                // Notes selection should open the editor instead of navigating.
+                // Notes or Games selection should open the editor instead of navigating.
                 let slot = if selected < icons.len() {
                     selected
-                } else if let Some(last) = icons.iter().rposition(|&icon| icon != NOTES) {
+                } else if let Some(last) = icons.iter().rposition(|&icon| icon != NOTES && icon != GAMES) {
                     last
                 } else {
                     return Vec::new();
@@ -34,6 +35,7 @@ impl State {
                     6 => Screen::Placeholder("Clock".into()),
                     7 => Screen::Settings,
                     8 => Screen::Statistics(StatisticsPage::Home),
+                    GAMES => return vec![Effect::OpenGames],
                     NOTES => return vec![Effect::OpenNotes],
                     _ => Screen::Placeholder("Fitness".into()),
                 };

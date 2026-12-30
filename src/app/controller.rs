@@ -68,6 +68,7 @@ use playlist_service::PlaylistsService;
 pub struct Controller {
     pub state: State,
     pub dispatcher: Dispatcher,
+    games: crate::shared::games::Arcade,
     engine: Engine,
     practice: super::practice::PracticeSession,
     practice_store: super::practice::PracticeStore,
@@ -152,6 +153,15 @@ pub struct Controller {
 }
 
 impl Controller {
+    fn game_event(&mut self, ui: &AppWindow, key: &str, value: f32) {
+        let ctx = crate::shared::games::Context {
+            tracks: &self.state.tracks,
+            current: self.state.playing_track(),
+        };
+        self.games
+            .input(ui.global::<crate::ui::Games>(), key, value, ctx);
+    }
+
     fn edit_search(&mut self, ui: &AppWindow, query: String) {
         if self.state.navigation.current().screen.is_netease_search() {
             self.netease_edit(query);
@@ -198,15 +208,19 @@ impl Controller {
 
     pub fn new(directory: PathBuf) -> Self {
         let mut state = State::default();
-        let settings = Settings::load(&directory.join("settings.json")).unwrap_or_else(|message| {
-            state.notice = message;
-            Settings::default()
-        });
+        let mut settings =
+            Settings::load(&directory.join("settings.json")).unwrap_or_else(|message| {
+                state.notice = message;
+                Settings::default()
+            });
         state.search_history = super::search_history::SearchHistory::load(&directory);
         state.language = settings.language;
         state.font = settings.font;
         state.always_on_top = settings.always_on_top;
         state.cover_wallpaper = settings.cover_wallpaper;
+        if settings.home_order.len() == 11 {
+            settings.home_order.push(11);
+        }
         // Ignore stale layouts without losing unrelated preferences.
         if settings.home_order.len() == state.home_order.len()
             && state
@@ -263,6 +277,7 @@ impl Controller {
             presentation_zoom: 1.0,
             state,
             dispatcher: Dispatcher::new(keymap),
+            games: crate::shared::games::Arcade::new(&directory),
             engine: Engine::default(),
             netease: Default::default(),
             podcasts: podcasts::Podcasts::new(directory.clone()),
@@ -346,6 +361,13 @@ impl Controller {
     }
 
     pub fn execute(&mut self, ui: &AppWindow, action: Action) {
+        if ui.global::<crate::ui::Games>().get_active() {
+            match action {
+                Action::Back => return self.game_event(ui, "back", 0.),
+                Action::VolumeUp | Action::VolumeDown | Action::ToggleMute => (),
+                _ => self.game_event(ui, "close", 0.),
+            }
+        }
         if ui.global::<crate::ui::Notes>().get_active()
             && !matches!(
                 action,
@@ -520,6 +542,7 @@ impl Controller {
     fn effects(&mut self, ui: &AppWindow, effects: Vec<Effect>) {
         for effect in effects {
             match effect {
+                Effect::OpenGames => self.game_event(ui, "open", 0.),
                 Effect::OpenNotes => ui
                     .global::<crate::ui::Notes>()
                     .invoke_action("start".into(), "".into()),

@@ -1736,7 +1736,7 @@ fn settings_default_partial_and_atomic_saved_configuration_round_trip() {
     assert!(default.smooth_slides);
     assert!(default.lyrics_visible);
     assert_eq!(default.window_width, None);
-    assert_eq!(default.home_order, (0..11).collect::<Vec<_>>());
+    assert_eq!(default.home_order, (0..12).collect::<Vec<_>>());
     let saved = Settings {
         home_order: default.home_order.iter().rev().copied().collect(),
         cover_wallpaper: true,
