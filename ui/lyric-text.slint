@@ -8,7 +8,6 @@ export struct LyricHighlight {
 // punctuation in the lyric never becomes markup or a link.
 export component LyricText inherits Rectangle {
     in property <string> text;
-    in property <TextHorizontalAlignment> alignment: left;
     in property <color> text-color;
     in property <length> font-size;
     in property <int> font-weight;
@@ -23,13 +22,13 @@ export component LyricText inherits Rectangle {
         width: parent.width; height: self.preferred-height;
         text: root.text; color: root.text-color;
         font-size: root.font-size; font-weight: root.font-weight;
-        horizontal-alignment: root.alignment; wrap: word-wrap;
+        horizontal-alignment: left; wrap: word-wrap;
     }
     if root.timed-word: StyledText {
         width: parent.width; height: parent.height;
         vertical-alignment: center;
         default-font-size: root.font-size; default-color: root.text-color;
-        horizontal-alignment: root.alignment;
+        horizontal-alignment: left;
         text: @markdown("**\{root.highlight.before}<font color=\"#65efff\">\{root.highlight.current}</font><font color=\"#acbacd\">\{root.highlight.after}</font>**");
     }
 }

@@ -1,4 +1,4 @@
-import { LyricText, LyricHighlight } from "lyric-text.slint";
+import { LyricHighlight } from "lyric-text.slint";
 import { I18n } from "i18n.slint";
 
 export global Games {
@@ -7,7 +7,7 @@ export global Games {
     in-out property <string> rider-phase;
     in-out property <string> rider-lyric;
     in-out property <LyricHighlight> rider-highlight;
-    in-out property <float> rider-line-progress;
+    in-out property <float> rider-char-progress;
     in-out property <int> rider-stars;
     in-out property <int> rider-charge;
     in-out property <int> rider-double;
@@ -172,19 +172,27 @@ export component GamesView inherits Rectangle {
             }
             Label { x: 45px * root.s; width: 26px * root.s; font-size: 12px * root.s; color: parent.boosted ? #ffd050 : #a79dbc; text: "×2"; }
         }
+        // Keep the active glyph just below the hit ring. The measured widths
+        // let Chinese, Latin characters and emoji pass at their own speed.
         if root.singing: Rectangle {
-            y: 30px * root.s; height: 90px * root.s;
-            background: @linear-gradient(180deg, #101225ed, #101225bd 70%, #10122500);
-            Rectangle {
-                x: 8px * root.s; y: 33px * root.s; width: 224px * root.s; height: 40px * root.s; clip: true;
-                LyricText {
-                    width: parent.width;
-                    y: (parent.height - self.height) * (self.height > parent.height ? Games.rider-line-progress : 0.5);
-                    font-size: 14px * root.s; font-weight: 700; alignment: center;
-                    text: Games.rider-lyric; text-color: #fffaf1;
-                    active: true; highlight: Games.rider-highlight;
-                }
+            y: 297px * root.s; height: 22px * root.s; clip: true; background: #151329;
+            property <length> cursor: 60px * root.s - current.width * Games.rider-char-progress;
+            past := Text {
+                x: parent.cursor - self.width; width: self.preferred-width; height: parent.height;
+                vertical-alignment: center; font-size: 15px * root.s; font-weight: 700;
+                text: Games.rider-highlight.before; color: #a6a3c4;
             }
+            current := Text {
+                x: parent.cursor; width: self.preferred-width; height: parent.height;
+                vertical-alignment: center; font-size: 15px * root.s; font-weight: 700;
+                text: Games.rider-highlight.current; color: #64f4ff;
+            }
+            Text {
+                x: parent.cursor + current.width; width: self.preferred-width; height: parent.height;
+                vertical-alignment: center; font-size: 15px * root.s; font-weight: 700;
+                text: Games.rider-highlight.after; color: #fffaf1;
+            }
+            Rectangle { background: @linear-gradient(90deg,#151329, #15132900 8%, #15132900 92%, #151329); }
         }
         if Games.page == "rider" && Games.rider-phase == "running" && !Games.paused: Rectangle {
             x: 10px * root.s; y: 37px * root.s; width: 220px * root.s; height: 25px * root.s;
@@ -206,8 +214,8 @@ export component GamesView inherits Rectangle {
         }
         if Games.prompt != "" && (Games.page != "rider" || Games.rider-phase != "finished"): Rectangle {
             private property <bool> feedback: Games.page == "rider" && Games.rider-phase == "running" && !Games.paused;
-            x: 14px * root.s; y: (root.singing ? 106px : self.feedback ? 70px : Games.page == "rider" ? 48px : 209px) * root.s;
-            width: 212px * root.s; height: (root.singing ? 26px : self.feedback ? 31px : 43px) * root.s;
+            x: 14px * root.s; y: (self.feedback ? 70px : Games.page == "rider" ? 48px : 209px) * root.s;
+            width: 212px * root.s; height: (self.feedback ? 31px : 43px) * root.s;
             background: #101225e8; border-radius: 10px * root.s; border-color: #ffffff55; border-width: 1px * root.s;
             Label {
                 font-size: 13px * root.s;

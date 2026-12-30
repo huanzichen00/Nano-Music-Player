@@ -194,11 +194,14 @@ fn games_keyboard_workflow() {
     }
     assert_eq!(games.get_rider_phase(), "running");
     assert_eq!(games.get_rider_lyric(), "");
-    for t in [16.8, 17.2, 17.6, 17.8] {
+    for t in [16.8, 17.2, 17.6] {
         tick(t);
     }
     assert_eq!(games.get_rider_lyric(), "从白圈出发，跟上节拍");
-    assert_eq!(games.get_rider_highlight().current, "跟上节拍");
+    assert_eq!(games.get_rider_highlight().current, "跟");
+    snapshot(&ui, "rider-lyric");
+    tick(17.8);
+    assert_eq!(games.get_rider_highlight().current, "节");
     snapshot(&ui, "rider-song");
     tick(18.);
     tap(&ui, " ");
@@ -208,7 +211,7 @@ fn games_keyboard_workflow() {
         games.get_rider_lyric(),
         "Across the sky, another little spark"
     );
-    assert!(games.get_rider_highlight().current.is_empty());
+    assert!(!games.get_rider_highlight().current.is_empty());
     snapshot(&ui, "rider-jump");
     tick(18.4);
     tap(&ui, " ");

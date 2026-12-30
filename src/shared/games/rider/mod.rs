@@ -1,4 +1,5 @@
 mod chart;
+mod lyrics;
 mod scene;
 use super::*;
 use crate::audio::PlaybackStatus;
@@ -22,6 +23,7 @@ pub(super) struct Rider {
     pending: Option<Receiver<chart::Section>>,
     covered: f32,
     phase: Phase,
+    scroll: lyrics::Scroll,
     paused: bool,
     ended_at: Option<Instant>,
     beats: Vec<Beat>,
@@ -104,6 +106,7 @@ impl Rider {
             charge: 0,
             double_left: 0,
             phase: Phase::Idle,
+            scroll: Default::default(),
             covered: 0.,
             paused: false,
             ended_at: None,
@@ -392,38 +395,6 @@ impl Rider {
         }
         let target = self.sample + self.observed.elapsed().as_secs_f32().min(0.10);
         self.advance(target);
-    }
-    // Read the live track, since lyrics can arrive after the chart, even on pause.
-    fn sync_lyrics(&self, g: &Games, ctx: &Context) {
-        let now = f64::from(ctx.position);
-        let active = ctx
-            .current
-            .filter(|track| self.phase == Phase::Running && self.path.as_ref() == Some(&track.path))
-            .and_then(|track| track.lyrics.active(now).map(|i| (&track.lyrics.timed, i)));
-        let Some((lines, i)) = active else {
-            if !g.get_rider_lyric().is_empty() {
-                g.set_rider_lyric("".into());
-                g.set_rider_highlight(Default::default());
-            }
-            return;
-        };
-        let line = &lines[i];
-        if g.get_rider_lyric() != line.text.as_str() {
-            g.set_rider_lyric(line.text.as_str().into());
-        }
-        let highlight = crate::shared::lyric_highlight::at(Some(line), now);
-        if g.get_rider_highlight() != highlight {
-            g.set_rider_highlight(highlight);
-        }
-        // Scroll only lines taller than the two-line window, pausing at either end.
-        let start = line.at_ms as f64 / 1000.;
-        let end = lines
-            .get(i + 1)
-            .map_or((start + 6.).min(f64::from(self.duration)), |l| {
-                l.at_ms as f64 / 1000.
-            });
-        let progress = (now - start) / (end - start).max(0.001);
-        g.set_rider_line_progress(((progress - 0.15) / 0.7).clamp(0., 1.) as f32);
     }
     pub fn input(&mut self, g: &Games, key: &str, ctx: &Context, dt: f32) -> Option<Request> {
         let mut request = None;
