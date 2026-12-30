@@ -147,6 +147,14 @@ On macOS, **Settings → Appearance → Song Cover Wallpaper** follows the curre
 
 Apple's [NSWorkspace wallpaper API](https://developer.apple.com/documentation/appkit/nsworkspace/setdesktopimageurl(_:for:options:)) applies to the current desktop of connected displays; this feature does not traverse every Space. Return to the desktop where you enabled it before disabling or quitting. Dynamic wallpaper restoration uses the image URL and options returned by macOS; animation state is not guaranteed. Ultrawide and portrait displays fit the complete generated wallpaper, with dark borders when needed.
 
+## Games
+
+Open **Games** on the second Home page. Tap a game or use Up / Down and Return. Esc goes back. Each game keeps its best score in the current profile’s `game-scores.json`.
+
+- **Vinyl Breaker**. Move the paddle with the mouse, a finger or the arrow keys. Tap or press Space to serve and P to pause. Catch drops to widen the paddle, split the record or pierce bricks. Missing covers turn into colored records.
+- **Music Quiz**. Import at least four different song titles. Easy plays ten seconds, Hard plays three with same-artist choices, and Rediscover draws from older favorites. Audio questions pause playback and resume it on completion or exit. Cover art needs four distinct album covers and lets music continue. Answer up to ten questions with 1–4. Tap a star or press F to rate a result five stars. Selecting its title starts a new queue with that track.
+- **Rhythm Rider**. Start during a local song to join at its current position. Tap or press Space to jump, holding for extra height. Clear obstacles and collect notes to build a combo. The round ends when the song ends or changes. A silent 60-second practice course is available when no local song is playing or analysis fails.
+
 ## Notes (desktop)
 
 Open Notes on the second Home page. Each note is a UTF-8 text file under `Notes/` in the current profile.

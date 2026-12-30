@@ -116,6 +116,7 @@ impl Controller {
             tracks: &self.tracks,
             current: self.playback.current.and_then(|id| self.tracks.get(id)),
             playing: self.playback.should_play(),
+            position: self.playback.position as f32,
             other_media: self.playback.interrupted(),
             volume: if self.muted { 0. } else { self.volume },
             missing: None,

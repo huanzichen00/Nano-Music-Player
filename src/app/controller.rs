@@ -163,6 +163,7 @@ impl Controller {
                     self.state.status,
                     PlaybackStatus::Playing | PlaybackStatus::Loading
                 ),
+            position: self.state.position as f32,
             other_media: self.state.video_active || self.state.podcasts.active.is_some(),
             volume: self.state.effective_volume(),
             missing: Some(&self.state.unavailable_tracks),

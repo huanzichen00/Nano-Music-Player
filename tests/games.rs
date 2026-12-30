@@ -133,6 +133,13 @@ fn games_keyboard_workflow() {
         assert_eq!(c.state.position, 41.);
         assert_eq!(c.state.queue.current(), Some(2));
     }
+    controller.borrow_mut().state.paused = true;
+    type_keys(&ui, "jl");
+    assert_eq!(games.get_page(), "rider");
+    snapshot(&ui, "rider");
+    tap(&ui, " ");
+    assert!(games.get_ticking());
+    tap(&ui, Key::Escape);
     tap(&ui, Key::Escape);
     assert!(!games.get_active());
     assert_eq!(ui.get_selected(), 5);

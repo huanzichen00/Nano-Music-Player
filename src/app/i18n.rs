@@ -41,6 +41,13 @@ impl Language {
 // Keep English source strings as stable catalog keys so call sites can pass the
 // existing UI text directly. Runtime metadata and user-provided text stay untouched.
 const CATALOG: &[(&str, &str, &str)] = &[
+    ("Rhythm Rider", "节奏旅人", "リズムラン"),
+    (
+        "Tap to jump · Hold for height",
+        "轻点跳跃 · 长按跳得更高",
+        "タップでジャンプ · 長押しで高く",
+    ),
+    ("Practice · 60 s", "练习关 · 60 秒", "練習 · 60 秒"),
     ("Music Quiz", "猜歌王", "曲当てクイズ"),
     ("Easy · 10 s", "简单 · 10 秒", "かんたん · 10 秒"),
     ("Hard · 3 s", "困难 · 3 秒", "むずかしい · 3 秒"),

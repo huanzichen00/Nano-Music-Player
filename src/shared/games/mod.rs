@@ -1,6 +1,7 @@
 //! Shared handheld games. Slint owns input and the timer, never the playback queue.
 mod breaker;
 mod quiz;
+mod rider;
 use crate::{library::Track, ui::Games};
 use image::{Rgb, RgbImage};
 use slint::{Image, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
@@ -18,6 +19,7 @@ pub(crate) struct Context<'a> {
     pub missing: Option<&'a BTreeSet<PathBuf>>,
     pub volume: f32,
     pub playing: bool,
+    pub position: f32,
     pub other_media: bool,
 }
 impl Context<'_> {
@@ -39,6 +41,7 @@ pub(crate) struct Arcade {
     last: Instant,
     pub request: Option<Request>,
     quiz: Option<quiz::Quiz>,
+    rider: Option<rider::Rider>,
     breaker: Option<breaker::Breaker>,
 }
 
@@ -55,6 +58,7 @@ impl Arcade {
             last: Instant::now(),
             request: None,
             quiz: None,
+            rider: None,
             breaker: None,
         }
     }
@@ -71,6 +75,7 @@ impl Arcade {
         }
     }
     fn menu(&mut self, g: &Games, active: bool) {
+        self.rider = None;
         self.quiz = None;
         self.breaker = None;
         g.set_active(active);
@@ -104,12 +109,21 @@ impl Arcade {
                 "go" => g.get_selected(),
                 "up" | "down" => {
                     g.set_selected(
-                        (g.get_selected() + if key == "up" { -1 } else { 1 }).rem_euclid(2),
+                        (g.get_selected() + if key == "up" { -1 } else { 1 }).rem_euclid(3),
                     );
                     return;
                 }
                 _ => return,
             };
+            if index == 2 {
+                g.set_selected(index);
+                g.set_page("rider".into());
+                let mut run = rider::Rider::new(&ctx);
+                run.input(&g, "init", &ctx, 0.);
+                self.rider = Some(run);
+                self.last = Instant::now();
+                return;
+            }
             if index == 1 {
                 g.set_selected(index);
                 self.quiz = Some(quiz::Quiz::new(&g));
@@ -130,6 +144,17 @@ impl Arcade {
                 if matches!(self.request, Some(Request::Play(_))) {
                     self.menu(&g, false);
                 }
+            }
+            return;
+        }
+        if let Some(run) = &mut self.rider {
+            let now = Instant::now();
+            run.input(&g, key, &ctx, (now - self.last).as_secs_f32().min(0.08));
+            if key == "tick" {
+                self.last = now;
+            }
+            if run.done {
+                self.save(&g);
             }
             return;
         }

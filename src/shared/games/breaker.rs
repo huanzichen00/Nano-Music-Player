@@ -382,6 +382,7 @@ mod tests {
             missing: None,
             volume: 1.,
             playing: false,
+            position: 0.0 as f32,
             other_media: false,
             current: None,
         };
