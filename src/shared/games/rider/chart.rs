@@ -32,6 +32,7 @@ pub(super) struct Section {
 #[derive(Default, Clone, Copy)]
 struct Energy {
     low: f32,
+    mid: f32,
     high: f32,
 }
 
@@ -40,26 +41,37 @@ pub(super) fn analyze(path: &Path, position: f32, tx: SyncSender<Section>) -> Op
     let rate = samples.sample_rate() as usize;
     let channels = samples.channels() as usize;
     let first = position as usize / (SEGMENT / HZ);
-    if first > 0 {
+    // Context is decoded once, then carried across section boundaries. It
+    // covers three slow beats on either side plus the next landing window.
+    const CONTEXT: usize = 4 * HZ;
+    let mut origin = (first * SEGMENT).saturating_sub(CONTEXT);
+    if origin > 0 {
         samples
-            .try_seek(Duration::from_secs((first * (SEGMENT / HZ)) as u64))
+            .try_seek(Duration::from_secs((origin / HZ) as u64))
             .ok()?;
     }
-    // Split out the kick/bass envelope so a cymbal and a kick of similar
-    // volume can ask for different inputs. Keep stereo channels independent.
-    let mix = 1. - (-std::f32::consts::TAU * 160. / rate as f32).exp();
+    // Track drums, midrange and bright transients separately so an attack
+    // remains visible when another instrument fades at the same time.
+    let coefficient = |hz: f32| 1. - (-std::f32::consts::TAU * hz / rate as f32).exp();
+    let (low_mix, mid_mix) = (coefficient(160.), coefficient(2400.));
+    let mut filters = vec![(0., 0.); channels];
+    let mut energy = Vec::with_capacity(SEGMENT + 2 * CONTEXT);
+    let mut ready = 24;
     for part in first.. {
-        let mut bass = vec![0.; channels];
-        let mut energy = Vec::with_capacity(SEGMENT);
-        for i in 0..SEGMENT {
+        let start = part * SEGMENT;
+        let offset = start - origin;
+        while energy.len() < offset + SEGMENT + CONTEXT {
+            let i = (origin + energy.len()) % HZ;
             let count = ((i + 1) * rate / HZ - i * rate / HZ) * channels;
             let mut level = Energy::default();
             let mut read = 0;
             for s in samples.by_ref().take(count) {
-                let low = &mut bass[read % channels];
-                *low += mix * (s - *low);
+                let (low, mid) = &mut filters[read % channels];
+                *low += low_mix * (s - *low);
+                *mid += mid_mix * (s - *mid);
                 level.low += *low * *low;
-                level.high += (s - *low).powi(2);
+                level.mid += (*mid - *low).powi(2);
+                level.high += (s - *mid).powi(2);
                 read += 1;
             }
             if read == 0 {
@@ -67,40 +79,68 @@ pub(super) fn analyze(path: &Path, position: f32, tx: SyncSender<Section>) -> Op
             }
             energy.push(Energy {
                 low: (level.low / read as f32).sqrt(),
+                mid: (level.mid / read as f32).sqrt(),
                 high: (level.high / read as f32).sqrt(),
             });
         }
-        if energy.is_empty() {
+        if energy.len() <= offset {
             break;
         }
-        let until = (part * SEGMENT + energy.len()) as f32 / HZ as f32;
-        tx.send(Section {
-            beats: segment(&energy, part),
-            until,
-        })
-        .ok()?;
-        if energy.len() < SEGMENT {
+        let end = (offset + SEGMENT).min(energy.len());
+        let until = (origin + end) as f32 / HZ as f32;
+        let beats = segment(&energy, origin, offset..end, &mut ready);
+        tx.send(Section { beats, until }).ok()?;
+        if energy.len() == end {
             break;
         }
+        energy.drain(..end - CONTEXT);
+        origin += end - CONTEXT;
     }
     Some(())
 }
 
-fn segment(energy: &[Energy], part: usize) -> Vec<Beat> {
+// Score support from neighbouring pulses at 67–188 BPM. A 20 ms tolerance
+// accommodates swing and quantization. Never move an onset to a synthetic grid.
+fn pulse_support(peaks: &[f32], i: usize) -> f32 {
+    let near = |center: isize| {
+        (-1..=1)
+            .map(|d| peaks.get((center + d) as usize).copied().unwrap_or(0.))
+            .fold(0., f32::max)
+    };
+    (16..=45)
+        .map(|lag| {
+            let mut support = 0.;
+            for n in 1..=3 {
+                support += near(i as isize - lag * n) + near(i as isize + lag * n);
+            }
+            support / 6.
+        })
+        .fold(0., f32::max)
+}
+
+fn segment(
+    energy: &[Energy],
+    origin: usize,
+    span: std::ops::Range<usize>,
+    ready: &mut usize,
+) -> Vec<Beat> {
     let mut attacks = Vec::with_capacity(energy.len());
     let mut base = Energy::default();
     for e in energy {
         let bass = (e.low - base.low).max(0.);
+        let mid = (e.mid - base.mid).max(0.);
         let treble = (e.high - base.high).max(0.);
-        attacks.push((bass + treble, bass));
+        attacks.push((bass + mid + treble, bass));
         base.low += 0.45 * (e.low - base.low);
+        base.mid += 0.45 * (e.mid - base.mid);
         base.high += 0.45 * (e.high - base.high);
     }
-    let peak = attacks.iter().map(|a| a.0).fold(0.001, f32::max);
-    let mut beats = Vec::new();
-    let mut ready = 24;
+
+    // Normalize locally: a loud chorus should not erase a quiet verse.
+    let mut peaks = vec![0.; energy.len()];
+    let mut candidates = Vec::new();
     for (i, &(rise, bass)) in attacks.iter().enumerate() {
-        if rise < peak * 0.055
+        if rise < 0.00025
             || (i > 0 && rise <= attacks[i - 1].0)
             || attacks[i + 1..(i + 5).min(attacks.len())]
                 .iter()
@@ -112,22 +152,39 @@ fn segment(energy: &[Energy], part: usize) -> Vec<Beat> {
         let strongest = local.iter().map(|a| a.0).fold(0., f32::max);
         let mean = local.iter().map(|a| a.0).sum::<f32>() / local.len() as f32;
         let power = (rise / strongest).sqrt();
-        // Leave room for landing. Prefer a nearby stronger accent over
-        // filling the first open slot with a weak off-beat.
+        if rise >= (mean * 1.6).max(strongest * 0.29) {
+            peaks[i] = power;
+        }
+        candidates.push((i, power, bass > rise * 0.55 && rise >= strongest * 0.72));
+    }
+    let mut scores = vec![0.; energy.len()];
+    for &(i, _, _) in &candidates {
+        if peaks[i] > 0. {
+            scores[i] = peaks[i] * (1. + 0.8 * pulse_support(&peaks, i));
+        }
+    }
+    let mut beats = Vec::new();
+    for (i, power, long) in candidates {
+        if i < span.start || i >= span.end + HZ {
+            continue;
+        }
+        let recovery = if long { 46 } else { 33 };
         let mut height = 0;
-        if i >= ready
+        // A filler just before a stronger pulse would make that pulse
+        // unplayable. Compare all attacks until the runner can land again.
+        if i < span.end
+            && origin + i >= *ready
             && i + 24 < energy.len()
-            && rise >= (mean * 1.6).max(strongest * 0.29).max(peak * 0.12)
-            && !attacks[i + 1..(i + 16).min(attacks.len())]
+            && scores[i] > 0.
+            && !scores[i + 1..(i + recovery).min(scores.len())]
                 .iter()
-                .any(|a| a.0 > rise * 1.32)
+                .any(|&s| s > scores[i] * 1.15)
         {
-            let long = bass > rise * 0.55 && rise >= strongest * 0.72;
             height = if long { 65 } else { 14 + (power * 18.) as i32 };
-            ready = i + if long { 46 } else { 33 };
+            *ready = origin + i + recovery;
         }
         beats.push(Beat {
-            time: (part * SEGMENT + i) as f32 / HZ as f32,
+            time: (origin + i) as f32 / HZ as f32,
             height,
             power,
             star: None,
@@ -152,6 +209,8 @@ fn segment(energy: &[Energy], part: usize) -> Vec<Beat> {
             .max_by(|a, b| a.power.total_cmp(&b.power))
             .map(|b| b.time);
     }
+    // Extra peaks were visible only to match stars across the seam.
+    beats.retain(|b| b.time < (origin + span.end) as f32 / HZ as f32);
     beats
 }
 
@@ -159,11 +218,55 @@ fn segment(energy: &[Energy], part: usize) -> Vec<Beat> {
 mod tests {
     use super::*;
     fn jumps(e: &[Energy], part: usize) -> Vec<Beat> {
-        segment(e, part)
+        segment(e, part * SEGMENT, 0..e.len(), &mut 24)
             .into_iter()
             .filter(|b| b.height > 0)
             .collect()
     }
+    #[test]
+    fn regular_pulse_wins_over_an_isolated_louder_fill() {
+        let mut e = vec![Energy::default(); SEGMENT];
+        for i in (50..750).step_by(25) {
+            e[i].mid = 0.85;
+        }
+        e[335].high = 1.;
+        let run = jumps(&e, 0);
+        assert!(run.iter().any(|b| b.time == 7.));
+        assert!(run.iter().all(|b| b.time != 6.7));
+    }
+
+    #[test]
+    fn quiet_passage_survives_loud_intro_and_section_boundary() {
+        let mut e = vec![Energy::default(); SEGMENT + 200];
+        e[100].high = 1.;
+        for i in [700, 750, 800, 850, 900] {
+            e[i].mid = 0.03;
+        }
+        let mut ready = 24;
+        let mut run = segment(&e, 0, 0..SEGMENT, &mut ready);
+        run.extend(segment(&e[600..], 600, 200..e.len() - 600, &mut ready));
+        let times: Vec<_> = run
+            .iter()
+            .filter(|b| b.height > 0)
+            .map(|b| b.time)
+            .collect();
+        assert_eq!(times, [2., 14., 15., 16., 17., 18.]);
+    }
+
+    #[test]
+    fn star_and_recovery_cross_the_section_boundary_without_duplicate_notes() {
+        let mut e = vec![Energy::default(); SEGMENT + 200];
+        e[791].low = 1.;
+        e[816].high = 0.8;
+        let mut ready = 24;
+        let a = segment(&e, 0, 0..SEGMENT, &mut ready);
+        let b = segment(&e[600..], 600, 200..e.len() - 600, &mut ready);
+        assert_eq!(a.len(), 1);
+        assert_eq!(a[0].star, Some(16.32));
+        assert_eq!(b.len(), 1);
+        assert_eq!(b[0].height, 0);
+    }
+
     #[test]
     fn bonus_stars_follow_secondary_attacks_inside_the_flight() {
         let mut e = vec![Energy::default(); SEGMENT];
@@ -184,7 +287,7 @@ mod tests {
     #[test]
     fn silence_rests_and_accent_changes_move_jumps_at_the_same_tempo() {
         let mut e = vec![Energy::default(); SEGMENT];
-        assert!(segment(&e, 0).is_empty());
+        assert!(segment(&e, 0, 0..e.len(), &mut 24).is_empty());
         for i in (30..SEGMENT).step_by(25) {
             e[i].high = if i % 50 == 30 { 1. } else { 0.18 };
         }
@@ -194,7 +297,7 @@ mod tests {
         for i in (30..SEGMENT).step_by(25) {
             e[i] = Energy {
                 low: if i % 50 == 30 { 0.18 } else { 1. },
-                high: 0.,
+                ..Default::default()
             };
         }
         let bass = jumps(&e, 0);
@@ -214,7 +317,10 @@ mod tests {
         ] {
             e[i].high = 1.;
         }
-        e[507] = Energy { low: 1., high: 0. };
+        e[507] = Energy {
+            low: 1.,
+            ..Default::default()
+        };
         let run = jumps(&e, 2);
         assert_eq!(run.len(), 13);
         assert_eq!(run[0].time, 32.8);
