@@ -21,7 +21,13 @@ pub struct LyricTracks {
 
 impl LyricTracks {
     pub(super) fn into_event(self) -> Event {
-        let (original, annotations) = if let Some(original) = parse_yrc(&self.yrc) {
+        let fallback = parse(&self.lyrics);
+        let has_timed_text = fallback
+            .timed
+            .iter()
+            .any(|line| !line.text.trim().is_empty());
+        let (original, annotations) = if let Some(original) = parse_yrc(&self.yrc, !has_timed_text)
+        {
             let mut annotations = Annotations::aligned(&original, &self.ytlrc, &self.yromalrc);
             if annotations.translation.is_empty() {
                 annotations.translation = align(&original, parse(&self.translation));
@@ -31,7 +37,7 @@ impl LyricTracks {
             }
             (original, annotations)
         } else {
-            let original = parse(&self.lyrics);
+            let original = fallback;
             let annotations = Annotations::aligned(&original, &self.translation, &self.romaji);
             (original, annotations)
         };
@@ -42,14 +48,19 @@ impl LyricTracks {
     }
 }
 
-fn parse_yrc(source: &str) -> Option<Lyrics> {
+fn parse_yrc(source: &str, salvage: bool) -> Option<Lyrics> {
     let mut timed = Vec::new();
     for row in source.trim_start_matches('\u{feff}').lines().map(str::trim) {
         if row.is_empty() || row.starts_with('{') {
             continue;
         }
-        // Reject a broken timeline as a unit so the LRC fallback keeps every line.
-        timed.push(yrc_line(row)?);
+        // Prefer complete LRC over a damaged timeline. When no timed fallback
+        // exists, preserve valid YRC rows at their original absolute times.
+        match yrc_line(row) {
+            Some(line) => timed.push(line),
+            None if salvage => continue,
+            None => return None,
+        }
     }
     timed.sort_by_key(|line| line.at_ms);
     (!timed.is_empty()).then_some(Lyrics {
@@ -108,6 +119,36 @@ fn yrc_line(row: &str) -> Option<Line> {
         byte: text.len(),
     });
     (!text.trim().is_empty()).then_some(Line { at_ms, text, words })
+}
+
+/// Retry only the text request, and only while this playback slot is live.
+pub(super) fn fetch(
+    mut request: impl FnMut() -> Option<LyricTracks>,
+    live: impl Fn() -> bool,
+) -> Option<Event> {
+    let mut best = None;
+    for _ in 0..2 {
+        if !live() {
+            return None;
+        }
+        let Some(tracks) = request() else {
+            continue;
+        };
+        let event = tracks.into_event();
+        if let Event::Lyrics { original, .. } = &event {
+            if original
+                .timed
+                .iter()
+                .any(|line| !line.text.trim().is_empty())
+            {
+                return Some(event);
+            }
+            if !original.plain.is_empty() {
+                best = Some(event);
+            }
+        }
+    }
+    Some(best.unwrap_or_else(|| LyricTracks::default().into_event()))
 }
 
 #[derive(Debug, Default)]
@@ -211,6 +252,48 @@ mod tests {
         assert_eq!(line.active_word(1.35), None);
         assert_eq!(&line.text[line.active_word(1.5).unwrap()], "星");
         assert_eq!(line.active_word(2.0), None);
+    }
+
+    #[test]
+    fn retry_recovers_valid_word_rows_and_stops_on_cancel() {
+        let mut replies = [
+            LyricTracks::default(),
+            LyricTracks {
+                yrc: "[500,80](bad)A\n[1000,900](1000,400,0)B".into(),
+                ..Default::default()
+            },
+        ]
+        .into_iter();
+        let Some(Event::Lyrics { original, .. }) = fetch(|| replies.next(), || true) else {
+            panic!()
+        };
+        assert_eq!(original.lines(), ["B"]);
+        assert_eq!(original.timed[0].at_ms, 1000);
+        let count = std::cell::Cell::new(0);
+        assert!(
+            fetch(
+                || {
+                    count.set(count.get() + 1);
+                    None
+                },
+                || count.get() == 0
+            )
+            .is_none()
+        );
+        assert_eq!(count.get(), 1);
+    }
+
+    #[test]
+    fn failed_retry_preserves_plain_text_without_inventing_timestamps() {
+        let mut first = Some(LyricTracks {
+            lyrics: "first\nsecond".into(),
+            ..Default::default()
+        });
+        let Some(Event::Lyrics { original, .. }) = fetch(|| first.take(), || true) else {
+            panic!()
+        };
+        assert_eq!(original.plain, ["first", "second"]);
+        assert!(original.timed.is_empty());
     }
 
     #[test]

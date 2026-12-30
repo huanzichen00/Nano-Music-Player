@@ -499,12 +499,17 @@ impl Service {
                                 }
                             });
                         }
-                        let response = api.call(&Request::Lyrics { id });
-                        if active.lock().unwrap().live(token) {
-                            let event = match response {
-                                Ok(Reply::Lyrics(tracks)) => tracks.into_event(),
-                                _ => LyricTracks::default().into_event(),
-                            };
+                        let live = || active.lock().unwrap().live(token);
+                        let event = lyrics::fetch(
+                            || match api.call(&Request::Lyrics { id }) {
+                                Ok(Reply::Lyrics(tracks)) => Some(tracks),
+                                _ => None,
+                            },
+                            live,
+                        );
+                        if let Some(event) = event
+                            && live()
+                        {
                             let _ = send.send((token, event));
                         }
                         continue;
