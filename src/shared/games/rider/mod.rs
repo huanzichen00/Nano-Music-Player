@@ -1,7 +1,18 @@
 mod chart;
 mod scene;
 use super::*;
+use crate::audio::PlaybackStatus;
 use chart::Beat;
+
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
+enum Phase {
+    Idle,
+    Loading,
+    Running,
+    Failed,
+    Finished,
+}
+
 use std::sync::mpsc::{self, Receiver};
 
 const HERO: f32 = 48.;
@@ -9,7 +20,11 @@ const SPEED: f32 = 136.;
 
 pub(super) struct Rider {
     path: Option<PathBuf>,
-    pending: Option<Receiver<Vec<Beat>>>,
+    pending: Option<Receiver<chart::Section>>,
+    covered: f32,
+    phase: Phase,
+    paused: bool,
+    ended_at: Option<Instant>,
     beats: Vec<Beat>,
     title: String,
     theme: usize,
@@ -24,7 +39,6 @@ pub(super) struct Rider {
     flash: f32,
     combo: i32,
     score: i32,
-    pub done: bool,
 }
 
 fn theme(track: &Track) -> usize {
@@ -64,30 +78,82 @@ impl Rider {
             flash: 0.,
             combo: 0,
             score: 0,
-            done: false,
+            phase: Phase::Idle,
+            covered: 0.,
+            paused: false,
+            ended_at: None,
         };
-        if let Some(track) = ctx.current.filter(|t| {
-            ctx.playing && !ctx.other_media && t.duration > 0. && !t.path.as_os_str().is_empty()
-        }) {
-            let (tx, rx) = mpsc::channel();
-            let path = track.path.clone();
-            game.path = Some(path.clone());
+        if let Some(track) = ctx
+            .current
+            .filter(|_| !ctx.other_media && ctx.status != PlaybackStatus::Stopped)
+        {
+            game.path = Some(track.path.clone());
             game.title = track.title.clone();
             game.theme = theme(track);
-            game.duration = track.duration as f32;
+            game.duration = if track.duration > 0. {
+                track.duration as f32
+            } else {
+                f32::INFINITY
+            };
             game.time = ctx.position;
             game.sample = ctx.position;
-            game.start = ctx.position + 1.3;
-            game.pending = Some(rx);
-            std::thread::spawn(move || {
-                chart::analyze(&path, tx);
-            });
-        } else {
-            game.practice();
+            game.paused = !ctx.playing;
+            game.phase = Phase::Loading;
+            game.load(ctx);
         }
         game
     }
+    pub fn finished(&self) -> bool {
+        self.phase == Phase::Finished
+    }
+    fn load(&mut self, ctx: &Context) {
+        if ctx.status == PlaybackStatus::Error {
+            self.phase = Phase::Failed;
+            return;
+        }
+        if self.pending.is_none() && self.covered == 0. {
+            let Some(file) = ctx.audio_path else {
+                return;
+            };
+            let file = file.to_path_buf();
+            let position = ctx.position;
+            let (tx, rx) = mpsc::sync_channel(1);
+            self.pending = Some(rx);
+            std::thread::spawn(move || {
+                chart::analyze(&file, position, tx);
+            });
+        }
+        while self.pending.is_some() && self.covered < ctx.position + 12. {
+            match self.pending.as_ref().unwrap().try_recv() {
+                Ok(section) => {
+                    self.covered = section.until;
+                    self.beats.extend(section.beats);
+                }
+                Err(mpsc::TryRecvError::Empty) => break,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.pending = None;
+                    if self.covered == 0. || self.covered + 0.25 < ctx.position {
+                        self.phase = Phase::Failed;
+                    } else if !self.duration.is_finite() {
+                        self.duration = self.covered;
+                    }
+                    break;
+                }
+            }
+        }
+        if self.phase == Phase::Loading
+            && self.covered > ctx.position
+            && ctx.status != PlaybackStatus::Loading
+        {
+            self.time = ctx.position;
+            self.sample = ctx.position;
+            self.observed = Instant::now();
+            self.start = self.time + 1.3;
+            self.phase = Phase::Running;
+        }
+    }
     fn practice(&mut self) {
+        self.phase = Phase::Running;
         self.path = None;
         self.time = 0.;
         self.duration = 60.;
@@ -145,57 +211,114 @@ impl Rider {
             }
         }
     }
+    fn finish(&mut self) {
+        self.phase = Phase::Finished;
+        self.pending = None;
+        self.paused = false;
+        self.ended_at = Some(Instant::now());
+    }
     fn tick(&mut self, ctx: &Context, dt: f32) {
-        if let Some(rx) = &self.pending {
-            loop {
-                match rx.try_recv() {
-                    Ok(batch) => self.beats.extend(batch),
-                    Err(mpsc::TryRecvError::Empty) => break,
-                    Err(mpsc::TryRecvError::Disconnected) => {
-                        self.pending = None;
-                        if self.beats.is_empty() {
-                            self.practice();
-                        }
-                        break;
-                    }
+        let active = ctx
+            .current
+            .filter(|_| !ctx.other_media && ctx.status != PlaybackStatus::Stopped);
+        if self.finished() {
+            if active.is_some()
+                && ctx.playing
+                && self
+                    .ended_at
+                    .is_some_and(|t| t.elapsed().as_secs_f32() >= 2.)
+            {
+                *self = Self::new(ctx);
+            }
+            return;
+        }
+        let Some(path) = self.path.as_ref() else {
+            if active.is_some() {
+                *self = Self::new(ctx);
+            } else if self.phase == Phase::Running && !self.paused {
+                self.advance((self.time + dt).min(self.duration));
+                if self.time >= self.duration {
+                    self.finish();
                 }
             }
-        }
-        let target = if let Some(path) = &self.path {
-            if !ctx.playing
-                || !ctx.current.is_some_and(|t| t.path == *path)
-                || ctx.position + 0.5 < self.sample
-            {
-                self.done = true;
-                return;
-            }
-            if ctx.position != self.sample {
-                self.observed = Instant::now();
-                self.sample = ctx.position;
-            }
-            // The playback worker publishes every 50 ms. Interpolate briefly,
-            // then freeze on a stall instead of generating unearned points.
-            self.sample + self.observed.elapsed().as_secs_f32().min(0.10)
-        } else {
-            self.time + dt
+            return;
         };
-        self.advance(target.min(self.duration));
-        self.done = self.time >= self.duration;
+        if active.is_none_or(|t| t.path != *path) {
+            self.finish();
+            return;
+        }
+        if ctx.status == PlaybackStatus::Error {
+            self.phase = Phase::Failed;
+            self.pending = None;
+            return;
+        }
+        if self.phase == Phase::Failed {
+            return;
+        }
+        if ctx.position + 0.5 < self.sample || ctx.position > self.sample + 1. {
+            // Seeking starts a new attempt at the new location, with a fresh lead-in.
+            *self = Self::new(ctx);
+            return;
+        }
+        if self.phase == Phase::Loading || self.pending.is_some() {
+            self.load(ctx);
+        }
+        if ctx.position != self.sample || self.paused || !ctx.playing {
+            self.observed = Instant::now();
+            self.sample = ctx.position;
+        }
+        self.paused = !ctx.playing;
+        if self.paused || self.phase != Phase::Running || ctx.status != PlaybackStatus::Playing {
+            return;
+        }
+        let target = self.sample + self.observed.elapsed().as_secs_f32().min(0.10);
+        self.advance(target);
     }
-    pub fn input(&mut self, g: &Games, key: &str, ctx: &Context, dt: f32) {
+    pub fn input(&mut self, g: &Games, key: &str, ctx: &Context, dt: f32) -> Option<Request> {
+        let mut request = None;
         match key {
-            "tick" if !self.done => self.tick(ctx, dt),
-            "go" if self.done => *self = Self::new(ctx),
-            "go" => {
+            "tick" => self.tick(ctx, dt),
+            "go" if self.finished() || self.phase == Phase::Failed => *self = Self::new(ctx),
+            "go" if self.phase == Phase::Idle => self.practice(),
+            "go" | "pause" if self.paused || key == "pause" => {
+                if self.phase != Phase::Running && !self.paused {
+                    return None;
+                }
+                if self.path.is_some() {
+                    request = Some(if self.paused {
+                        Request::Resume
+                    } else {
+                        Request::Pause
+                    });
+                }
+                self.paused = !self.paused;
+                self.held = false;
+                self.observed = Instant::now();
+            }
+            "go" if self.phase == Phase::Running => {
                 self.held = true;
                 if self.y == 0. {
                     self.vy = 417.;
                 }
             }
             "release" => self.held = false,
-            "init" => (),
-            _ => return,
+            _ => return None,
         }
+        self.present(g);
+        request
+    }
+    pub fn present(&self, g: &Games) {
+        g.set_rider_phase(
+            match self.phase {
+                Phase::Idle => "idle",
+                Phase::Failed => "failed",
+                Phase::Finished => "finished",
+                Phase::Loading => "loading",
+                Phase::Running => "running",
+            }
+            .into(),
+        );
+        g.set_paused(self.paused && matches!(self.phase, Phase::Loading | Phase::Running));
         g.set_score(self.score);
         g.set_status(
             format!(
@@ -207,26 +330,26 @@ impl Rider {
             .into(),
         );
         g.set_track(
-            if self.path.is_none() {
-                "Practice · 60 s"
-            } else {
-                &self.title
+            match self.phase {
+                Phase::Idle => "No song selected",
+                _ if self.path.is_none() => "Practice · 60 s",
+                _ => &self.title,
             }
             .into(),
         );
         g.set_prompt(
-            if self.done {
-                "Play again"
-            } else if self.beats.is_empty() {
-                "Loading…"
-            } else if self.time < self.start {
-                "Tap to jump · Hold for height"
-            } else {
-                ""
+            match self.phase {
+                Phase::Idle => "Tap for 60 s practice",
+                Phase::Failed => "Analysis failed · Tap to retry",
+                Phase::Finished => "Round over · Tap to continue",
+                _ if self.paused => "Resume",
+                Phase::Loading => "Syncing with song…",
+                Phase::Running if self.time < self.start => "Tap to jump · Hold for height",
+                _ => "",
             }
             .into(),
         );
-        g.set_ticking(!self.done);
+        g.set_ticking(true);
         g.set_frame(frame(&self.render()));
     }
 }
@@ -240,6 +363,8 @@ mod tests {
             prepare_preview: &|| true,
             tracks: &[],
             current: None,
+            audio_path: None,
+            status: PlaybackStatus::Stopped,
             playing: false,
             volume: 0.,
             other_media: false,
@@ -248,6 +373,7 @@ mod tests {
             position: 0.,
         };
         let mut run = Rider::new(&ctx);
+        run.practice();
         run.time = 1.26;
         run.vy = 417.;
         run.held = true;

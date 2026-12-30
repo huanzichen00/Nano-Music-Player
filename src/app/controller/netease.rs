@@ -32,6 +32,10 @@ pub(super) struct NetEase {
 }
 
 impl NetEase {
+    pub(super) fn current_audio_path(&self) -> Option<&std::path::Path> {
+        self.file.as_ref().map(|file| file.path())
+    }
+
     pub(super) fn buffering(&self) -> bool {
         self.media.is_some() && self.file.is_none()
     }

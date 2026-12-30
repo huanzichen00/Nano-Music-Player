@@ -239,3 +239,61 @@ fn gapless_cloud_decoder_failure_is_private_to_the_next_song() {
     assert_eq!(c.state.status, PlaybackStatus::Playing);
     assert_eq!(c.state.queue.position, 0);
 }
+
+#[test]
+fn rider_waits_for_current_cloud_audio_and_follows_gapless_switch() {
+    let (_dir, ui, c, rx) = fixture();
+    search(&ui, &c, &rx);
+    ui.invoke_item_clicked(0);
+    let (_active, _) = rx.try_recv().unwrap();
+    let games = ui.global::<crate::ui::Games>();
+    c.borrow_mut().execute(&ui, Action::Home);
+    ui.invoke_home_swipe(true);
+    ui.invoke_item_clicked(5);
+    games.invoke_input("select".into(), 2.);
+    let tick = || games.invoke_input("tick".into(), 0.);
+    tick();
+    assert_eq!(games.get_rider_phase(), "loading");
+    assert_eq!(games.get_track(), "测试曲 1");
+    {
+        let mut ctrl = c.borrow_mut();
+        ctrl.netease.file = Some(buffered_song());
+        ctrl.state.status = PlaybackStatus::Playing;
+        ctrl.state.position = 0.05;
+    }
+    let wait_for_chart = || {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while games.get_rider_phase() == "loading" && Instant::now() < deadline {
+            tick();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(games.get_rider_phase(), "running");
+    };
+    wait_for_chart();
+    c.borrow_mut().execute(&ui, Action::TogglePlay);
+    tick();
+    assert!(games.get_paused());
+    games.invoke_input("go".into(), 1.);
+    assert!(!c.borrow().state.paused);
+    assert_eq!(c.borrow().state.position, 0.05);
+    c.borrow_mut().schedule_gapless_prefetch();
+    let (next, _) = rx.try_recv().unwrap();
+    receive(&c, &ui, next, Event::Audio(buffered_song(), 128));
+    {
+        let mut ctrl = c.borrow_mut();
+        ctrl.schedule_gapless_prefetch();
+        let from = ctrl.state.current.unwrap();
+        let to = ctrl.state.queue.order[1];
+        let token = ctrl.prefetch_token;
+        ctrl.handle_audio_event(&ui, AudioEvent::Transitioned { from, to, token });
+    }
+    tick();
+    assert_eq!(games.get_rider_phase(), "finished");
+    games.invoke_input("go".into(), 1.);
+    wait_for_chart();
+    assert_eq!(games.get_track(), "测试曲 2");
+    assert!(
+        rx.try_recv().is_err(),
+        "analysis must not request another download"
+    );
+}

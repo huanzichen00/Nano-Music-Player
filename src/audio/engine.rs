@@ -97,6 +97,13 @@ pub enum AudioEvent {
     },
 }
 
+/// Open a separate decoder using the transport's format and gapless trim rules.
+pub(crate) fn analysis_source(
+    path: &std::path::Path,
+) -> Result<impl rodio::Source<Item = f32>, String> {
+    source::open_source(path, GainConfig::default())
+}
+
 pub struct Engine {
     commands: Sender<QueuedCommand>,
     pub events: AudioEvents,

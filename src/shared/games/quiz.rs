@@ -434,6 +434,8 @@ mod tests {
             prepare_preview: &|| true,
             tracks: &tracks,
             current: None,
+            audio_path: None,
+            status: Default::default(),
             playing: false,
             position: 0.,
             other_media: false,

@@ -137,11 +137,18 @@ fn games_keyboard_workflow() {
     type_keys(&ui, "l2");
     tap(&ui, Key::Escape);
     assert!(controller.borrow().state.paused);
+    controller.borrow_mut().state.current = None;
     type_keys(&ui, "jl");
     assert_eq!(games.get_page(), "rider");
+    assert_eq!(games.get_rider_phase(), "idle");
     snapshot(&ui, "rider");
     tap(&ui, " ");
     assert!(games.get_ticking());
+    assert_eq!(games.get_rider_phase(), "running");
+    tap(&ui, "p");
+    assert!(games.get_paused());
+    tap(&ui, "p");
+    assert!(!games.get_paused());
     games.set_score(325);
     tap(&ui, Key::Escape);
     let best: [i32; 3] =

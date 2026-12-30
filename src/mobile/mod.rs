@@ -112,10 +112,13 @@ type ControllerHandle = Rc<RefCell<Controller>>;
 impl Controller {
     fn game_event(&mut self, ui: &MobileWindow, key: &str, value: f32) {
         use crate::shared::games::Request;
+        let current = self.playback.current.and_then(|id| self.tracks.get(id));
         let ctx = crate::shared::games::Context {
             prepare_preview: &|| self.bridge.prepare_playback().is_ok(),
             tracks: &self.tracks,
-            current: self.playback.current.and_then(|id| self.tracks.get(id)),
+            current,
+            audio_path: current.map(|t| t.path.as_path()),
+            status: self.playback.status,
             playing: self.playback.should_play(),
             position: self.playback.position as f32,
             other_media: self.playback.interrupted(),
@@ -671,6 +674,8 @@ impl Controller {
 
     fn command(&mut self, ui: &MobileWindow, command: &str) {
         if ui.global::<crate::ui::Games>().get_active()
+            && (matches!(command, "back" | "home")
+                || ui.global::<crate::ui::Games>().get_page() != "rider")
             && matches!(
                 command,
                 "back" | "home" | "play" | "pause" | "toggle" | "next" | "previous"

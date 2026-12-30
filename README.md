@@ -153,7 +153,7 @@ Open **Games** on the second Home page. Tap a game or use Up / Down and Return. 
 
 - **Vinyl Breaker**. Move the paddle with the mouse, a finger or the arrow keys. Tap or press Space to serve and P to pause. Catch drops to widen the paddle, split the record or pierce bricks. Missing covers turn into colored records.
 - **Music Quiz**. Import at least four different song titles. Easy plays ten seconds, Hard plays three with same-artist choices, and Rediscover draws from older favorites. Audio questions pause playback and resume it on completion or exit. Cover art needs four distinct album covers and lets music continue. Answer up to ten questions with 1–4. Tap a star or press F to rate a result five stars. Selecting its title starts a new queue with that track.
-- **Rhythm Rider**. Start during a local song to join at its current position. Tap or press Space to jump, holding for extra height. Clear obstacles and collect notes to build a combo. The round ends when the song ends or changes. A silent 60-second practice course is available when no local song is playing or analysis fails.
+- **Rhythm Rider**. Join a local song or a buffered NetEase track at its current position. Tap or press Space to jump, hold for height, and use P to pause or resume with playback. After a track change, the next round follows the new song automatically. With no song loaded, tap to start 60 seconds of silent practice.
 
 ## Notes (desktop)
 

@@ -41,6 +41,22 @@ impl Language {
 // Keep English source strings as stable catalog keys so call sites can pass the
 // existing UI text directly. Runtime metadata and user-provided text stay untouched.
 const CATALOG: &[(&str, &str, &str)] = &[
+    ("Syncing with song…", "正在同步歌曲…", "曲に同期中…"),
+    (
+        "Tap for 60 s practice",
+        "点按进入 60 秒练习关",
+        "タップで60秒の練習",
+    ),
+    (
+        "Analysis failed · Tap to retry",
+        "分析失败 · 点按重试",
+        "解析失敗 · タップで再試行",
+    ),
+    (
+        "Round over · Tap to continue",
+        "本局结束 · 点按继续",
+        "終了 · タップで続行",
+    ),
     ("Rhythm Rider", "节奏旅人", "リズムラン"),
     (
         "Tap to jump · Hold for height",

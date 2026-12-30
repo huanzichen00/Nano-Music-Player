@@ -1,7 +1,7 @@
 //! Estimate beats from energy onsets in 20 ms windows. Each segment uses
 //! absolute audio time, so entering mid-song does not randomize a chart.
-use rodio::{Decoder, Source};
-use std::{fs::File, path::Path, sync::mpsc::Sender};
+use rodio::Source;
+use std::{path::Path, sync::mpsc::SyncSender, time::Duration};
 
 pub(super) struct Beat {
     pub time: f32,
@@ -10,15 +10,24 @@ pub(super) struct Beat {
 }
 const HZ: usize = 50;
 const SEGMENT: usize = HZ * 16;
-pub(super) fn analyze(path: &Path, tx: Sender<Vec<Beat>>) -> Option<()> {
-    let mut samples = Decoder::try_from(File::open(path).ok()?).ok()?;
-    let count = samples.sample_rate() as usize * samples.channels() as usize / HZ;
-    if count == 0 {
-        return None;
+pub(super) struct Section {
+    pub beats: Vec<Beat>,
+    pub until: f32,
+}
+pub(super) fn analyze(path: &Path, position: f32, tx: SyncSender<Section>) -> Option<()> {
+    let mut samples = crate::audio::engine::analysis_source(path).ok()?;
+    let rate = samples.sample_rate() as usize;
+    let channels = samples.channels() as usize;
+    let first = position as usize / (SEGMENT / HZ);
+    if first > 0 {
+        samples
+            .try_seek(Duration::from_secs((first * (SEGMENT / HZ)) as u64))
+            .ok()?;
     }
-    for part in 0.. {
+    for part in first.. {
         let mut energy = Vec::with_capacity(SEGMENT);
-        for _ in 0..SEGMENT {
+        for i in 0..SEGMENT {
+            let count = ((i + 1) * rate / HZ - i * rate / HZ) * channels;
             let mut sum = 0.;
             let mut read = 0;
             for s in samples.by_ref().take(count) {
@@ -33,7 +42,12 @@ pub(super) fn analyze(path: &Path, tx: Sender<Vec<Beat>>) -> Option<()> {
         if energy.is_empty() {
             break;
         }
-        tx.send(segment(&energy, part)).ok()?;
+        let until = (part * SEGMENT + energy.len()) as f32 / HZ as f32;
+        tx.send(Section {
+            beats: segment(&energy, part),
+            until,
+        })
+        .ok()?;
         if energy.len() < SEGMENT {
             break;
         }

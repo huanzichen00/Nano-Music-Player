@@ -162,10 +162,17 @@ impl Controller {
 
     fn game_event(&mut self, ui: &AppWindow, key: &str, value: f32) {
         use crate::shared::games::Request;
+        let current = self.state.playing_track();
         let ctx = crate::shared::games::Context {
             prepare_preview: &|| true,
             tracks: &self.state.tracks,
-            current: self.state.playing_track(),
+            current,
+            audio_path: if self.state.netease_active() {
+                self.netease.current_audio_path()
+            } else {
+                current.map(|t| t.path.as_path())
+            },
+            status: self.state.status,
             playing: !self.state.paused
                 && matches!(
                     self.state.status,
@@ -421,6 +428,16 @@ impl Controller {
         if ui.global::<crate::ui::Games>().get_active() {
             match action {
                 Action::Back => return self.game_event(ui, "back", 0.),
+                Action::TogglePlay
+                | Action::NextTrack
+                | Action::PreviousTrack
+                | Action::SkipToPrevious
+                | Action::SeekForward
+                | Action::SeekBackward
+                    if ui.global::<crate::ui::Games>().get_page() == "rider" =>
+                {
+                    ()
+                }
                 Action::VolumeUp | Action::VolumeDown | Action::ToggleMute => (),
                 _ => self.game_event(ui, "close", 0.),
             }

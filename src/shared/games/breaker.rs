@@ -386,6 +386,8 @@ mod tests {
             position: 0.,
             other_media: false,
             current: None,
+            audio_path: None,
+            status: Default::default(),
         };
         let mut game = Breaker::new(&ctx);
         game.serve();

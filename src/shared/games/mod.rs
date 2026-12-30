@@ -16,6 +16,9 @@ pub(crate) struct Context<'a> {
     pub tracks: &'a [Track],
     pub prepare_preview: &'a dyn Fn() -> bool,
     pub current: Option<&'a Track>,
+    // The playable file can differ from the stable track ID (e.g. a buffered stream).
+    pub audio_path: Option<&'a Path>,
+    pub status: crate::audio::PlaybackStatus,
     pub smart: &'a HashMap<crate::library::statistics::SmartPlaylist, Vec<PathBuf>>,
     pub missing: Option<&'a BTreeSet<PathBuf>>,
     pub volume: f32,
@@ -126,8 +129,8 @@ impl Arcade {
             if index == 2 {
                 g.set_selected(index);
                 g.set_page("rider".into());
-                let mut run = rider::Rider::new(&ctx);
-                run.input(&g, "init", &ctx, 0.);
+                let run = rider::Rider::new(&ctx);
+                run.present(&g);
                 self.rider = Some(run);
                 self.last = Instant::now();
                 return;
@@ -157,11 +160,11 @@ impl Arcade {
         }
         if let Some(run) = &mut self.rider {
             let now = Instant::now();
-            run.input(&g, key, &ctx, (now - self.last).as_secs_f32().min(0.08));
+            self.request = run.input(&g, key, &ctx, (now - self.last).as_secs_f32().min(0.08));
             if key == "tick" {
                 self.last = now;
             }
-            if run.done {
+            if run.finished() {
                 self.save(&g);
             }
             return;

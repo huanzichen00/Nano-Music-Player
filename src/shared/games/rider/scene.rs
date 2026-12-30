@@ -240,7 +240,7 @@ impl Rider {
             &mut img,
             10,
             290,
-            (220. * t / self.duration) as i32,
+            (220. * (t / self.duration).min(1.)) as i32,
             4,
             accent,
         );
