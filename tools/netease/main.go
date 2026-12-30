@@ -249,6 +249,7 @@ func main() {
 	util.UNMSwitch = false
 	in, out := json.NewDecoder(os.Stdin), json.NewEncoder(os.Stdout)
 	s := session{store: systemStore()}
+	s.reset()
 	for {
 		var r request
 		if in.Decode(&r) != nil || out.Encode(s.execute(r)) != nil {

@@ -57,3 +57,9 @@ The [MeiloX host format](https://github.com/MeiloX/MeiloX/blob/043ad49b4149ca13d
 The macOS helper uses [the desktop event format](https://github.com/MeiloX/MeiloX-Netease-Source/blob/3397b037f2fab520e50c632aa7825c95897f756e/src/pc-ncbl.js) for actual starts and ends. It sends the current song's measured metadata and identifies itself as Nano. It omits simulated clicks and unrelated client settings. Each request requires a matching filename in `data.successfiles`. A failed or ambiguous upload is never replayed through a second route. Verify cloud history separately.
 
 The [official OpenAPI](https://developer.music.163.com/st/developer/document?docId=eb0ddaf2efc649e99dffe0677472466a) uses its own app credentials, resource IDs and access tokens. Its [recent songs documentation](https://developer.music.163.com/st/developer/document?docId=1811d8f3db124c65a66edddcef7e70fc) describes data review. The [vendor acceptance process](https://developer.music.163.com/st/developer/document?docId=4edf1dd9ff644031820598306ca51197) does not establish the permissions of an individual CLI app. No OpenAPI credentials are used by this helper.
+
+## Confirmed session loss during lyrics loading
+
+A desktop start failed locally with `reason=session`. An offline regression using Musicfox v1.7.0 and an in-memory HTTP transport reproduced the failure after account restore, song URL resolution and the EAPI lyrics request. The SDK reapplied the outgoing login as a host-only cookie at the root path. The main site still recognized the account while the upload subdomain lost the session. The earlier restore-only test missed this sequence.
+
+The session jar now ignores redundant SDK copies of the current login and CSRF values. It still honors actual server cookies, including scope changes, rotation and deletion. The test uses synthetic data and never sends a report. This confirms a client-side defect independently of any upload endpoint's acceptance policy.

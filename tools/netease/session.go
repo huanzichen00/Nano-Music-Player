@@ -21,10 +21,30 @@ type credentialStore interface {
 var origin = &url.URL{Scheme: "https", Host: "music.163.com", Path: "/"}
 var savedNames = []string{"MUSIC_U", "__csrf", "sDeviceId", "NMTID", "MUSIC_R_T"}
 
+// Musicfox copies outgoing cookies back into the jar, without Domain or
+// Secure. In particular the EAPI lyric request rewrites MUSIC_U at / and
+// makes a shared login host-only. Drop only redundant SDK copies. Cookies
+// parsed from real Set-Cookie headers have Raw set and always pass through.
+type sessionJar struct{ http.CookieJar }
+
+func (j sessionJar) SetCookies(u *url.URL, cookies []*http.Cookie) {
+	current := j.Cookies(u)
+	keep := make([]*http.Cookie, 0, len(cookies))
+	for _, c := range cookies {
+		if c.Raw == "" && c.Domain == "" && c.MaxAge == 0 && c.Expires.IsZero() &&
+			(c.Name == "MUSIC_U" || c.Name == "__csrf") && c.Value != "" &&
+			util.CookieValueByName(current, c.Name, "") == c.Value {
+			continue
+		}
+		keep = append(keep, c)
+	}
+	j.CookieJar.SetCookies(u, keep)
+}
+
 func (s *session) reset() {
 	s.uid, s.login, s.editable = 0, nil, nil
 	jar, _ := cookiejar.New(nil)
-	util.SetGlobalCookieJar(jar)
+	util.SetGlobalCookieJar(sessionJar{jar})
 	util.AddCookiesToJar(jar, map[string]string{"sDeviceId": util.GenerateSDeviceId()}, origin.String())
 }
 
