@@ -99,6 +99,66 @@ pub(super) fn analyze(path: &Path, position: f32, tx: SyncSender<Section>) -> Op
     Some(())
 }
 
+// Find a shared pulse for a short passage. Otherwise two equally regular
+// instruments (e.g. kick and offbeat hats) can each win on alternate jumps.
+// Fit fractional periods to real attacks, then keep their original times.
+#[derive(Clone, Copy)]
+struct Pulse {
+    anchor: f32,
+    period: f32,
+}
+
+impl Pulse {
+    fn distance(self, i: usize) -> f32 {
+        let delta = i as f32 - self.anchor;
+        (delta - (delta / self.period).round() * self.period).abs()
+    }
+
+    fn detect(weights: &[f32], center: usize) -> Option<Self> {
+        let start = center.saturating_sub(3 * HZ);
+        let end = (center + 3 * HZ).min(weights.len());
+        let mut best = None;
+        let mut best_score = 0.;
+        for anchor in center.saturating_sub(45)..(center + 46).min(end) {
+            if weights[anchor] < 0.35 {
+                continue;
+            }
+            // 67–188 BPM at 50 analysis frames/s. Score the whole train,
+            // including missing beats, instead of a separate tempo per note.
+            for quarter_frames in 64..=180 {
+                let pulse = Self {
+                    anchor: anchor as f32,
+                    period: quarter_frames as f32 * 0.25,
+                };
+                let mut t = pulse.anchor
+                    - ((pulse.anchor - start as f32) / pulse.period).floor() * pulse.period;
+                let (mut total, mut hits, mut sum) = (0, 0, 0.);
+                while t < end as f32 {
+                    let i = t.round() as usize;
+                    let mut strength: f32 = 0.;
+                    for j in i.saturating_sub(2)..(i + 3).min(end) {
+                        let d = (t - j as f32).abs();
+                        strength = strength.max(weights[j] * (1. - 0.22 * d));
+                    }
+                    total += 1;
+                    hits += i32::from(strength > 0.28);
+                    sum += strength;
+                    t += pulse.period;
+                }
+                if hits < 5 || hits * 10 < total * 7 {
+                    continue;
+                }
+                let score = sum / total as f32 * (hits as f32).sqrt();
+                if score > best_score {
+                    best_score = score;
+                    best = Some(pulse);
+                }
+            }
+        }
+        best
+    }
+}
+
 // Score support from neighbouring pulses at 67–188 BPM. A 20 ms tolerance
 // accommodates swing and quantization. Never move an onset to a synthetic grid.
 fn pulse_support(peaks: &[f32], i: usize) -> f32 {
@@ -157,10 +217,29 @@ fn segment(
         }
         candidates.push((i, power, bass > rise * 0.55 && rise >= strongest * 0.72));
     }
+    // Give low-frequency attacks more influence than equally loud hats.
+    // Use the same weighting when a fast subdivision fits both instruments.
+    let mut weights = peaks.clone();
+    for &(i, _, long) in &candidates {
+        if long {
+            weights[i] *= 1.35;
+        }
+    }
+    let pulses: Vec<_> = (0..energy.len())
+        .step_by(HZ)
+        .map(|i| Pulse::detect(&weights, i + HZ / 2))
+        .collect();
     let mut scores = vec![0.; energy.len()];
     for &(i, _, _) in &candidates {
         if peaks[i] > 0. {
-            scores[i] = peaks[i] * (1. + 0.8 * pulse_support(&peaks, i));
+            let support = pulse_support(&peaks, i);
+            scores[i] = match pulses[i / HZ] {
+                Some(pulse) if pulse.distance(i) <= 2.5 => weights[i] * (1. + 0.45 * support),
+                // Keep syncopation available for bonus stars. When the main
+                // pulse is clear, don't ask for a jump on a competing offbeat.
+                Some(_) => 0.,
+                None => weights[i] * (1. + 0.8 * support),
+            };
         }
     }
     let mut beats = Vec::new();
@@ -223,6 +302,56 @@ mod tests {
             .filter(|b| b.height > 0)
             .collect()
     }
+    #[test]
+    fn steady_kicks_win_over_regular_hats_between_beats() {
+        // Slow passages can fit a double-time pulse that includes both
+        // instruments. Don't choose the louder hat simply because it is first.
+        for bpm in [72, 87, 93, 120, 144, 177] {
+            let lag = 3000. / bpm as f32;
+            let mut e = vec![Energy::default(); SEGMENT];
+            for k in 0..50 {
+                let i = 49. + k as f32 * lag;
+                if i > 773. {
+                    break;
+                }
+                e[i.round() as usize].low = 0.92;
+                e[(i - lag * 0.5).round() as usize].high = 1.;
+            }
+            let run = jumps(&e, 0);
+            assert!(run.len() >= 8, "{bpm}: {run:?}");
+            assert!(run.iter().all(|b| b.long()), "{bpm}: {run:?}");
+        }
+    }
+
+    #[test]
+    fn local_pulse_handles_fractional_tempo_changes_and_keeps_live_timing() {
+        let mut e = vec![Energy::default(); SEGMENT];
+        for (offset, period) in [(25., 23.625), (418., 31.25)] {
+            for k in 0..16 {
+                let i = offset + (period * k as f32).round();
+                if i >= offset + 360. {
+                    break;
+                }
+                e[i as usize].low = 0.9;
+                e[(i + period / 2.).round() as usize].high = 1.;
+            }
+        }
+        let run = jumps(&e, 0);
+        for (lo, hi) in [(2., 6.), (10., 14.)] {
+            let interior = run
+                .iter()
+                .filter(|b| b.time >= lo && b.time < hi)
+                .collect::<Vec<_>>();
+            assert!(interior.len() >= 3, "{run:?}");
+            assert!(
+                interior
+                    .iter()
+                    .all(|b| e[(b.time * 50.).round() as usize].low > 0.),
+                "{run:?}"
+            );
+        }
+    }
+
     #[test]
     fn regular_pulse_wins_over_an_isolated_louder_fill() {
         let mut e = vec![Energy::default(); SEGMENT];

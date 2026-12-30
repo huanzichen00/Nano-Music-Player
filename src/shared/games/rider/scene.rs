@@ -242,8 +242,14 @@ impl Rider {
         let mut pulse = 0.;
         for beat in visible.clone() {
             let x = (HERO + (beat.time - t) * SPEED).round() as i32;
-            if t >= beat.time {
-                pulse = f32::max(pulse, beat.power * (1. - (t - beat.time) * 5.));
+            // Only playable cues should pulse the timing ring. Background
+            // transients still appear in the waveform beneath the rail.
+            if beat.height > 0 && beat.time >= self.start {
+                for cue in [Some(beat.time), beat.star].into_iter().flatten() {
+                    if t >= cue {
+                        pulse = f32::max(pulse, 1. - (t - cue) * 6.);
+                    }
+                }
             }
             let wave = (beat.power * 14.) as i32;
             for i in -4i32..=4 {
