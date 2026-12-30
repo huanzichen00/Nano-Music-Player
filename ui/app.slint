@@ -146,6 +146,7 @@ export component AppWindow inherits Window {
     out property <length> home-transition-offset: home.page-slide-offset;
     out property <length> home-outgoing-transition-offset: home.page-outgoing-offset;
     out property <length> home-overshoot: home.overshoot;
+    public pure function home-label-at(slot: int) -> string { return home.label-at(slot); }
     out property <length> list-overshoot: root.statistics-page ? statistics.overshoot : library.overshoot;
     animate current-screen-x { duration: root.transition-animating ? root.screen-slide-duration : 0ms; easing: ease-out; }
     animate previous-screen-x { duration: root.transition-animating ? root.screen-slide-duration : 0ms; easing: ease-out; }

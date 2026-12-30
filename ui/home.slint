@@ -10,8 +10,7 @@ component HomeIconPage inherits Rectangle {
     in property <float> s;
     in property <int> selected;
     in property <int> page;
-    in property <[HomeEntry]> entries;
-    in property <[int]> order;
+    pure callback entry-at(int) -> HomeEntry;
     in property <int> source;
     in property <int> target;
     in property <bool> desktop-entries;
@@ -21,8 +20,8 @@ component HomeIconPage inherits Rectangle {
     for index in (root.page == 0 ? 6 : root.desktop-entries ? 6 : 3): AppIcon {
         private property <int> slot: root.page * 6 + index;
         private property <bool> preview: root.source >= 0 && root.target >= 0 && root.target != root.source;
-        private property <int> shown: preview && root.source == slot ? root.target : !root.desktop-entries && slot == 8 ? 11 : slot;
-        private property <HomeEntry> item: root.entries[root.order.length == 12 ? root.order[shown] : shown];
+        private property <int> shown: preview && root.source == slot ? root.target : slot;
+        private property <HomeEntry> item: root.entry-at(shown);
         opacity: preview && root.target == slot ? 0 : root.source == slot ? (preview ? 0.85 : 0.25) : 1;
         s: root.s; full-artwork: item.full;
         x: (18px + mod(index, 2) * 112px) * root.s;
@@ -51,12 +50,20 @@ export component HomeView inherits Rectangle {
         {label: "Radio", icon: @image-url("../assets/generated/radio.png"), tint: #596473, full: true},
         {label: "Clock", icon: @image-url("../assets/icons/clock.svg"), tint: #777, full: false},
         {label: "Settings", icon: @image-url("../assets/original/settings.png"), tint: #aaa, full: true},
-        {label: "Games", icon: @image-url("../assets/icons/games.svg"), tint: #7230bb, full: false},
         {label: "Statistics", icon: @image-url("../assets/icons/statistics.svg"), tint: #4686aa, full: false},
         {label: "Fitness", icon: @image-url("../assets/generated/fitness.png"), tint: #c52527, full: true},
         {label: "Notes", icon: @image-url("../assets/icons/notes.svg"), tint: #aaa, full: true},
         {label: "Games", icon: @image-url("../assets/icons/games.svg"), tint: #7230bb, full: false},
     ];
+    // Mobile places Games directly after Settings. Desktop slots follow the saved order.
+    pure function entry-at(slot: int) -> HomeEntry {
+        let id = !root.desktop-entries && slot == 8 ? 11
+            : root.desktop-entries && root.order.length == root.entries.length ? root.order[slot] : slot;
+        return root.entries[id];
+    }
+    public pure function label-at(slot: int) -> string {
+        return I18n.tr(root.entry-at(slot).label);
+    }
     in property <int> page-direction: 1;
     in property <bool> smooth-slides: true;
     in property <bool> navigation-enabled: true;
@@ -169,7 +176,8 @@ export component HomeView inherits Rectangle {
                 HomeIconPage {
                     x: 0px; y: 0px; width: parent.width; height: parent.height; s: root.s;
                     page: 0; selected: root.selected; active: root.navigation-enabled && root.page == 0;
-                    desktop-entries: root.desktop-entries; entries: root.entries; order: root.order;
+                    desktop-entries: root.desktop-entries;
+                    entry-at(slot) => { root.entry-at(slot) }
                     source: drag.source; target: drag.slot;
                     activated(index) => { root.activated(index); }
                 }
@@ -180,7 +188,8 @@ export component HomeView inherits Rectangle {
                 HomeIconPage {
                     x: 0px; y: 0px; width: parent.width; height: parent.height; s: root.s;
                     page: 1; selected: root.selected; active: root.navigation-enabled && root.page == 1;
-                    desktop-entries: root.desktop-entries; entries: root.entries; order: root.order;
+                    desktop-entries: root.desktop-entries;
+                    entry-at(slot) => { root.entry-at(slot) }
                     source: drag.source; target: drag.slot;
                     activated(index) => { root.activated(index); }
                 }
@@ -196,7 +205,7 @@ export component HomeView inherits Rectangle {
                 property <int> cell: floor((px - 8) / 112) + 2 * floor((py - 24) / 115);
                 property <int> slot: px >= 18 && px < 222 && py >= 24 && py < 358
                     && abs(px - 120) >= 10 && mod(py - 24, 115) < 104
-                    && cell + root.page * 6 < 12 ? cell + root.page * 6 : -1;
+                    && cell + root.page * 6 < root.entries.length ? cell + root.page * 6 : -1;
                 function reset() {
                     hold.stop(); self.candidate = -1; self.source = -1;
                 }
@@ -248,7 +257,7 @@ export component HomeView inherits Rectangle {
                     border-color: white; border-width: 2px * root.s;
                 }
                 if drag.source >= 0: AppIcon {
-                    private property <HomeEntry> item: root.entries[root.order.length == 12 ? root.order[drag.source] : drag.source];
+                    private property <HomeEntry> item: root.entry-at(drag.source);
                     x: drag.mouse-x - self.width / 2; y: drag.mouse-y - 42px * root.s;
                     s: root.s * 1.1; opacity: 0.88;
                     label: I18n.tr(item.label); icon: item.icon; tint: item.tint; full-artwork: item.full;
