@@ -3,6 +3,7 @@ type Color = Rgb<u8>;
 const WHITE: Color = Rgb([255, 248, 222]);
 const DARK: Color = Rgb([25, 20, 51]);
 const GOLD: Color = Rgb([255, 208, 80]);
+const STAR: Color = Rgb([255, 121, 207]);
 const PINK: Color = Rgb([255, 70, 116]);
 
 fn sky(theme: usize) -> (Color, Color, Color) {
@@ -176,6 +177,31 @@ fn runner(img: &mut RgbImage, feet: i32, t: f32, jumping: bool, hit: bool) {
     );
 }
 
+fn star(img: &mut RgbImage, x: i32, y: i32) {
+    for (row, mask) in [
+        0b00000100000,
+        0b00001110000,
+        0b00001110000,
+        0b11111111111,
+        0b01111111110,
+        0b00111111100,
+        0b00111111100,
+        0b00111011100,
+        0b01110001110,
+        0b01000000010,
+    ]
+    .iter()
+    .enumerate()
+    {
+        for bit in 0..11 {
+            if mask & (1 << bit) != 0 {
+                rect(img, x + bit - 5, y + row as i32 - 5, 1, 1, STAR);
+            }
+        }
+    }
+    rect(img, x - 1, y - 2, 2, 2, WHITE);
+}
+
 impl Rider {
     pub(super) fn render(&self) -> RgbImage {
         let t = self.time;
@@ -197,7 +223,22 @@ impl Rider {
         let from = self.beats.partition_point(|b| b.time < t - 0.64);
         let visible = self.beats[from..].iter().take_while(|b| b.time < t + 1.65);
         let cyan = Rgb([84, 238, 255]);
-        let rail = Rgb([86, 75, 129]);
+        let boosted = self.double_left > 0;
+        let rail = if boosted { STAR } else { Rgb([86, 75, 129]) };
+        if boosted {
+            rect(&mut img, 0, 228, 240, 4, GOLD);
+            for j in 0..10 {
+                let x = (j * 29 - (t * SPEED * 1.7) as i32).rem_euclid(270) - 30;
+                rect(
+                    &mut img,
+                    x,
+                    211 - j * 9,
+                    8 + j,
+                    1,
+                    if j % 2 == 0 { GOLD } else { WHITE },
+                );
+            }
+        }
         let mut pulse = 0.;
         for beat in visible.clone() {
             let x = (HERO + (beat.time - t) * SPEED).round() as i32;
@@ -234,6 +275,14 @@ impl Rider {
                 rect(&mut img, x, 248, 26, 6, cyan);
                 rect(&mut img, x + 24, 245, 3, 12, cyan);
             }
+            if let Some(at) = beat.star
+                && self.collected != Some(at)
+                && at >= t - 0.10
+            {
+                let sx = (HERO + (at - t) * SPEED).round() as i32;
+                disc(&mut img, sx, 251, 8, DARK);
+                star(&mut img, sx, 251);
+            }
             if beat.time >= t - 0.12 {
                 disc(&mut img, x, 251, 7, color);
                 disc(&mut img, x, 251, 3, DARK);
@@ -243,14 +292,13 @@ impl Rider {
             let radius = 9. + 60. * (0.48 - (self.flash - t));
             for i in 0..8 {
                 let (dy, dx) = (std::f32::consts::FRAC_PI_4 * i as f32).sin_cos();
-                rect(
-                    &mut img,
-                    ring + (dx * radius) as i32,
-                    210 - self.y as i32 + (dy * radius) as i32,
-                    3,
-                    3,
-                    if i % 2 == 0 { GOLD } else { WHITE },
-                );
+                let x = ring + (dx * radius) as i32;
+                let y = 210 - self.y as i32 + (dy * radius) as i32;
+                if self.collected.is_some_and(|at| (at - t).abs() < 0.4) && i % 2 == 0 {
+                    star(&mut img, x, y);
+                } else {
+                    rect(&mut img, x, y, 3, 3, if i % 2 == 0 { GOLD } else { WHITE });
+                }
             }
         }
         runner(

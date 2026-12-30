@@ -41,6 +41,9 @@ impl Language {
 // Keep English source strings as stable catalog keys so call sites can pass the
 // existing UI text directly. Runtime metadata and user-provided text stay untouched.
 const CATALOG: &[(&str, &str, &str)] = &[
+    ("Tap again", "空中再点", "再タップ"),
+    ("Star!", "摘星！", "スター！"),
+    ("Stars", "摘星数", "スター数"),
     ("Perfect", "完美", "パーフェクト"),
     ("Good", "命中", "グッド"),
     ("Miss", "漏拍", "ミス"),

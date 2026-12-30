@@ -151,15 +151,22 @@ fn games_keyboard_workflow() {
     assert!(!games.get_paused());
     tap(&ui, Key::Escape);
 
-    // Join partway through a local WAV. A single impulse and a low-frequency
+    // Join partway through a local WAV. Short impulses and a low-frequency
     // step exercise both inputs through the real decoder, without playback.
     let mut wav = include_bytes!("fixtures/quiet.wav")[..44].to_vec();
     let bytes = 22u32 * 44100 * 2;
     wav[4..8].copy_from_slice(&(bytes + 36).to_le_bytes());
     wav[40..44].copy_from_slice(&bytes.to_le_bytes());
     wav.resize(44 + bytes as usize, 0);
-    for (second, length, level) in [(18, 1, 12000i16), (19, 882, 500i16)] {
-        let from = 44 + second * 44100 * 2;
+    for (ms, length, level) in [
+        (18000, 1, 12000i16),
+        (18400, 1, 11500),
+        (19000, 882, 500),
+        (19500, 1, 11000),
+        (20000, 1, 12000),
+        (21000, 1, 12000),
+    ] {
+        let from = 44 + ms * 44100 / 1000 * 2;
         for sample in wav[from..from + length * 2].chunks_exact_mut(2) {
             sample.copy_from_slice(&level.to_le_bytes());
         }
@@ -203,6 +210,12 @@ fn games_keyboard_workflow() {
     );
     assert!(games.get_rider_highlight().current.is_empty());
     snapshot(&ui, "rider-jump");
+    tick(18.4);
+    tap(&ui, " ");
+    assert_eq!(games.get_rider_stars(), 1);
+    assert_eq!(games.get_rider_charge(), 2);
+    assert_eq!(games.get_score(), 180);
+    snapshot(&ui, "rider-star");
     tick(18.7);
     tick(19.);
     assert!(games.get_rider_lyric().is_empty());
@@ -212,16 +225,31 @@ fn games_keyboard_workflow() {
     ui.window()
         .dispatch_event(WindowEvent::KeyReleased { text: " ".into() });
     tick(19.4);
-    assert_eq!(games.get_score(), 215);
+    tick(19.5);
+    tap(&ui, " ");
+    assert_eq!(games.get_rider_stars(), 2);
+    tick(19.8);
+    tick(20.);
+    tap(&ui, " ");
+    tick(20.35);
+    assert_eq!(games.get_rider_double(), 5);
+    snapshot(&ui, "rider-double");
+    tick(20.7);
+    tick(21.);
+    tap(&ui, " ");
+    tick(21.35);
+    assert_eq!(games.get_rider_double(), 4);
+    assert_eq!(games.get_rider_points(), 240);
+    assert_eq!(games.get_score(), 720);
     controller.borrow_mut().state.current = None;
     tick(0.);
     assert_eq!(games.get_rider_phase(), "finished");
-    assert_eq!(games.get_rider_hits(), "2/2");
+    assert_eq!(games.get_rider_hits(), "4/4");
     snapshot(&ui, "rider-results");
     tap(&ui, Key::Escape);
     let best: [i32; 3] =
         serde_json::from_slice(&fs::read(dir.path().join("game-scores.json")).unwrap()).unwrap();
-    assert_eq!(best[2], 215);
+    assert_eq!(best[2], 720);
     tap(&ui, Key::Escape);
     assert!(!games.get_active());
     assert_eq!(ui.get_selected(), 5);

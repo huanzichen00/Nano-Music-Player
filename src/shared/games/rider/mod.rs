@@ -46,6 +46,11 @@ pub(super) struct Rider {
     flash: f32,
     combo: i32,
     score: i32,
+    star_at: Option<f32>,
+    collected: Option<f32>,
+    stars: i32,
+    charge: i32,
+    double_left: i32,
 }
 
 fn theme(track: &Track) -> usize {
@@ -93,6 +98,11 @@ impl Rider {
             flash: 0.,
             combo: 0,
             score: 0,
+            star_at: None,
+            collected: None,
+            stars: 0,
+            charge: 0,
+            double_left: 0,
             phase: Phase::Idle,
             covered: 0.,
             paused: false,
@@ -191,14 +201,42 @@ impl Rider {
                 };
                 pattern.iter().map(move |&(offset, height)| Beat {
                     time: bar as f32 * 6. + offset,
+                    star: (bar >= 2 && (offset == 0. || offset == 3.)).then_some(
+                        bar as f32 * 6. + offset + if height == 65 { 0.5 } else { 0.375 },
+                    ),
                     height,
                     power: if height == 65 { 1. } else { 0.7 },
                 })
             })
             .collect();
     }
+    // Five perfect hits or bonus stars double the next five wall scores.
+    // The bonus tap is optional and never extends or changes the jump.
+    fn energize(&mut self) {
+        if self.double_left > 0 {
+            return;
+        }
+        self.charge += 1;
+        if self.charge == 5 {
+            self.double_left = 5;
+            self.charge = 0;
+        }
+    }
     fn jump(&mut self) {
-        if self.y == 0. && self.vy == 0. {
+        if self.y > 0.
+            && !self.held
+            && self
+                .star_at
+                .is_some_and(|at| (self.time - at).abs() <= 0.085)
+        {
+            self.collected = self.star_at.take();
+            self.stars += 1;
+            self.points = 75;
+            self.score += self.points;
+            self.feedback = "Star!";
+            self.flash = self.time + 0.48;
+            self.energize();
+        } else if self.y == 0. && self.vy == 0. {
             self.held = true;
             self.jump_at = Some(self.time);
             self.held_for = 0.;
@@ -207,6 +245,11 @@ impl Rider {
     }
     fn judge(&mut self, beat: Beat) {
         self.attempts += 1;
+        let doubled = self.double_left > 0;
+        if doubled {
+            self.double_left -= 1;
+        }
+        self.star_at = None;
         let offset = self.jump_at.take().map(|t| t - beat.time);
         let miss = match offset {
             None => Some("Miss"),
@@ -222,6 +265,7 @@ impl Rider {
             self.feedback = reason;
             self.points = 0;
         } else {
+            self.star_at = beat.star;
             self.hits += 1;
             self.combo += 1;
             self.best_combo = self.best_combo.max(self.combo);
@@ -230,6 +274,11 @@ impl Rider {
             self.perfect += i32::from(perfect);
             self.feedback = if perfect { "Perfect" } else { "Good" };
             self.points = (if perfect { 100 } else { 50 }) + 5 * self.combo.min(20);
+            if doubled {
+                self.points *= 2;
+            } else if perfect {
+                self.energize();
+            }
             self.score += self.points;
         }
     }
@@ -241,6 +290,7 @@ impl Rider {
             self.vy = 0.;
             self.held = false;
             self.jump_at = None;
+            self.star_at = None;
             return;
         }
         while self.time < target {
@@ -452,6 +502,9 @@ impl Rider {
             .into(),
         );
         g.set_rider_points(self.points);
+        g.set_rider_stars(self.stars);
+        g.set_rider_charge(self.charge);
+        g.set_rider_double(self.double_left);
         if self.finished() {
             g.set_rider_hits(format!("{}/{}", self.hits, self.attempts).into());
             g.set_rider_perfect(self.perfect);
@@ -526,6 +579,50 @@ mod tests {
             run.theme = theme;
             assert_eq!(run.render().dimensions(), (240, 306));
         }
+    }
+
+    #[test]
+    fn stars_require_a_second_press_and_do_not_change_landing_or_break_combo() {
+        let mut run = course();
+        let mut skip = course();
+        for r in [&mut run, &mut skip] {
+            until(r, 12.);
+            r.jump();
+            until(r, 12.45);
+            r.jump(); // Still held
+            assert_eq!(r.stars, 0);
+            r.held = false;
+            until(r, 12.5);
+        }
+        run.jump();
+        run.jump();
+        assert_eq!((run.stars, run.charge), (1, 2));
+        assert_eq!(run.score - skip.score, 75);
+        assert_eq!(run.y, skip.y);
+        until(&mut run, 12.9);
+        until(&mut skip, 12.9);
+        assert_eq!((run.y, skip.y), (0., 0.));
+        assert_eq!((run.combo, skip.combo), (1, 1));
+        skip.jump();
+        assert_eq!(skip.stars, 0);
+    }
+
+    #[test]
+    fn perfect_streak_doubles_exactly_five_following_walls() {
+        let mut run = course();
+        for (i, b) in run.beats.clone().into_iter().take(11).enumerate() {
+            until(&mut run, b.time);
+            run.jump();
+            until(&mut run, b.time + if b.long() { 0.23 } else { 0.06 });
+            run.held = false;
+            until(&mut run, b.contact() + 0.01);
+            let base = 100 + 5 * (i as i32 + 1);
+            assert_eq!(
+                run.points,
+                if (5..10).contains(&i) { base * 2 } else { base }
+            );
+        }
+        assert_eq!((run.double_left, run.charge), (0, 1));
     }
 
     #[test]

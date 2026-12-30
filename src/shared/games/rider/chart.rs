@@ -8,6 +8,8 @@ pub(super) struct Beat {
     pub time: f32,
     pub height: i32,
     pub power: f32,
+    // Optional second input on an actual offbeat during this jump.
+    pub star: Option<f32>,
 }
 impl Beat {
     pub fn long(self) -> bool {
@@ -128,7 +130,27 @@ fn segment(energy: &[Energy], part: usize) -> Vec<Beat> {
             time: (part * SEGMENT + i) as f32 / HZ as f32,
             height,
             power,
+            star: None,
         });
+    }
+    // Select a secondary attack after wall contact and before landing.
+    // The longer flight over a bass wall can cover a slower offbeat.
+    for i in 0..beats.len() {
+        let beat = beats[i];
+        if beat.height == 0 {
+            continue;
+        }
+        let (early, late) = if beat.long() {
+            (0.45, 0.61)
+        } else {
+            (0.34, 0.43)
+        };
+        beats[i].star = beats[i + 1..]
+            .iter()
+            .take_while(|b| b.time <= beat.time + late)
+            .filter(|b| b.time >= beat.time + early && b.power >= 0.65)
+            .max_by(|a, b| a.power.total_cmp(&b.power))
+            .map(|b| b.time);
     }
     beats
 }
@@ -142,6 +164,23 @@ mod tests {
             .filter(|b| b.height > 0)
             .collect()
     }
+    #[test]
+    fn bonus_stars_follow_secondary_attacks_inside_the_flight() {
+        let mut e = vec![Energy::default(); SEGMENT];
+        e[50].high = 1.;
+        e[68].high = 0.85;
+        e[100].low = 1.;
+        e[125].high = 0.9;
+        e[150].high = 1.;
+        e[169].high = 0.12;
+        let run = jumps(&e, 0);
+        assert_eq!(run.len(), 3);
+        assert_eq!(run[0].star, Some(1.36));
+        assert_eq!(run[1].star, Some(2.5));
+        assert_eq!(run[2].star, None);
+        assert!(run.iter().all(|b| b.star.is_none_or(|s| s > b.contact())));
+    }
+
     #[test]
     fn silence_rests_and_accent_changes_move_jumps_at_the_same_tempo() {
         let mut e = vec![Energy::default(); SEGMENT];
