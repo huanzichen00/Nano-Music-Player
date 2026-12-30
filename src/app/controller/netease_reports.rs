@@ -182,6 +182,16 @@ impl Controller {
         };
         let result = match event {
             Event::Result(Reply::Reported { reported: true }) => "accepted",
+            Event::Result(Reply::ReportFailed {
+                report_failure,
+                code,
+            }) => {
+                crate::shared::diagnostics::record(
+                    "netease_report",
+                    serde_json::json!({"phase":phase,"result":"failed","reason":report_failure,"code":code}),
+                );
+                return true;
+            }
             Event::Failed("Sign in again") => "login",
             Event::Failed(_) => "failed",
             _ => "unexpected",
@@ -313,6 +323,20 @@ impl Controller {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn report_failures_only_accept_known_categories() {
+        let reply: Reply =
+            serde_json::from_str(r#"{"report_failure":"service","code":401}"#).unwrap();
+        assert!(matches!(
+            reply,
+            Reply::ReportFailed {
+                report_failure: crate::netease::ReportFailure::Service,
+                code: Some(401)
+            }
+        ));
+        assert!(serde_json::from_str::<Reply>(r#"{"report_failure":"private"}"#).is_err());
+    }
+
     #[test]
     fn recent_requires_a_new_timestamp_for_the_right_song_and_account() {
         let mut check = HistoryCheck::default();

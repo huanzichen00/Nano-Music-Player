@@ -224,9 +224,23 @@ pub struct RankedSong {
     pub plays: Option<u64>,
 }
 
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ReportFailure {
+    Invalid,
+    Session,
+    Transport,
+    Response,
+    Service,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(untagged)]
 pub enum Reply {
+    ReportFailed {
+        report_failure: ReportFailure,
+        code: Option<i32>,
+    },
     Reported {
         reported: bool,
     },

@@ -29,7 +29,15 @@ To reproduce the profile check offline, use a Go `httptest.Server` with a fresh 
 
 The installed macOS build resumed a queued song partway through and played it to its natural end. Both uploads returned success. The in-app reads after start and end found no new timestamp. Fresh helper processes read the same account independently of the UI cache. At about one and five minutes after the end, the song ID from the saved queue still had its old timestamp and position. All 300 returned songs had timestamps. The weekly ranking lacked a pre-play baseline, so its count cannot establish whether the play counted.
 
-This reproduces the symptom outside the UI cache. The test cannot isolate a particular change, establish a server-side cause or rule out a longer delay. A resumed song also leaves the full-track case open for this build.
+The timestamp was still unchanged after 15 minutes. This reproduces the symptom outside the UI cache. The test cannot isolate a particular change, establish a server-side cause or rule out a longer delay. A resumed song also leaves the full-track case open for this build.
+
+## macOS client log test
+
+The user reported that the official player still updated the same account. A separate [community report](https://github.com/NeteaseCloudMusicApiEnhanced/api-enhanced/issues/167) described different results for the client log host. On macOS, `575258d` used the SDK's EAPI transport at `clientlog.music.163.com`, with Nano's own version, the host OS version and a separate cookie jar for each upload.
+
+The resumed track reached its natural end. Both start and end returned `failed`. Fresh account reads showed the same song timestamp, list position and weekly count before and after playback. The original error classification was too broad to distinguish a local failure from a network issue or service rejection. An anonymous request with an empty log list returned code 200 but could not test an authenticated play.
+
+Subsequent builds distinguish invalid input, a missing upload session, transport errors, unreadable responses and service errors. Only the failure category and an optional numeric service code accompany the phase and result. Check these on the next normal play before changing the protocol again.
 
 ## What NCBL explains
 

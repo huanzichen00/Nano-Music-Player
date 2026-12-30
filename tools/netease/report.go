@@ -17,21 +17,18 @@ type playbackLog struct {
 	Fields map[string]any `json:"json"`
 }
 
-func (s *session) report(r request, send func(playbackLog) bool) reply {
+func (s *session) report(r request, send func(playbackLog) reply) reply {
 	if s.uid <= 0 || r.UID != s.uid {
 		return failure("login")
 	}
 	if r.ID <= 0 || r.Seconds < 0 || (r.Phase == "start") != (r.Seconds == 0) {
-		return failure("query")
+		return reply{"report_failure": "invalid"}
 	}
 	entry, ok := reportEvent(r, nativeReports)
 	if !ok {
-		return failure("query")
+		return reply{"report_failure": "invalid"}
 	}
-	if !send(entry) {
-		return failure("api")
-	}
-	return reply{"reported": true}
+	return send(entry)
 }
 
 func reportEvent(r request, native bool) (playbackLog, bool) {
@@ -75,7 +72,7 @@ func reportEvent(r request, native bool) (playbackLog, bool) {
 	return entry, true
 }
 
-func (r request) sendReport(entry playbackLog) bool {
+func (r request) sendReport(entry playbackLog) reply {
 	// The helper dispatches SDK calls serially. Keep the upload bounded.
 	previous := util.HTTPClientTimeout
 	util.HTTPClientTimeout = 2 * time.Second
@@ -83,10 +80,10 @@ func (r request) sendReport(entry playbackLog) bool {
 	return postReport(reportOrigin, entry, r.Version)
 }
 
-func postReport(host string, entry playbackLog, version string) bool {
+func postReport(host string, entry playbackLog, version string) reply {
 	logs, err := json.Marshal([]playbackLog{entry})
 	if err != nil {
-		return false
+		return reply{"report_failure": "invalid"}
 	}
 	endpoint := host + reportPath
 	options := reportOptions(version)
@@ -100,13 +97,13 @@ func postReport(host string, entry playbackLog, version string) bool {
 		// dispatches requests synchronously, so restore before the next one.
 		target, err := url.Parse(endpoint)
 		if err != nil || version == "" {
-			return false
+			return reply{"report_failure": "invalid"}
 		}
 		sessionJar := util.GetGlobalCookieJar()
 		uploadJar, _ := cookiejar.New(nil)
 		cookies := sessionJar.Cookies(target)
 		if util.CookieValueByName(cookies, "MUSIC_U", "") == "" {
-			return false
+			return reply{"report_failure": "session"}
 		}
 		for _, cookie := range cookies {
 			cookie.Path = "/"
@@ -116,11 +113,21 @@ func postReport(host string, entry playbackLog, version string) bool {
 		defer util.SetGlobalCookieJar(sessionJar)
 	}
 	code, body, _ := util.CreateRequest("POST", endpoint, map[string]string{"logs": string(logs)}, options)
-	return reportAccepted(code, body)
+	return reportResponse(code, body)
 }
 
-func reportAccepted(code float64, body []byte) bool {
-	// CreateRequest defaults to 200 when it cannot parse the response code.
-	var result struct{ Code int }
-	return decode(code, body, &result) && result.Code == 200
+func reportResponse(code float64, body []byte) reply {
+	// The SDK uses 520 for transport errors and can default to 200 on
+	// malformed responses. Never forward raw messages, URLs or cookies.
+	var result struct{ Code *int32 }
+	if json.Unmarshal(body, &result) != nil || result.Code == nil {
+		if code == 520 {
+			return reply{"report_failure": "transport"}
+		}
+		return reply{"report_failure": "response"}
+	}
+	if code != 200 || *result.Code != 200 {
+		return reply{"report_failure": "service", "code": *result.Code}
+	}
+	return reply{"reported": true}
 }
