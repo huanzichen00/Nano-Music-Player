@@ -167,6 +167,9 @@ fn games_keyboard_workflow() {
     {
         let mut c = controller.borrow_mut();
         fs::write(&c.state.tracks[2].path, wav).unwrap();
+        c.state.tracks[2].lyrics = nano_music_player::library::lyrics::Lyrics::parse(
+            "[00:17.00]从白圈出发，<00:17.50>跟上节拍\n[00:18.00]Across the sky, another little spark\n[00:19.00]",
+        );
         c.state.current = Some(2);
         c.state.position = 16.4;
         c.state.paused = false;
@@ -183,17 +186,26 @@ fn games_keyboard_workflow() {
         tick(16.4);
     }
     assert_eq!(games.get_rider_phase(), "running");
+    assert_eq!(games.get_rider_lyric(), "");
     for t in [16.8, 17.2, 17.6, 17.8] {
         tick(t);
     }
+    assert_eq!(games.get_rider_lyric(), "从白圈出发，跟上节拍");
+    assert_eq!(games.get_rider_highlight().current, "跟上节拍");
     snapshot(&ui, "rider-song");
     tick(18.);
     tap(&ui, " ");
     tick(18.32);
     assert_eq!(games.get_prompt(), "Perfect");
+    assert_eq!(
+        games.get_rider_lyric(),
+        "Across the sky, another little spark"
+    );
+    assert!(games.get_rider_highlight().current.is_empty());
     snapshot(&ui, "rider-jump");
     tick(18.7);
     tick(19.);
+    assert!(games.get_rider_lyric().is_empty());
     ui.window()
         .dispatch_event(WindowEvent::KeyPressed { text: " ".into() });
     tick(19.21);

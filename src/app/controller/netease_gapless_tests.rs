@@ -245,7 +245,7 @@ fn rider_waits_for_current_cloud_audio_and_follows_gapless_switch() {
     let (_dir, ui, c, rx) = fixture();
     search(&ui, &c, &rx);
     ui.invoke_item_clicked(0);
-    let (_active, _) = rx.try_recv().unwrap();
+    let (active, _) = rx.try_recv().unwrap();
     let games = ui.global::<crate::ui::Games>();
     c.borrow_mut().execute(&ui, Action::Home);
     ui.invoke_home_swipe(true);
@@ -273,6 +273,9 @@ fn rider_waits_for_current_cloud_audio_and_follows_gapless_switch() {
     c.borrow_mut().execute(&ui, Action::TogglePlay);
     tick();
     assert!(games.get_paused());
+    receive(&c, &ui, active, lines("", ""));
+    tick();
+    assert_eq!(games.get_rider_lyric(), "青い箱");
     games.invoke_input("go".into(), 1.);
     assert!(!c.borrow().state.paused);
     assert_eq!(c.borrow().state.position, 0.05);
@@ -289,6 +292,7 @@ fn rider_waits_for_current_cloud_audio_and_follows_gapless_switch() {
     }
     tick();
     assert_eq!(games.get_rider_phase(), "finished");
+    assert!(games.get_rider_lyric().is_empty());
     games.invoke_input("go".into(), 1.);
     wait_for_chart();
     assert_eq!(games.get_track(), "测试曲 2 · 示例乐队");

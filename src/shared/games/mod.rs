@@ -94,6 +94,8 @@ impl Arcade {
         g.set_paused(false);
         g.set_page("hub".into());
         g.set_frame(Image::default());
+        g.set_rider_lyric("".into());
+        g.set_rider_highlight(Default::default());
         g.set_best(ModelRc::new(VecModel::from(self.scores.to_vec())));
         g.set_score(0);
     }
