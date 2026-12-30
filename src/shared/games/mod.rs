@@ -66,6 +66,12 @@ impl Arcade {
             breaker: None,
         }
     }
+    /// Preserve the worker's sample time across UI polling and frame delays.
+    pub fn observe_audio(&mut self, position: f64, observed_at: Instant) {
+        if let Some(run) = self.rider.as_mut() {
+            run.observe_audio(position as f32, observed_at);
+        }
+    }
     /// A route loss or an explicit transport command supersedes auto-resume.
     pub fn interrupt_preview(&mut self, g: Games) {
         if self.quiz.as_ref().is_some_and(quiz::Quiz::owns_output) {

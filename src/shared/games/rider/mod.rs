@@ -33,7 +33,7 @@ pub(super) struct Rider {
     start: f32,
     time: f32,
     sample: f32,
-    observed: Instant,
+    observed: Option<(f32, Instant)>,
     y: f32,
     vy: f32,
     held: bool,
@@ -85,7 +85,7 @@ impl Rider {
             start: 1.3,
             time: 0.,
             sample: 0.,
-            observed: Instant::now(),
+            observed: None,
             y: 0.,
             vy: 0.,
             held: false,
@@ -182,7 +182,7 @@ impl Rider {
         {
             self.time = ctx.position;
             self.sample = ctx.position;
-            self.observed = Instant::now();
+            self.observed = None;
             self.start = self.time + 1.3;
             self.phase = Phase::Running;
         }
@@ -335,6 +335,24 @@ impl Rider {
         self.paused = false;
         self.ended_at = Some(Instant::now());
     }
+    pub(super) fn observe_audio(&mut self, position: f32, observed_at: Instant) {
+        if self.path.is_some() && !self.paused && self.phase == Phase::Running {
+            self.observed = Some((position, observed_at));
+        }
+    }
+
+    fn advance_audio(&mut self, position: f32, now: Instant) {
+        // One worker interval plus one UI poll. Never run indefinitely through
+        // a stalled output, or project a timestamp across an explicit seek.
+        let age = self
+            .observed
+            .filter(|(sample, _)| *sample == position)
+            .map_or(0., |(_, at)| {
+                now.saturating_duration_since(at).as_secs_f32().min(0.10)
+            });
+        self.advance(position + age);
+    }
+
     fn tick(&mut self, ctx: &Context, dt: f32) {
         let active = ctx
             .current
@@ -385,19 +403,33 @@ impl Rider {
         if self.phase == Phase::Loading || self.pending.is_some() {
             self.load(ctx);
         }
-        if ctx.position != self.sample || self.paused || !ctx.playing {
-            self.observed = Instant::now();
-            self.sample = ctx.position;
+        self.sample = ctx.position;
+        if self.paused || !ctx.playing {
+            self.observed = None;
         }
         self.paused = !ctx.playing;
         if self.paused || self.phase != Phase::Running || ctx.status != PlaybackStatus::Playing {
             return;
         }
-        let target = self.sample + self.observed.elapsed().as_secs_f32().min(0.10);
-        self.advance(target);
+        self.advance_audio(ctx.position, Instant::now());
     }
     pub fn input(&mut self, g: &Games, key: &str, ctx: &Context, dt: f32) -> Option<Request> {
         let mut request = None;
+        // Judge both ends of a press at the time of the input, not at the
+        // last rendered frame. Practice retains its separate local clock.
+        if matches!(key, "go" | "release")
+            && self.path.is_some()
+            && self.phase == Phase::Running
+            && !self.paused
+            && ctx.playing
+            && ctx.status == PlaybackStatus::Playing
+            && ctx
+                .current
+                .is_some_and(|track| Some(&track.path) == self.path.as_ref())
+            && (ctx.position - self.sample).abs() < 0.5
+        {
+            self.advance_audio(ctx.position, Instant::now());
+        }
         match key {
             "tick" => {
                 let before = (self.phase, self.paused, self.time, self.covered);
@@ -428,7 +460,7 @@ impl Rider {
                 }
                 self.paused = !self.paused;
                 self.held = false;
-                self.observed = Instant::now();
+                self.observed = None;
             }
             "go" if self.phase == Phase::Running => {
                 self.jump();
@@ -526,6 +558,24 @@ mod tests {
         while run.time < time {
             run.advance((run.time + 0.04).min(time));
         }
+    }
+
+    #[test]
+    fn delayed_poll_and_between_frame_input_use_the_audio_timestamp() {
+        let mut run = course();
+        run.path = Some("test.wav".into());
+        let at = Instant::now();
+        run.time = 1.39;
+        run.observe_audio(1.42, at);
+        run.advance_audio(1.42, at + std::time::Duration::from_millis(65));
+        assert!((run.time - 1.485).abs() < 0.001);
+        run.advance_audio(1.42, at + std::time::Duration::from_millis(80));
+        run.jump();
+        assert!((run.jump_at.unwrap() - 1.5).abs() < 0.001);
+        run.advance_audio(1.42, at + std::time::Duration::from_secs(1));
+        assert!((run.time - 1.52).abs() < 0.001);
+        run.advance_audio(1.60, at + std::time::Duration::from_secs(1));
+        assert_eq!(run.time, 1.60);
     }
 
     #[test]

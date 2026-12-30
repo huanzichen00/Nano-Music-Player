@@ -30,6 +30,9 @@ impl Controller {
                 && self.pending_media.is_none()
                 && self.state.current == Some(id) =>
             {
+                if !self.state.paused && status == PlaybackStatus::Playing {
+                    self.games.observe_audio(position, observed_at);
+                }
                 self.update_playback_session(id, status, position, observed_at);
                 self.practice_progress(id, status, position, std::time::Instant::now());
                 self.state.position = position;

@@ -1055,6 +1055,11 @@ impl Controller {
                     }
                     self.observe_stats(id, status, position, observed_at);
                     self.playback.progress(id, status, position);
+                    if id == self.playback.session
+                        && self.playback.status == PlaybackStatus::Playing
+                    {
+                        self.games.observe_audio(position, observed_at);
+                    }
                 }
                 AudioEvent::Finished(id) => {
                     self.complete_stats(id);
