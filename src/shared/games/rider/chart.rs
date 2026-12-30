@@ -34,6 +34,7 @@ struct Energy {
     low: f32,
     mid: f32,
     high: f32,
+    onset: f32,
 }
 
 pub(super) fn analyze(path: &Path, position: f32, tx: SyncSender<Section>) -> Option<()> {
@@ -54,6 +55,7 @@ pub(super) fn analyze(path: &Path, position: f32, tx: SyncSender<Section>) -> Op
     // remains visible when another instrument fades at the same time.
     let coefficient = |hz: f32| 1. - (-std::f32::consts::TAU * hz / rate as f32).exp();
     let (low_mix, mid_mix) = (coefficient(160.), coefficient(2400.));
+    let mut previous_level = 0.;
     let mut filters = vec![(0., 0.); channels];
     let mut energy = Vec::with_capacity(SEGMENT + 2 * CONTEXT);
     let mut ready = 24;
@@ -64,6 +66,13 @@ pub(super) fn analyze(path: &Path, position: f32, tx: SyncSender<Section>) -> Op
             let i = (origin + energy.len()) % HZ;
             let count = ((i + 1) * rate / HZ - i * rate / HZ) * channels;
             let mut level = Energy::default();
+            // Keep the pulse analysis at 50 Hz but localize sharp attacks
+            // within a frame using ten short, channel-aligned RMS slices.
+            let mut rises = [0f32; 10];
+            let mut slice = 0;
+            let mut sum = 0.;
+            let boundary = |n: usize| (count / channels * n / 10) * channels;
+            let mut next = boundary(1);
             let mut read = 0;
             for s in samples.by_ref().take(count) {
                 let (low, mid) = &mut filters[read % channels];
@@ -73,11 +82,23 @@ pub(super) fn analyze(path: &Path, position: f32, tx: SyncSender<Section>) -> Op
                 level.mid += (*mid - *low).powi(2);
                 level.high += (s - *mid).powi(2);
                 read += 1;
+                sum += s * s;
+                if read == next {
+                    let rms = (sum / (read - boundary(slice)) as f32).sqrt();
+                    rises[slice] = (rms - previous_level).max(0.);
+                    previous_level = rms;
+                    sum = 0.;
+                    slice += 1;
+                    next = boundary(slice + 1);
+                }
             }
             if read == 0 {
                 break;
             }
+            let peak = rises.iter().copied().fold(0., f32::max);
+            let onset = rises.iter().position(|&r| r >= 0.6 * peak).unwrap_or(0) as f32 * 0.002;
             energy.push(Energy {
+                onset,
                 low: (level.low / read as f32).sqrt(),
                 mid: (level.mid / read as f32).sqrt(),
                 high: (level.high / read as f32).sqrt(),
@@ -263,7 +284,7 @@ fn segment(
             *ready = origin + i + recovery;
         }
         beats.push(Beat {
-            time: (origin + i) as f32 / HZ as f32,
+            time: (origin + i) as f32 / HZ as f32 + energy[i].onset,
             height,
             power,
             star: None,
@@ -296,6 +317,40 @@ fn segment(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn decoder_tracks_impulses_between_analysis_frames_across_sections() {
+        // One impulse at each millisecond phase within a 20 ms frame.
+        let mut wav = include_bytes!("../../../../tests/fixtures/quiet.wav")[..44].to_vec();
+        let bytes = 22u32 * 44100 * 2;
+        wav[4..8].copy_from_slice(&(bytes + 36).to_le_bytes());
+        wav[40..44].copy_from_slice(&bytes.to_le_bytes());
+        wav.resize(44 + bytes as usize, 0);
+        let times: Vec<_> = (0..20).map(|i| 1000 + i * 1001).collect();
+        for &ms in &times {
+            let start = 44 + ms * 44100 / 1000 * 2;
+            wav[start..start + 2].copy_from_slice(&16000i16.to_le_bytes());
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("clicks.wav");
+        std::fs::write(&path, wav).unwrap();
+        let (tx, rx) = std::sync::mpsc::sync_channel(3);
+        analyze(&path, 0., tx).unwrap();
+        let run: Vec<_> = rx
+            .into_iter()
+            .flat_map(|s| s.beats)
+            .filter(|b| b.height > 0)
+            .collect();
+        assert_eq!(run.len(), times.len());
+        let errors: Vec<_> = run
+            .iter()
+            .zip(times)
+            .map(|(b, ms)| (b.time * 1000. - ms as f32).abs())
+            .collect();
+        let worst = errors.iter().copied().fold(0., f32::max);
+        let mean = errors.iter().sum::<f32>() / errors.len() as f32;
+        eprintln!("onset errors: mean={mean:.2} ms, max={worst:.2} ms");
+        assert!(worst <= 2.01, "mean={mean:.2} ms, max={worst:.2} ms");
+    }
     fn jumps(e: &[Energy], part: usize) -> Vec<Beat> {
         segment(e, part * SEGMENT, 0..e.len(), &mut 24)
             .into_iter()
