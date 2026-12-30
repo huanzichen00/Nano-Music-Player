@@ -41,6 +41,17 @@ impl Language {
 // Keep English source strings as stable catalog keys so call sites can pass the
 // existing UI text directly. Runtime metadata and user-provided text stay untouched.
 const CATALOG: &[(&str, &str, &str)] = &[
+    ("Perfect", "完美", "パーフェクト"),
+    ("Good", "命中", "グッド"),
+    ("Miss", "漏拍", "ミス"),
+    ("Too early", "早了", "早すぎ"),
+    ("Too late", "晚了", "遅すぎ"),
+    ("Hold longer", "按久一点", "もっと長押し"),
+    ("Tap", "点按", "タップ"),
+    ("Hold", "长按", "長押し"),
+    ("Hits", "命中数", "成功"),
+    ("Best combo", "最高连击", "最大コンボ"),
+    ("Press at the ring", "音符到白圈时按下", "白い輪で押そう"),
     ("Syncing with song…", "正在同步歌曲…", "曲に同期中…"),
     (
         "Tap for 60 s practice",
@@ -58,11 +69,6 @@ const CATALOG: &[(&str, &str, &str)] = &[
         "終了 · タップで続行",
     ),
     ("Rhythm Rider", "节奏旅人", "リズムラン"),
-    (
-        "Tap to jump · Hold for height",
-        "轻点跳跃 · 长按跳得更高",
-        "タップでジャンプ · 長押しで高く",
-    ),
     ("Practice · 60 s", "练习关 · 60 秒", "練習 · 60 秒"),
     ("Music Quiz", "猜歌王", "曲当てクイズ"),
     ("Easy · 10 s", "简单 · 10 秒", "かんたん · 10 秒"),

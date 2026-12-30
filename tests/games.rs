@@ -149,11 +149,67 @@ fn games_keyboard_workflow() {
     assert!(games.get_paused());
     tap(&ui, "p");
     assert!(!games.get_paused());
-    games.set_score(325);
+    tap(&ui, Key::Escape);
+
+    // Join partway through a local WAV. A single impulse and a low-frequency
+    // step exercise both inputs through the real decoder, without playback.
+    let mut wav = include_bytes!("fixtures/quiet.wav")[..44].to_vec();
+    let bytes = 22u32 * 44100 * 2;
+    wav[4..8].copy_from_slice(&(bytes + 36).to_le_bytes());
+    wav[40..44].copy_from_slice(&bytes.to_le_bytes());
+    wav.resize(44 + bytes as usize, 0);
+    for (second, length, level) in [(18, 1, 12000i16), (19, 882, 500i16)] {
+        let from = 44 + second * 44100 * 2;
+        for sample in wav[from..from + length * 2].chunks_exact_mut(2) {
+            sample.copy_from_slice(&level.to_le_bytes());
+        }
+    }
+    {
+        let mut c = controller.borrow_mut();
+        fs::write(&c.state.tracks[2].path, wav).unwrap();
+        c.state.current = Some(2);
+        c.state.position = 16.4;
+        c.state.paused = false;
+        c.state.status = nano_music_player::audio::PlaybackStatus::Playing;
+    }
+    tap(&ui, Key::Return);
+    let tick = |pos| {
+        controller.borrow_mut().state.position = pos;
+        games.invoke_input("tick".into(), 0.);
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    while games.get_rider_phase() == "loading" && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        tick(16.4);
+    }
+    assert_eq!(games.get_rider_phase(), "running");
+    for t in [16.8, 17.2, 17.6, 17.8] {
+        tick(t);
+    }
+    snapshot(&ui, "rider-song");
+    tick(18.);
+    tap(&ui, " ");
+    tick(18.32);
+    assert_eq!(games.get_prompt(), "Perfect");
+    snapshot(&ui, "rider-jump");
+    tick(18.7);
+    tick(19.);
+    ui.window()
+        .dispatch_event(WindowEvent::KeyPressed { text: " ".into() });
+    tick(19.21);
+    ui.window()
+        .dispatch_event(WindowEvent::KeyReleased { text: " ".into() });
+    tick(19.4);
+    assert_eq!(games.get_score(), 215);
+    controller.borrow_mut().state.current = None;
+    tick(0.);
+    assert_eq!(games.get_rider_phase(), "finished");
+    assert_eq!(games.get_rider_hits(), "2/2");
+    snapshot(&ui, "rider-results");
     tap(&ui, Key::Escape);
     let best: [i32; 3] =
         serde_json::from_slice(&fs::read(dir.path().join("game-scores.json")).unwrap()).unwrap();
-    assert_eq!(best[2], 325);
+    assert_eq!(best[2], 215);
     tap(&ui, Key::Escape);
     assert!(!games.get_active());
     assert_eq!(ui.get_selected(), 5);

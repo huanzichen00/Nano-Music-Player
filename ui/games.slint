@@ -4,6 +4,10 @@ export global Games {
     in-out property <bool> active;
     in-out property <string> page;
     in-out property <string> rider-phase;
+    in-out property <int> rider-points;
+    in-out property <string> rider-hits;
+    in-out property <int> rider-perfect;
+    in-out property <int> rider-combo;
     in-out property <int> selected;
     in-out property <[int]> best;
     in-out property <int> score;
@@ -150,10 +154,32 @@ export component GamesView inherits Rectangle {
         Label { x: 150px * root.s; y: 0px; width: 80px * root.s; height: 30px * root.s; horizontal-alignment: right; font-size: 15px * root.s; text: Games.score; }
         Image { y: 30px * root.s; width: parent.width; height: 306px * root.s; source: Games.frame; image-rendering: pixelated; }
         Label { x: 8px * root.s; y: 336px * root.s; width: parent.width - 16px * root.s; height: 30px * root.s; font-size: 12px * root.s; color: #ced5ee; text: Games.page == "rider" && (Games.track == "Practice · 60 s" || Games.track == "No song selected") ? I18n.tr(Games.track) : Games.track; }
-        if Games.prompt != "": Rectangle {
-            x: 14px * root.s; y: (Games.page == "rider" ? 48px : 209px) * root.s; width: 212px * root.s; height: 43px * root.s;
+        if Games.page == "rider" && Games.rider-phase == "running" && !Games.paused: Rectangle {
+            x: 10px * root.s; y: 37px * root.s; width: 220px * root.s; height: 25px * root.s;
+            border-radius: 8px * root.s; background: #101225cf;
+            Label { x: 4px * root.s; width: 104px * root.s; color: #ffd050; font-size: 12px * root.s; text: "●  " + I18n.tr("Tap"); }
+            Label { x: 108px * root.s; width: 108px * root.s; color: #54eeff; font-size: 12px * root.s; text: "●━  " + I18n.tr("Hold"); }
+        }
+        if Games.page == "rider" && Games.rider-phase == "finished": Rectangle {
+            x: 14px * root.s; y: 68px * root.s; width: 212px * root.s; height: 116px * root.s;
+            background: #101225ee; border-radius: 10px * root.s; border-color: #ffffff55; border-width: 1px * root.s;
+            for name[i] in ["Hits","Perfect","Best combo"]: Rectangle {
+                y: (6px + 25px * i) * root.s; height: 25px * root.s;
+                Label { x: 14px * root.s; width: 112px * root.s; font-size: 13px * root.s; horizontal-alignment: left; text: I18n.tr(name); }
+                Label { x: 115px * root.s; width: 83px * root.s; font-size: 14px * root.s; horizontal-alignment: right; color: #54eeff;
+                    text: i == 0 ? Games.rider-hits : i == 1 ? Games.rider-perfect + "" : Games.rider-combo + ""; }
+            }
+            Label { y: 81px * root.s; height: 30px * root.s; font-size: 12px * root.s; color: #ffd050; text: I18n.tr(Games.prompt); }
+        }
+        if Games.prompt != "" && (Games.page != "rider" || Games.rider-phase != "finished"): Rectangle {
+            private property <bool> feedback: Games.page == "rider" && Games.rider-phase == "running" && !Games.paused;
+            x: 14px * root.s; y: (self.feedback ? 70px : Games.page == "rider" ? 48px : 209px) * root.s; width: 212px * root.s; height: (self.feedback ? 31px : 43px) * root.s;
             background: #101225e8; border-radius: 10px * root.s; border-color: #ffffff55; border-width: 1px * root.s;
-            Label { font-size: 13px * root.s; text: I18n.tr(Games.prompt); }
+            Label {
+                font-size: 13px * root.s;
+                color: !parent.feedback || Games.prompt == "Press at the ring" ? white : Games.rider-points > 0 ? #ffd050 : #ff8697;
+                text: I18n.tr(Games.prompt) + (parent.feedback && Games.rider-points > 0 ? "  +" + Games.rider-points : "");
+            }
         }
         TouchArea {
             moved => { if Games.page == "breaker" { Games.input("move",self.mouse-x / (1px * root.s)); } }

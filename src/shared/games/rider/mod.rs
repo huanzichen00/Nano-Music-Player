@@ -3,6 +3,7 @@ mod scene;
 use super::*;
 use crate::audio::PlaybackStatus;
 use chart::Beat;
+use std::sync::mpsc::{self, Receiver};
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 enum Phase {
@@ -12,8 +13,6 @@ enum Phase {
     Failed,
     Finished,
 }
-
-use std::sync::mpsc::{self, Receiver};
 
 const HERO: f32 = 48.;
 const SPEED: f32 = 136.;
@@ -36,6 +35,14 @@ pub(super) struct Rider {
     y: f32,
     vy: f32,
     held: bool,
+    jump_at: Option<f32>,
+    held_for: f32,
+    feedback: &'static str,
+    points: i32,
+    attempts: i32,
+    hits: i32,
+    perfect: i32,
+    best_combo: i32,
     flash: f32,
     combo: i32,
     score: i32,
@@ -75,6 +82,14 @@ impl Rider {
             y: 0.,
             vy: 0.,
             held: false,
+            jump_at: None,
+            held_for: 0.,
+            feedback: "",
+            points: 0,
+            attempts: 0,
+            hits: 0,
+            perfect: 0,
+            best_combo: 0,
             flash: 0.,
             combo: 0,
             score: 0,
@@ -88,7 +103,11 @@ impl Rider {
             .filter(|_| !ctx.other_media && ctx.status != PlaybackStatus::Stopped)
         {
             game.path = Some(track.path.clone());
-            game.title = track.title.clone();
+            game.title = if track.artist.is_empty() {
+                track.title.clone()
+            } else {
+                format!("{} · {}", track.title, track.artist)
+            };
             game.theme = theme(track);
             game.duration = if track.duration > 0. {
                 track.duration as f32
@@ -141,6 +160,9 @@ impl Rider {
                 }
             }
         }
+        if self.phase == Phase::Loading && self.pending.is_none() && self.covered <= ctx.position {
+            self.phase = Phase::Failed;
+        }
         if self.phase == Phase::Loading
             && self.covered > ctx.position
             && ctx.status != PlaybackStatus::Loading
@@ -158,13 +180,58 @@ impl Rider {
         self.time = 0.;
         self.duration = 60.;
         self.start = 1.3;
-        self.beats = (0..120)
-            .map(|i| Beat {
-                time: i as f32 * 0.5,
-                height: if i % 3 == 0 { 18 + (i * 7) % 24 } else { 0 },
-                power: 0.4 + ((i * 17) % 6) as f32 / 10.,
+        // Introduce taps first, then holds and closer pairs.
+        self.beats = (0..10)
+            .flat_map(|bar| {
+                let pattern: &[(f32, i32)] = match bar {
+                    0 => &[(1.5, 20), (3., 28), (4.5, 32)],
+                    1 | 2 => &[(0., 65), (1.5, 24), (3., 65), (4.5, 24)],
+                    _ if bar % 2 == 0 => &[(0., 28), (0.75, 22), (2., 65), (3.5, 25), (4.25, 32)],
+                    _ => &[(0., 65), (1.25, 24), (2., 32), (3., 65), (4.5, 65)],
+                };
+                pattern.iter().map(move |&(offset, height)| Beat {
+                    time: bar as f32 * 6. + offset,
+                    height,
+                    power: if height == 65 { 1. } else { 0.7 },
+                })
             })
             .collect();
+    }
+    fn jump(&mut self) {
+        if self.y == 0. && self.vy == 0. {
+            self.held = true;
+            self.jump_at = Some(self.time);
+            self.held_for = 0.;
+            self.vy = 417.;
+        }
+    }
+    fn judge(&mut self, beat: Beat) {
+        self.attempts += 1;
+        let offset = self.jump_at.take().map(|t| t - beat.time);
+        let miss = match offset {
+            None => Some("Miss"),
+            Some(d) if d < -0.16 => Some("Too early"),
+            Some(d) if d > 0.16 => Some("Too late"),
+            _ if beat.long() && self.held_for < 0.16 => Some("Hold longer"),
+            _ if self.y < beat.height as f32 => Some("Miss"),
+            _ => None,
+        };
+        self.flash = self.time + 0.48;
+        if let Some(reason) = miss {
+            self.combo = 0;
+            self.feedback = reason;
+            self.points = 0;
+        } else {
+            self.hits += 1;
+            self.combo += 1;
+            self.best_combo = self.best_combo.max(self.combo);
+            let perfect =
+                offset.is_some_and(|d| d.abs() <= 0.07) && (beat.long() || self.held_for < 0.20);
+            self.perfect += i32::from(perfect);
+            self.feedback = if perfect { "Perfect" } else { "Good" };
+            self.points = (if perfect { 100 } else { 50 }) + 5 * self.combo.min(20);
+            self.score += self.points;
+        }
     }
     fn advance(&mut self, target: f32) {
         if target - self.time > 0.5 {
@@ -172,12 +239,17 @@ impl Rider {
             self.time = target;
             self.y = 0.;
             self.vy = 0.;
+            self.held = false;
+            self.jump_at = None;
             return;
         }
         while self.time < target {
             let previous = self.time;
             self.time = (previous + 1. / 120.).min(target);
             let dt = self.time - previous;
+            if self.held {
+                self.held_for += dt;
+            }
             let gravity = if self.held && self.vy > 0. {
                 980.
             } else {
@@ -188,25 +260,18 @@ impl Rider {
             if self.y == 0. {
                 self.vy = 0.;
             }
-            if self.time < self.start {
-                continue;
-            }
-            let first = self.beats.partition_point(|b| b.time <= previous);
-            for beat in self.beats[first..]
-                .iter()
-                .take_while(|b| b.time <= self.time)
-            {
-                if self.y < beat.height as f32 {
-                    self.combo = 0;
-                    self.flash = self.time + 0.18;
-                } else if (self.y - (beat.height as f32 + if beat.height > 0 { 14. } else { 0. }))
-                    .abs()
-                    <= 32.
+            let first = self.beats.partition_point(|b| b.time < previous - 0.37);
+            for i in first..self.beats.len() {
+                let beat = self.beats[i];
+                if beat.time > self.time {
+                    break;
+                }
+                if beat.height > 0
+                    && beat.time >= self.start
+                    && previous < beat.contact()
+                    && beat.contact() <= self.time
                 {
-                    self.combo += 1;
-                    self.score += 50 + 5 * self.combo.min(20);
-                } else {
-                    self.combo = 0;
+                    self.judge(beat);
                 }
             }
         }
@@ -255,6 +320,10 @@ impl Rider {
         if self.phase == Phase::Failed {
             return;
         }
+        if ctx.position < 0.5 && self.sample > 1. && self.sample >= self.duration - 0.5 {
+            self.finish();
+            return;
+        }
         if ctx.position + 0.5 < self.sample || ctx.position > self.sample + 1. {
             // Seeking starts a new attempt at the new location, with a fresh lead-in.
             *self = Self::new(ctx);
@@ -277,7 +346,19 @@ impl Rider {
     pub fn input(&mut self, g: &Games, key: &str, ctx: &Context, dt: f32) -> Option<Request> {
         let mut request = None;
         match key {
-            "tick" => self.tick(ctx, dt),
+            "tick" => {
+                let before = (self.phase, self.paused, self.time, self.covered);
+                self.tick(ctx, dt);
+                if before == (self.phase, self.paused, self.time, self.covered) {
+                    return None;
+                }
+            }
+            "go" if self.finished() && self.path.is_none() => {
+                *self = Self::new(ctx);
+                if self.phase == Phase::Idle {
+                    self.practice();
+                }
+            }
             "go" if self.finished() || self.phase == Phase::Failed => *self = Self::new(ctx),
             "go" if self.phase == Phase::Idle => self.practice(),
             "go" | "pause" if self.paused || key == "pause" => {
@@ -296,10 +377,7 @@ impl Rider {
                 self.observed = Instant::now();
             }
             "go" if self.phase == Phase::Running => {
-                self.held = true;
-                if self.y == 0. {
-                    self.vy = 417.;
-                }
+                self.jump();
             }
             "release" => self.held = false,
             _ => return None,
@@ -337,14 +415,22 @@ impl Rider {
             }
             .into(),
         );
+        g.set_rider_points(self.points);
+        if self.finished() {
+            g.set_rider_hits(format!("{}/{}", self.hits, self.attempts).into());
+            g.set_rider_perfect(self.perfect);
+            g.set_rider_combo(self.best_combo);
+        }
         g.set_prompt(
             match self.phase {
                 Phase::Idle => "Tap for 60 s practice",
                 Phase::Failed => "Analysis failed · Tap to retry",
+                Phase::Finished if self.path.is_none() => "Play again",
                 Phase::Finished => "Round over · Tap to continue",
                 _ if self.paused => "Resume",
                 Phase::Loading => "Syncing with song…",
-                Phase::Running if self.time < self.start => "Tap to jump · Hold for height",
+                Phase::Running if self.time < self.flash => self.feedback,
+                Phase::Running if self.attempts == 0 => "Press at the ring",
                 _ => "",
             }
             .into(),
@@ -357,8 +443,7 @@ impl Rider {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn held_jumps_clear_high_blocks_and_misses_end_combo() {
+    fn course() -> Rider {
         let ctx = Context {
             prepare_preview: &|| true,
             tracks: &[],
@@ -374,22 +459,52 @@ mod tests {
         };
         let mut run = Rider::new(&ctx);
         run.practice();
-        run.time = 1.26;
-        run.vy = 417.;
-        run.held = true;
-        run.advance(1.52);
-        assert!(run.y > 60. && run.score > 0);
-        let mut short = Rider::new(&ctx);
-        short.vy = 417.;
-        short.advance(0.26);
-        assert!(short.y < run.y);
-        run.advance(2.);
-        run.advance(2.5);
-        run.advance(3.);
-        assert_eq!(run.combo, 0);
+        run
+    }
+
+    fn until(run: &mut Rider, time: f32) {
+        while run.time < time {
+            run.advance((run.time + 0.04).min(time));
+        }
+    }
+
+    #[test]
+    fn idle_gets_no_points_and_every_practice_jump_can_be_perfect() {
+        let mut run = course();
+        let mut idle = course();
+        for b in run.beats.clone() {
+            until(&mut run, b.time);
+            run.jump();
+            until(&mut run, b.time + if b.long() { 0.22 } else { 0.05 });
+            run.held = false;
+        }
+        until(&mut run, 60.);
+        until(&mut idle, 60.);
+        assert_eq!(idle.score, 0);
+        assert_eq!(run.attempts, run.beats.len() as i32);
+        assert_eq!(run.attempts, idle.attempts);
+        assert_eq!(run.perfect, run.attempts);
+        assert_eq!(run.best_combo, run.perfect);
+        assert!(run.score > 100 * run.hits);
         for theme in 0..4 {
             run.theme = theme;
             assert_eq!(run.render().dimensions(), (240, 306));
         }
+    }
+
+    #[test]
+    fn late_tap_scores_less_and_a_short_press_breaks_combo_on_a_high_wall() {
+        let mut run = course();
+        until(&mut run, 4.60);
+        run.jump();
+        run.held = false;
+        until(&mut run, 5.);
+        assert_eq!((run.feedback, run.combo, run.score), ("Good", 1, 55));
+        until(&mut run, 6.);
+        run.jump();
+        run.held = false;
+        until(&mut run, 6.4);
+        assert_eq!((run.feedback, run.combo, run.score), ("Hold longer", 0, 55));
+        assert_eq!(run.best_combo, 1);
     }
 }

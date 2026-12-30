@@ -196,36 +196,61 @@ impl Rider {
         rect(&mut img, 0, 228, 240, 4, accent);
         let from = self.beats.partition_point(|b| b.time < t - 0.64);
         let visible = self.beats[from..].iter().take_while(|b| b.time < t + 1.65);
-        for beat in visible {
-            let x = (HERO + (beat.time - t) * SPEED) as i32;
-            let height = beat.height;
-            let wave = (beat.power * 35.) as i32 + 4;
-            for i in -5i32..=5 {
-                rect(
-                    &mut img,
-                    x + i * 4,
-                    239,
-                    2,
-                    (wave - i.abs() * 5).max(2),
-                    accent,
-                );
+        let cyan = Rgb([84, 238, 255]);
+        let rail = Rgb([86, 75, 129]);
+        let mut pulse = 0.;
+        for beat in visible.clone() {
+            let x = (HERO + (beat.time - t) * SPEED).round() as i32;
+            if t >= beat.time {
+                pulse = f32::max(pulse, beat.power * (1. - (t - beat.time) * 5.));
             }
-            if beat.time < self.start {
+            let wave = (beat.power * 14.) as i32;
+            for i in -4i32..=4 {
+                let h = (wave - i.abs() * 3).max(1);
+                rect(&mut img, x + i * 4, 281 - h, 2, h, rail);
+            }
+        }
+        let ring = HERO as i32;
+        rect(&mut img, 0, 250, 240, 2, rail);
+        disc(&mut img, ring, 251, 12 + (pulse * 3.) as i32, WHITE);
+        disc(&mut img, ring, 251, 10, if self.held { cyan } else { DARK });
+        for beat in visible {
+            if beat.time < self.start || beat.height == 0 {
                 continue;
             }
-            if height > 0 {
-                rect(&mut img, x - 10, 228 - height, 20, height, DARK);
-                rect(&mut img, x - 8, 230 - height, 16, height - 3, PINK);
-                rect(&mut img, x - 8, 230 - height, 16, 3, WHITE);
-                for j in 0..3 {
-                    rect(&mut img, x - 5 + j * 4, 238 - height - j * 2, 3, 3, DARK);
+            let color = if beat.long() { cyan } else { GOLD };
+            let x = (HERO + (beat.time - t) * SPEED).round() as i32;
+            let wall = (HERO + (beat.contact() - t) * SPEED).round() as i32;
+            let y = 228 - beat.height;
+            rect(&mut img, wall - 11, y - 2, 22, beat.height + 2, DARK);
+            rect(&mut img, wall - 9, y, 18, beat.height, color);
+            rect(&mut img, wall - 9, y, 18, 3, WHITE);
+            for j in 0..if beat.long() { 2 } else { 1 } {
+                for i in -5i32..=5 {
+                    rect(&mut img, wall + i, y + 6 + i.abs() + j * 10, 1, 3, DARK);
                 }
             }
-            let y = if height > 0 { 228 - height - 31 } else { 211 };
-            if beat.time > t {
-                disc(&mut img, x - 2, y, 4, GOLD);
-                rect(&mut img, x + 1, y - 11, 2, 12, GOLD);
-                rect(&mut img, x + 1, y - 11, 6, 3, GOLD);
+            if beat.long() {
+                rect(&mut img, x, 248, 26, 6, cyan);
+                rect(&mut img, x + 24, 245, 3, 12, cyan);
+            }
+            if beat.time >= t - 0.12 {
+                disc(&mut img, x, 251, 7, color);
+                disc(&mut img, x, 251, 3, DARK);
+            }
+        }
+        if self.points > 0 && self.flash > t {
+            let radius = 9. + 60. * (0.48 - (self.flash - t));
+            for i in 0..8 {
+                let (dy, dx) = (std::f32::consts::FRAC_PI_4 * i as f32).sin_cos();
+                rect(
+                    &mut img,
+                    ring + (dx * radius) as i32,
+                    210 - self.y as i32 + (dy * radius) as i32,
+                    3,
+                    3,
+                    if i % 2 == 0 { GOLD } else { WHITE },
+                );
             }
         }
         runner(
@@ -233,7 +258,7 @@ impl Rider {
             228 - self.y as i32,
             t,
             self.y > 0.,
-            t < self.flash,
+            self.points == 0 && t < self.flash,
         );
         rect(&mut img, 10, 290, 220, 4, Rgb([69, 60, 105]));
         rect(
