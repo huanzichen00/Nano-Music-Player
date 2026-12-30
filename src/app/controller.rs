@@ -153,9 +153,17 @@ pub struct Controller {
 }
 
 impl Controller {
+    pub(super) fn save_game_score(&mut self, ui: &AppWindow) {
+        let games = ui.global::<crate::ui::Games>();
+        if games.get_active() {
+            self.games.save(&games);
+        }
+    }
+
     fn game_event(&mut self, ui: &AppWindow, key: &str, value: f32) {
         use crate::shared::games::Request;
         let ctx = crate::shared::games::Context {
+            prepare_preview: &|| true,
             tracks: &self.state.tracks,
             current: self.state.playing_track(),
             playing: !self.state.paused

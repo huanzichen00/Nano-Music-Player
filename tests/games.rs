@@ -134,12 +134,19 @@ fn games_keyboard_workflow() {
         assert_eq!(c.state.queue.current(), Some(2));
     }
     controller.borrow_mut().state.paused = true;
+    type_keys(&ui, "l2");
+    tap(&ui, Key::Escape);
+    assert!(controller.borrow().state.paused);
     type_keys(&ui, "jl");
     assert_eq!(games.get_page(), "rider");
     snapshot(&ui, "rider");
     tap(&ui, " ");
     assert!(games.get_ticking());
+    games.set_score(325);
     tap(&ui, Key::Escape);
+    let best: [i32; 3] =
+        serde_json::from_slice(&fs::read(dir.path().join("game-scores.json")).unwrap()).unwrap();
+    assert_eq!(best[2], 325);
     tap(&ui, Key::Escape);
     assert!(!games.get_active());
     assert_eq!(ui.get_selected(), 5);

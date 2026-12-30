@@ -27,6 +27,8 @@ impl Controller {
     }
 
     pub(super) fn pause_for_output_change(&mut self, ui: &AppWindow) {
+        self.games
+            .interrupt_preview(ui.global::<crate::ui::Games>());
         self.practice.cancel();
         let (has_item, paused, status) = self.active_transport();
         crate::shared::diagnostics::record(
@@ -43,6 +45,13 @@ impl Controller {
     }
 
     pub(super) fn handle_media_command(&mut self, ui: &AppWindow, command: RemoteCommand) {
+        if matches!(
+            command,
+            RemoteCommand::Play | RemoteCommand::Pause | RemoteCommand::Toggle
+        ) {
+            self.games
+                .interrupt_preview(ui.global::<crate::ui::Games>());
+        }
         let label = match command {
             RemoteCommand::Play => "Play",
             RemoteCommand::Pause => "Pause",
@@ -117,6 +126,36 @@ impl Controller {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn output_disconnect_ends_preview_without_resuming_music() {
+        i_slint_backend_testing::init_no_event_loop();
+        let directory = tempfile::tempdir().unwrap();
+        let ui = AppWindow::new().unwrap();
+        let mut c = Controller::new(directory.path().into());
+        c.state.tracks = (0..4)
+            .map(|i| crate::library::Track {
+                path: directory.path().join(format!("{i}.wav")),
+                title: i.to_string(),
+                artist: "Band".into(),
+                album: String::new(),
+                genre: String::new(),
+                number: 0,
+                duration: 60.,
+                artwork: vec![],
+                lyrics: Default::default(),
+            })
+            .collect();
+        c.state.current = Some(0);
+        c.state.status = PlaybackStatus::Playing;
+        c.game_event(&ui, "open", 0.);
+        c.game_event(&ui, "select", 1.);
+        c.game_event(&ui, "choice", 0.);
+        assert!(c.state.paused);
+        c.pause_for_output_change(&ui);
+        assert!(!ui.global::<crate::ui::Games>().get_active());
+        assert!(c.state.paused);
+    }
 
     #[test]
     fn native_pause_and_play_are_idempotent_and_output_loss_never_resumes() {

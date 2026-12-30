@@ -377,12 +377,13 @@ mod tests {
     #[test]
     fn records_bounce_collect_and_clear() {
         let ctx = Context {
+            prepare_preview: &|| true,
             tracks: &[],
             smart: &Default::default(),
             missing: None,
             volume: 1.,
             playing: false,
-            position: 0.0 as f32,
+            position: 0.,
             other_media: false,
             current: None,
         };

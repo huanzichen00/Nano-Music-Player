@@ -14,6 +14,7 @@ use std::{
 
 pub(crate) struct Context<'a> {
     pub tracks: &'a [Track],
+    pub prepare_preview: &'a dyn Fn() -> bool,
     pub current: Option<&'a Track>,
     pub smart: &'a HashMap<crate::library::statistics::SmartPlaylist, Vec<PathBuf>>,
     pub missing: Option<&'a BTreeSet<PathBuf>>,
@@ -62,7 +63,14 @@ impl Arcade {
             breaker: None,
         }
     }
-    fn save(&mut self, g: &Games) {
+    /// A route loss or an explicit transport command supersedes auto-resume.
+    pub fn interrupt_preview(&mut self, g: Games) {
+        if self.quiz.as_ref().is_some_and(quiz::Quiz::owns_output) {
+            self.save(&g);
+            self.menu(&g, false);
+        }
+    }
+    pub fn save(&mut self, g: &Games) {
         let best = &mut self.scores[g.get_selected() as usize];
         if g.get_score() > *best {
             *best = g.get_score();

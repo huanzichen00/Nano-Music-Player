@@ -97,11 +97,15 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let save_session = {
         let controller = controller.clone();
         let saved = saved.clone();
+        let games_ui = ui.as_weak();
         move || {
             if !saved.get()
                 && let Ok(mut controller) = controller.try_borrow_mut()
             {
                 saved.set(true);
+                if let Some(ui) = games_ui.upgrade() {
+                    controller.save_game_score(&ui);
+                }
                 controller.save_netease_queue();
                 controller.shutdown_netease_reports();
             }

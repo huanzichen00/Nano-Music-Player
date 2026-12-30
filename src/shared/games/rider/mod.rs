@@ -237,6 +237,7 @@ mod tests {
     #[test]
     fn held_jumps_clear_high_blocks_and_misses_end_combo() {
         let ctx = Context {
+            prepare_preview: &|| true,
             tracks: &[],
             current: None,
             playing: false,

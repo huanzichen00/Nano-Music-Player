@@ -188,6 +188,9 @@ impl Quiz {
             volume: 0.,
         }
     }
+    pub fn owns_output(&self) -> bool {
+        self.preview.is_some()
+    }
     pub fn finish(&mut self, ctx: &Context) -> Option<Request> {
         self.preview = None;
         let path = self.resume.take()?;
@@ -216,6 +219,10 @@ impl Quiz {
                 }
                 .into(),
             );
+            return None;
+        }
+        if audio && !(ctx.prepare_preview)() {
+            g.set_prompt("Preview unavailable".into());
             return None;
         }
         self.preview =
@@ -424,10 +431,11 @@ mod tests {
             ),
         ]);
         let ctx = Context {
+            prepare_preview: &|| true,
             tracks: &tracks,
             current: None,
             playing: false,
-            position: 0.0 as f32,
+            position: 0.,
             other_media: false,
             volume: 1.,
             smart: &smart,

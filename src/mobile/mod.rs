@@ -113,6 +113,7 @@ impl Controller {
     fn game_event(&mut self, ui: &MobileWindow, key: &str, value: f32) {
         use crate::shared::games::Request;
         let ctx = crate::shared::games::Context {
+            prepare_preview: &|| self.bridge.prepare_playback().is_ok(),
             tracks: &self.tracks,
             current: self.playback.current.and_then(|id| self.tracks.get(id)),
             playing: self.playback.should_play(),
@@ -675,6 +676,10 @@ impl Controller {
                 "back" | "home" | "play" | "pause" | "toggle" | "next" | "previous"
             )
         {
+            if !matches!(command, "back" | "home") {
+                self.games
+                    .interrupt_preview(ui.global::<crate::ui::Games>());
+            }
             self.game_event(ui, "close", 0.);
             if matches!(command, "back" | "home") {
                 return;
@@ -841,6 +846,13 @@ impl Controller {
     }
 
     fn native_event(&mut self, ui: &MobileWindow, event: Event) {
+        if matches!(
+            event,
+            Event::InterruptionBegan { .. } | Event::OutputDisconnected
+        ) {
+            self.games
+                .interrupt_preview(ui.global::<crate::ui::Games>());
+        }
         match event {
             Event::FilesSelected(files) => {
                 self.picker_open = false;
@@ -922,6 +934,9 @@ impl Controller {
                 let _ = self.engine.send(AudioCommand::Pause(true));
             }
             Event::EnteredBackground => {
+                if ui.global::<crate::ui::Games>().get_active() {
+                    self.game_event(ui, "close", 0.);
+                }
                 crate::shared::diagnostics::record(
                     "entered_background",
                     serde_json::json!({"session": self.playback.session, "status": format!("{:?}", self.playback.status)}),
