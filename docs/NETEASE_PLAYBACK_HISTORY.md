@@ -1,6 +1,12 @@
 # NetEase playback history investigation
 
-Reviewed 2026-12-29 against Nano revision `27a2d77` on macOS.
+Initial review on 2026-12-29 used Nano revision `27a2d77` on macOS.
+
+## Verified on macOS on 2026-12-30
+
+The installed Release build at `eaaf3d6` resumed one queued song after restoring the account. The desktop upload returned a matching file receipt for the start event. About eight seconds after playback began, a fresh Recently Played response placed the song first, up from position 14 in the pre-play account read. The server's `playTime` for the same song ID was at least as recent as the session start. Nano recorded `matched=1` and `pending=0`.
+
+Playback paused on that song. This verifies one cloud history update on resume. The test did not cover the end event, listening minutes, weekly counts or the official player's UI.
 
 ## What we could reproduce
 
