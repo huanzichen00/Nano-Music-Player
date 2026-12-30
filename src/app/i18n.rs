@@ -41,10 +41,54 @@ impl Language {
 // Keep English source strings as stable catalog keys so call sites can pass the
 // existing UI text directly. Runtime metadata and user-provided text stay untouched.
 const CATALOG: &[(&str, &str, &str)] = &[
+    ("Music Quiz", "猜歌王", "曲当てクイズ"),
+    ("Easy · 10 s", "简单 · 10 秒", "かんたん · 10 秒"),
+    ("Hard · 3 s", "困难 · 3 秒", "むずかしい · 3 秒"),
+    ("Cover art", "封面模式", "ジャケット"),
+    ("Rediscover", "回忆模式", "思い出の曲"),
+    (
+        "Need 4 different song titles",
+        "需要 4 首不同歌名的本地歌曲",
+        "異なる曲名の4曲が必要です",
+    ),
+    (
+        "Need 4 songs by one artist",
+        "同一歌手需有 4 首不同的歌",
+        "同じ歌手の4曲が必要です",
+    ),
+    (
+        "Need 4 different covers",
+        "需要 4 张不同的专辑封面",
+        "異なるジャケットが4枚必要です",
+    ),
+    (
+        "Need older listening history",
+        "需要更多过去常听的歌曲",
+        "古い再生履歴が必要です",
+    ),
+    (
+        "Enable music audio first",
+        "请取消静音并切回音乐播放",
+        "音楽の音声を有効にしてください",
+    ),
+    ("Time up", "时间到", "時間切れ"),
+    ("Preview unavailable", "无法载入本题", "読み込めません"),
+    ("Correct!", "答对了！", "正解！"),
+    ("Next question", "下一题", "次の問題"),
+    ("Rated 5 stars", "已评为五星", "星5つを付けました"),
+    (
+        "Play · ★ Rate 5 stars",
+        "点歌名播放 · ★ 评为五星",
+        "曲名で再生 · ★ で星5つ",
+    ),
     ("Games", "游戏", "ゲーム"),
     ("Vinyl Breaker", "唱片弹球", "レコード崩し"),
     ("Best", "最高分", "ベスト"),
-    ("Slide to move · Tap to serve", "滑动移动 · 轻点发球", "スライドで移動 · タップで発射"),
+    (
+        "Slide to move · Tap to serve",
+        "滑动移动 · 轻点发球",
+        "スライドで移動 · タップで発射",
+    ),
     ("Play again", "再来一局", "もう一度"),
     ("Resume", "继续", "再開"),
     ("Black mode", "黑色模式", "ブラックモード"),

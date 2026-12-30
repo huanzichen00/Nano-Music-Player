@@ -154,12 +154,60 @@ pub struct Controller {
 
 impl Controller {
     fn game_event(&mut self, ui: &AppWindow, key: &str, value: f32) {
+        use crate::shared::games::Request;
         let ctx = crate::shared::games::Context {
             tracks: &self.state.tracks,
             current: self.state.playing_track(),
+            playing: !self.state.paused
+                && matches!(
+                    self.state.status,
+                    PlaybackStatus::Playing | PlaybackStatus::Loading
+                ),
+            other_media: self.state.video_active || self.state.podcasts.active.is_some(),
+            volume: self.state.effective_volume(),
+            missing: Some(&self.state.unavailable_tracks),
+            smart: &self.state.smart_playlists,
         };
         self.games
             .input(ui.global::<crate::ui::Games>(), key, value, ctx);
+        let Some(request) = self.games.request.take() else {
+            return;
+        };
+        match request {
+            Request::Pause | Request::Resume => {
+                let resume = matches!(request, Request::Resume);
+                if self.state.paused == resume
+                    && matches!(
+                        self.state.status,
+                        PlaybackStatus::Paused | PlaybackStatus::Playing | PlaybackStatus::Loading
+                    )
+                {
+                    let effects = self.state.apply(Action::TogglePlay);
+                    self.effects(ui, effects);
+                    self.sync(ui);
+                }
+            }
+            Request::Play(path) => {
+                if let Some(id) = self.state.tracks.iter().position(|t| t.path == path) {
+                    let effects = self.state.start_local_list(vec![id], 0, self.state.shuffle);
+                    self.effects(ui, effects);
+                    self.sync(ui);
+                }
+            }
+            Request::Favorite(path) => {
+                let old = self.state.ratings.get(&path).copied().unwrap_or(0);
+                if self.state.ratings_ready
+                    && (old == 5 || self.statistics.rate(&path, 5, old).is_ok())
+                {
+                    self.state.ratings.insert(path, 5);
+                    ui.global::<crate::ui::Games>()
+                        .set_prompt("Rated 5 stars".into());
+                } else {
+                    ui.global::<crate::ui::Games>()
+                        .set_prompt("Could not save rating".into());
+                }
+            }
+        }
     }
 
     fn edit_search(&mut self, ui: &AppWindow, query: String) {

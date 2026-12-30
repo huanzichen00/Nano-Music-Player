@@ -329,7 +329,12 @@ impl State {
         self.start_local_list(ids, slot, true)
     }
 
-    fn start_local_list(&mut self, ids: Vec<usize>, slot: usize, shuffle: bool) -> Vec<Effect> {
+    pub(super) fn start_local_list(
+        &mut self,
+        ids: Vec<usize>,
+        slot: usize,
+        shuffle: bool,
+    ) -> Vec<Effect> {
         let Some(&start) = ids.get(slot) else {
             return Vec::new();
         };

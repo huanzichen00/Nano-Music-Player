@@ -561,6 +561,19 @@ fn fixture(format: &str) -> PathBuf {
 }
 
 #[test]
+fn preview_is_bounded_without_ui_timer() {
+    let mut h = WorkerHarness::new();
+    h.worker.preview_limit = Some(Duration::from_millis(30));
+    h.fixture_load(1, false);
+    h.output.by_ref().take(5000).for_each(drop);
+    assert!(
+        h.poll()
+            .iter()
+            .any(|e| matches!(e, AudioEvent::Finished(1)))
+    );
+}
+
+#[test]
 fn load_at_seeks_before_output_preserves_pause_and_invalidates_old_events() {
     let mut h = WorkerHarness::new();
     h.fixture_load(1, false);

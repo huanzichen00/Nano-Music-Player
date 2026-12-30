@@ -42,6 +42,7 @@ struct TrackRecord {
 }
 
 pub(super) struct AudioWorker {
+    pub(super) preview_limit: Option<Duration>,
     pub(super) backend: RodioBackend,
     pub(super) playback: WorkerPlayback,
     tracks: HashMap<SourceIdentity, TrackRecord>,
@@ -63,6 +64,7 @@ impl AudioWorker {
         let (source_events, source_receiver) = mpsc::channel();
         let (failure_sender, failure_receiver) = mpsc::channel();
         Self {
+            preview_limit: None,
             backend: RodioBackend::new(failure_sender.clone()),
             playback: WorkerPlayback::default(),
             tracks: HashMap::new(),
@@ -225,7 +227,11 @@ impl AudioWorker {
         }
         let source = self.tracked_source(source, path, current, None);
         self.playback = WorkerPlayback::loaded(current);
-        next.append(source);
+        if let Some(limit) = self.preview_limit {
+            next.append(source.take_duration(limit));
+        } else {
+            next.append(source);
+        }
         self.backend.sink = Some(next);
         Ok(())
     }
@@ -539,6 +545,7 @@ pub(super) fn run(
     receiver: Receiver<QueuedCommand>,
     events: Sender<EventEnvelope>,
     intent: Arc<PlaybackIntent>,
+    limit: Option<Duration>,
 ) {
     struct WorkerExit;
     impl Drop for WorkerExit {
@@ -552,6 +559,7 @@ pub(super) fn run(
     let _exit = WorkerExit;
     crate::shared::diagnostics::record("audio_worker_start", serde_json::json!({}));
     let mut worker = AudioWorker::new(events, intent);
+    worker.preview_limit = limit;
     loop {
         match receiver.recv_timeout(Duration::from_millis(50)) {
             Ok(queued) => {

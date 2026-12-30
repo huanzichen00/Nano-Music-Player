@@ -12,6 +12,11 @@ export global Games {
     in-out property <image> frame;
     in-out property <bool> ticking;
     in-out property <bool> paused;
+    in-out property <[string]> choices;
+    in-out property <int> cursor;
+    in-out property <int> answer;
+    in-out property <int> pick;
+    in-out property <float> remaining;
     callback input(string, float);
 }
 
@@ -20,11 +25,71 @@ component Label inherits Text {
     font-weight: 600; overflow: elide;
 }
 
+component QuizView inherits Rectangle {
+    in property <float> s;
+    private property <bool> modes: Games.page == "modes";
+    private property <bool> results: Games.page == "results";
+    private property <bool> solved: Games.page == "answer";
+    private property <int> first: self.results ? max(0, min(Games.cursor - 2, Games.choices.length - 6)) : 0;
+    if !root.modes: Label {
+        y: 0px; height: 32px * root.s; font-size: 13px * root.s; color: #65edda;
+        text: Games.status + "      •      " + Games.score;
+    }
+    if !root.results: Rectangle {
+        y: 34px * root.s; width: 92px * root.s; height: self.width;
+        Image {
+            height: parent.height; image-fit: contain;
+            source: root.modes || Games.frame.width == 0 ? @image-url("../assets/icons/quiz.svg") : Games.frame;
+            animate width {duration: 180ms;}
+            width: root.solved && !root.revealed ? 1px : parent.width;
+        }
+    }
+    property <bool> revealed;
+    changed solved => { self.revealed = false; }
+    Timer { running: root.solved && !root.revealed; interval: 30ms; triggered => { root.revealed = true; } }
+    if Games.page == "question": Rectangle {
+        x: 12px * root.s; y: 137px * root.s; height: 4px * root.s; width: parent.width - 24px * root.s;
+        background: #454a65;
+        Rectangle { x: 0px; width: parent.width * Games.remaining; background: Games.remaining > 0.25 ? #65edda : #ff8268; }
+    }
+    Label {
+        y: (root.results ? 29px : 144px) * root.s; height: 28px * root.s; font-size: 12px * root.s;
+        color: #c8d4ed; text: I18n.tr(Games.prompt) + (root.solved ? "   ›" : "");
+    }
+    for choice[i] in Games.choices: Rectangle {
+        visible: !root.results || (i >= root.first && i < root.first + 6);
+        x: 10px * root.s; y: (root.results ? 58px + (i - root.first) * 46px : 176px + i * 46px) * root.s;
+        width: 220px * root.s; height: 40px * root.s; border-radius: 8px * root.s;
+        border-width: 1px * root.s; border-color: i == Games.cursor ? #65edda : #ffffff22;
+        background: root.solved && i == Games.answer ? #117461 : root.solved && i == Games.pick ? #b23e4e : tap.pressed ? #116167 : #2d324c;
+        Label {
+            x: 10px * root.s; width: (root.results ? 164px : 201px) * root.s; font-size: 13px * root.s;
+            horizontal-alignment: left;
+            text: root.modes ? I18n.tr(choice) : root.results ? choice : (i + 1) + "   " + choice;
+        }
+        tap := TouchArea { clicked => { Games.input("choice",i); } }
+        if root.results: Rectangle {
+            x: 176px * root.s; width: 44px * root.s;
+            Label { text: "★"; color: #ffbf56; font-size: 19px * root.s; }
+            TouchArea { clicked => { Games.input("star",i); } }
+        }
+    }
+    if root.solved: TouchArea { clicked => { Games.input("go",1); } }
+    if root.results && Games.choices.length > 6: Rectangle {
+        y: 333px * root.s; height: 32px * root.s;
+        for direction[i] in ["up","down"]: Rectangle {
+            x: i * parent.width / 2; width: parent.width / 2;
+            Label { text: i == 0 ? "▲" : "▼"; font-size: 14px * root.s; }
+            TouchArea { clicked => { Games.input(direction,0); } }
+        }
+    }
+}
+
 export component GamesView inherits Rectangle {
     in property <float> s;
-    private property <[string]> names: ["Vinyl Breaker"];
-    private property <[image]> icons: [@image-url("../assets/icons/breaker.svg")];
-    private property <[color]> accents: [#ffb05f];
+    private property <[string]> names: ["Vinyl Breaker","Music Quiz"];
+    private property <[image]> icons: [@image-url("../assets/icons/breaker.svg"),@image-url("../assets/icons/quiz.svg")];
+    private property <[color]> accents: [#ffb05f,#65edda];
     private property <bool> hub: Games.page == "hub";
     background: @linear-gradient(180deg, #252943, #101222);
     clip: true;
@@ -36,6 +101,8 @@ export component GamesView inherits Rectangle {
         else if e.text == Key.RightArrow { Games.input("right",1); }
         else if e.text == "j" || e.text == Key.DownArrow { Games.input("down",0); }
         else if e.text == "k" || e.text == Key.UpArrow { Games.input("up",0); }
+        else if e.text == "1" || e.text == "2" || e.text == "3" || e.text == "4" { Games.input("choice",e.text.to-float()-1); }
+        else if e.text == "f" { Games.input("star",Games.cursor); }
         else if e.text == "p" { Games.input("pause",0); }
         else if e.text == Key.Return || e.text == " " || e.text == "l" { Games.input("go",1); }
     }
@@ -55,7 +122,7 @@ export component GamesView inherits Rectangle {
             Image { source: @image-url("../assets/icons/chevron-left.svg"); colorize: white; width: 10px * root.s; height: 15px * root.s; }
             back := TouchArea { clicked => { Games.input("back",0); } }
         }
-        if Games.ticking || Games.paused: Rectangle {
+        if Games.page == "breaker" && (Games.ticking || Games.paused): Rectangle {
             x: 198px * root.s; width: 42px * root.s;
             Label { text: Games.paused ? "▶" : "Ⅱ"; font-size: 16px * root.s; }
             TouchArea { clicked => { Games.input("pause",0); } }
@@ -76,7 +143,7 @@ export component GamesView inherits Rectangle {
             tap := TouchArea { mouse-cursor: pointer; clicked => { Games.input("select",i); } }
         }
     }
-    if !root.hub: Rectangle {
+    if Games.page == "breaker": Rectangle {
         y: 40px * root.s; height: 366px * root.s;
         Label { x: 9px * root.s; y: 0px; width: 140px * root.s; height: 30px * root.s; horizontal-alignment: left; font-size: 13px * root.s; color: root.accents[Games.selected]; text: Games.status; }
         Label { x: 150px * root.s; y: 0px; width: 80px * root.s; height: 30px * root.s; horizontal-alignment: right; font-size: 15px * root.s; text: Games.score; }
@@ -95,4 +162,5 @@ export component GamesView inherits Rectangle {
             }
         }
     }
+    if Games.selected == 1 && !root.hub: QuizView { y: 40px * root.s; height: 366px * root.s; s: root.s; }
 }

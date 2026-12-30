@@ -1,8 +1,10 @@
 //! Shared handheld games. Slint owns input and the timer, never the playback queue.
 mod breaker;
+mod quiz;
 use crate::{library::Track, ui::Games};
 use image::{Rgb, RgbImage};
 use slint::{Image, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
+use std::collections::{BTreeSet, HashMap};
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -12,12 +14,31 @@ use std::{
 pub(crate) struct Context<'a> {
     pub tracks: &'a [Track],
     pub current: Option<&'a Track>,
+    pub smart: &'a HashMap<crate::library::statistics::SmartPlaylist, Vec<PathBuf>>,
+    pub missing: Option<&'a BTreeSet<PathBuf>>,
+    pub volume: f32,
+    pub playing: bool,
+    pub other_media: bool,
+}
+impl Context<'_> {
+    fn available(&self, t: &Track) -> bool {
+        !self.missing.is_some_and(|paths| paths.contains(&t.path))
+    }
+}
+
+pub(crate) enum Request {
+    Pause,
+    Resume,
+    Favorite(PathBuf),
+    Play(PathBuf),
 }
 
 pub(crate) struct Arcade {
     scores: [i32; 3],
     file: PathBuf,
     last: Instant,
+    pub request: Option<Request>,
+    quiz: Option<quiz::Quiz>,
     breaker: Option<breaker::Breaker>,
 }
 
@@ -32,6 +53,8 @@ impl Arcade {
             file,
             scores,
             last: Instant::now(),
+            request: None,
+            quiz: None,
             breaker: None,
         }
     }
@@ -48,6 +71,7 @@ impl Arcade {
         }
     }
     fn menu(&mut self, g: &Games, active: bool) {
+        self.quiz = None;
         self.breaker = None;
         g.set_active(active);
         g.set_ticking(false);
@@ -67,6 +91,9 @@ impl Arcade {
         }
         let hub = g.get_page() == "hub";
         if matches!(key, "close" | "back") {
+            if let Some(quiz) = &mut self.quiz {
+                self.request = quiz.finish(&ctx);
+            }
             self.save(&g);
             self.menu(&g, key == "back" && !hub);
             return;
@@ -76,11 +103,18 @@ impl Arcade {
                 "select" => value as i32,
                 "go" => g.get_selected(),
                 "up" | "down" => {
-                    g.set_selected(0);
+                    g.set_selected(
+                        (g.get_selected() + if key == "up" { -1 } else { 1 }).rem_euclid(2),
+                    );
                     return;
                 }
                 _ => return,
             };
+            if index == 1 {
+                g.set_selected(index);
+                self.quiz = Some(quiz::Quiz::new(&g));
+                return;
+            }
             if index != 0 {
                 return;
             }
@@ -88,6 +122,16 @@ impl Arcade {
             g.set_page("breaker".into());
             self.breaker = Some(breaker::Breaker::new(&ctx));
             self.last = Instant::now();
+        }
+        if let Some(quiz) = &mut self.quiz {
+            self.request = quiz.input(&g, key, value, &ctx);
+            if g.get_page() == "results" {
+                self.save(&g);
+                if matches!(self.request, Some(Request::Play(_))) {
+                    self.menu(&g, false);
+                }
+            }
+            return;
         }
         if let Some(game) = &mut self.breaker {
             if !hub && (key == "pause" || (key == "go" && g.get_paused())) && game.lives > 0 {

@@ -378,6 +378,11 @@ mod tests {
     fn records_bounce_collect_and_clear() {
         let ctx = Context {
             tracks: &[],
+            smart: &Default::default(),
+            missing: None,
+            volume: 1.,
+            playing: false,
+            other_media: false,
             current: None,
         };
         let mut game = Breaker::new(&ctx);

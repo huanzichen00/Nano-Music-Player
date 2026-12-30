@@ -81,6 +81,58 @@ fn games_keyboard_workflow() {
     assert!(games.get_paused());
     tap(&ui, Key::Escape);
     assert_eq!(games.get_page(), "hub");
+    type_keys(&ui, "jl");
+    assert_eq!(games.get_page(), "modes");
+    snapshot(&ui, "quiz");
+    tap(&ui, "1");
+    assert_eq!(games.get_prompt(), "Need 4 different song titles");
+    let tracks: Vec<_> = (0..4)
+        .map(|i| {
+            let mut art = std::io::Cursor::new(vec![]);
+            image::RgbImage::from_pixel(18, 18, image::Rgb([20 + i * 60, 99, 165]))
+                .write_to(&mut art, image::ImageFormat::Png)
+                .unwrap();
+            nano_music_player::library::Track {
+                path: dir.path().join(format!("{i}.wav")),
+                title: format!("Song {i}"),
+                album: format!("Album {i}"),
+                artist: "Band".into(),
+                number: 1,
+                genre: String::new(),
+                duration: 120.,
+                artwork: art.into_inner(),
+                lyrics: Default::default(),
+            }
+        })
+        .collect();
+    controller.borrow_mut().state.tracks = tracks;
+    tap(&ui, "3");
+    for _ in 0..4 {
+        assert_eq!(games.get_page(), "question");
+        snapshot(&ui, "question");
+        tap(&ui, "1");
+        assert_eq!(games.get_page(), "answer");
+        tap(&ui, Key::Return);
+    }
+    assert_eq!(games.get_page(), "results");
+    snapshot(&ui, "results");
+    tap(&ui, Key::Escape);
+    {
+        let mut c = controller.borrow_mut();
+        c.state.current = Some(2);
+        c.state.position = 41.;
+        c.state.status = nano_music_player::audio::PlaybackStatus::Playing;
+        c.state.queue.set(vec![3, 2, 1], 2, false);
+    }
+    type_keys(&ui, "l2");
+    assert!(controller.borrow().state.paused);
+    tap(&ui, Key::Escape);
+    {
+        let c = controller.borrow();
+        assert!(!c.state.paused);
+        assert_eq!(c.state.position, 41.);
+        assert_eq!(c.state.queue.current(), Some(2));
+    }
     tap(&ui, Key::Escape);
     assert!(!games.get_active());
     assert_eq!(ui.get_selected(), 5);

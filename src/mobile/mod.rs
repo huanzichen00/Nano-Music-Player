@@ -111,12 +111,41 @@ type ControllerHandle = Rc<RefCell<Controller>>;
 
 impl Controller {
     fn game_event(&mut self, ui: &MobileWindow, key: &str, value: f32) {
+        use crate::shared::games::Request;
         let ctx = crate::shared::games::Context {
             tracks: &self.tracks,
             current: self.playback.current.and_then(|id| self.tracks.get(id)),
+            playing: self.playback.should_play(),
+            other_media: self.playback.interrupted(),
+            volume: if self.muted { 0. } else { self.volume },
+            missing: None,
+            smart: &self.smart_playlists,
         };
         self.games
             .input(ui.global::<crate::ui::Games>(), key, value, ctx);
+        let Some(request) = self.games.request.take() else {
+            return;
+        };
+        match request {
+            Request::Pause => self.set_playing(ui, false),
+            Request::Resume => self.set_playing(ui, true),
+            Request::Play(path) => {
+                if let Some(id) = self.tracks.iter().position(|t| t.path == path) {
+                    self.select_at(ui, 0, vec![id]);
+                }
+            }
+            Request::Favorite(path) => {
+                let old = self.ratings.get(&path).copied().unwrap_or(0);
+                if self.ratings_ready && (old == 5 || self.statistics.rate(&path, 5, old).is_ok()) {
+                    self.ratings.insert(path, 5);
+                    ui.global::<crate::ui::Games>()
+                        .set_prompt("Rated 5 stars".into());
+                } else {
+                    ui.global::<crate::ui::Games>()
+                        .set_prompt("Could not save rating".into());
+                }
+            }
+        }
     }
 
     fn new(storage: Storage) -> Result<Self, String> {
@@ -639,8 +668,16 @@ impl Controller {
     }
 
     fn command(&mut self, ui: &MobileWindow, command: &str) {
-        if ui.global::<crate::ui::Games>().get_active() && matches!(command, "back" | "home") {
-            return self.game_event(ui, "close", 0.);
+        if ui.global::<crate::ui::Games>().get_active()
+            && matches!(
+                command,
+                "back" | "home" | "play" | "pause" | "toggle" | "next" | "previous"
+            )
+        {
+            self.game_event(ui, "close", 0.);
+            if matches!(command, "back" | "home") {
+                return;
+            }
         }
         if matches!(command, "back" | "home") {
             if ui.get_api_settings_open() {
@@ -836,6 +873,9 @@ impl Controller {
                 RemoteCommand::SeekTo(seconds) => self.seek(ui, seconds),
             },
             Event::InterruptionBegan { .. } => {
+                if ui.global::<crate::ui::Games>().get_active() {
+                    self.game_event(ui, "close", 0.);
+                }
                 crate::shared::diagnostics::record(
                     "interruption_began",
                     serde_json::json!({"session": self.playback.session, "position": self.playback.position}),

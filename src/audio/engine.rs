@@ -134,11 +134,20 @@ struct EventEnvelope {
 
 impl Default for Engine {
     fn default() -> Self {
+        Self::spawn(None)
+    }
+}
+impl Engine {
+    /// Clip every load at the audio source even when the UI timer is suspended.
+    pub(crate) fn preview(duration: Duration) -> Self {
+        Self::spawn(Some(duration))
+    }
+    fn spawn(limit: Option<Duration>) -> Self {
         let (commands, receiver) = mpsc::channel::<QueuedCommand>();
         let (events, event_receiver) = mpsc::channel();
         let intent = Arc::new(PlaybackIntent::default());
         let worker_intent = Arc::clone(&intent);
-        thread::spawn(move || worker::run(receiver, events, worker_intent));
+        thread::spawn(move || worker::run(receiver, events, worker_intent, limit));
         Self {
             commands,
             events: AudioEvents {
