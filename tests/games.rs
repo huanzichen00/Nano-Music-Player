@@ -147,6 +147,11 @@ fn games_keyboard_workflow() {
     assert_eq!(games.get_rider_phase(), "running");
     tap(&ui, "p");
     assert!(games.get_paused());
+    tap(&ui, Key::RightArrow);
+    assert_eq!(games.get_rider_offset(), 10);
+    snapshot(&ui, "rider-paused");
+    tap(&ui, Key::LeftArrow);
+    assert_eq!(games.get_rider_offset(), 0);
     tap(&ui, "p");
     assert!(!games.get_paused());
     tap(&ui, Key::Escape);
@@ -248,6 +253,7 @@ fn games_keyboard_workflow() {
     tick(0.);
     assert_eq!(games.get_rider_phase(), "finished");
     assert_eq!(games.get_rider_hits(), "4/4");
+    assert_eq!(games.get_rider_accuracy(), "100.0%");
     snapshot(&ui, "rider-results");
     tap(&ui, Key::Escape);
     let best: [i32; 3] =

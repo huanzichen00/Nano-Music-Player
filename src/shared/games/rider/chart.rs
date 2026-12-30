@@ -12,6 +12,12 @@ pub(super) struct Beat {
     pub star: Option<f32>,
 }
 impl Beat {
+    pub fn delayed(mut self, ms: i32) -> Self {
+        let delay = ms as f32 / 1000.;
+        self.time += delay;
+        self.star = self.star.map(|s| s + delay);
+        self
+    }
     pub fn long(self) -> bool {
         self.height >= 60
     }

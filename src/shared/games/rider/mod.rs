@@ -1,6 +1,7 @@
 mod chart;
 mod lyrics;
 mod scene;
+mod timing;
 use super::*;
 use crate::audio::PlaybackStatus;
 use chart::Beat;
@@ -24,6 +25,7 @@ pub(super) struct Rider {
     covered: f32,
     phase: Phase,
     scroll: lyrics::Scroll,
+    timing: timing::Timing,
     paused: bool,
     ended_at: Option<Instant>,
     beats: Vec<Beat>,
@@ -74,7 +76,7 @@ fn theme(track: &Track) -> usize {
 }
 
 impl Rider {
-    pub fn new(ctx: &Context) -> Self {
+    pub fn new(ctx: &Context, offset_ms: i32) -> Self {
         let mut game = Self {
             path: None,
             pending: None,
@@ -107,6 +109,7 @@ impl Rider {
             double_left: 0,
             phase: Phase::Idle,
             scroll: Default::default(),
+            timing: timing::Timing::new(offset_ms),
             covered: 0.,
             paused: false,
             ended_at: None,
@@ -254,6 +257,7 @@ impl Rider {
         }
         self.star_at = None;
         let offset = self.jump_at.take().map(|t| t - beat.time);
+        self.timing.record(offset);
         let miss = match offset {
             None => Some("Miss"),
             Some(d) if d < -0.16 => Some("Too early"),
@@ -313,9 +317,12 @@ impl Rider {
             if self.y == 0. {
                 self.vy = 0.;
             }
-            let first = self.beats.partition_point(|b| b.time < previous - 0.37);
+            let delay = self.timing.ms as f32 / 1000.;
+            let first = self
+                .beats
+                .partition_point(|b| b.time < previous - delay - 0.37);
             for i in first..self.beats.len() {
-                let beat = self.beats[i];
+                let beat = self.beats[i].delayed(self.timing.ms);
                 if beat.time > self.time {
                     break;
                 }
@@ -364,13 +371,13 @@ impl Rider {
                     .ended_at
                     .is_some_and(|t| t.elapsed().as_secs_f32() >= 2.)
             {
-                *self = Self::new(ctx);
+                *self = Self::new(ctx, self.timing.ms);
             }
             return;
         }
         let Some(path) = self.path.as_ref() else {
             if active.is_some() {
-                *self = Self::new(ctx);
+                *self = Self::new(ctx, self.timing.ms);
             } else if self.phase == Phase::Running && !self.paused {
                 self.advance((self.time + dt).min(self.duration));
                 if self.time >= self.duration {
@@ -397,7 +404,7 @@ impl Rider {
         }
         if ctx.position + 0.5 < self.sample || ctx.position > self.sample + 1. {
             // Seeking starts a new attempt at the new location, with a fresh lead-in.
-            *self = Self::new(ctx);
+            *self = Self::new(ctx, self.timing.ms);
             return;
         }
         if self.phase == Phase::Loading || self.pending.is_some() {
@@ -413,6 +420,20 @@ impl Rider {
         }
         self.advance_audio(ctx.position, Instant::now());
     }
+    fn calibrate(&mut self, ms: i32) {
+        let timing = timing::Timing::new(ms);
+        if self.timing.ms == timing.ms {
+            return;
+        }
+        self.timing = timing;
+        // A short lead-in prevents moving an already judged cue back into play.
+        self.start = self.start.max(self.time + 0.65);
+        self.held = false;
+        self.jump_at = None;
+        self.star_at = None;
+        self.flash = 0.;
+    }
+
     pub fn input(&mut self, g: &Games, key: &str, ctx: &Context, dt: f32) -> Option<Request> {
         let mut request = None;
         // Judge both ends of a press at the time of the input, not at the
@@ -439,13 +460,26 @@ impl Rider {
                     return None;
                 }
             }
+            "earlier" | "later" | "reset-sync" | "apply-sync"
+                if self.paused && self.phase == Phase::Running =>
+            {
+                let ms = match key {
+                    "earlier" => self.timing.ms - 10,
+                    "later" => self.timing.ms + 10,
+                    "apply-sync" => self.timing.suggestion().unwrap_or(self.timing.ms),
+                    _ => 0,
+                };
+                self.calibrate(ms);
+            }
             "go" if self.finished() && self.path.is_none() => {
-                *self = Self::new(ctx);
+                *self = Self::new(ctx, self.timing.ms);
                 if self.phase == Phase::Idle {
                     self.practice();
                 }
             }
-            "go" if self.finished() || self.phase == Phase::Failed => *self = Self::new(ctx),
+            "go" if self.finished() || self.phase == Phase::Failed => {
+                *self = Self::new(ctx, self.timing.ms)
+            }
             "go" if self.phase == Phase::Idle => self.practice(),
             "go" | "pause" if self.paused || key == "pause" => {
                 if self.phase != Phase::Running && !self.paused {
@@ -504,11 +538,33 @@ impl Rider {
             }
             .into(),
         );
+        g.set_rider_offset(self.timing.ms);
+        if self.paused {
+            g.set_rider_suggestion(self.timing.suggestion().unwrap_or(self.timing.ms));
+        }
+        g.set_rider_error(if self.feedback == "Perfect" || self.feedback == "Good" {
+            self.timing
+                .last
+                .map(|ms| format!("{ms:+} ms"))
+                .unwrap_or_default()
+                .into()
+        } else {
+            "".into()
+        });
         g.set_rider_points(self.points);
         g.set_rider_stars(self.stars);
         g.set_rider_charge(self.charge);
         g.set_rider_double(self.double_left);
         if self.finished() {
+            let accuracy = if self.attempts == 0 {
+                "—".to_string()
+            } else {
+                format!(
+                    "{:.1}%",
+                    50. * (self.hits + self.perfect) as f32 / self.attempts as f32
+                )
+            };
+            g.set_rider_accuracy(accuracy.into());
             g.set_rider_hits(format!("{}/{}", self.hits, self.attempts).into());
             g.set_rider_perfect(self.perfect);
             g.set_rider_combo(self.best_combo);
@@ -549,7 +605,7 @@ mod tests {
             missing: None,
             position: 0.,
         };
-        let mut run = Rider::new(&ctx);
+        let mut run = Rider::new(&ctx, 0);
         run.practice();
         run
     }
@@ -558,6 +614,33 @@ mod tests {
         while run.time < time {
             run.advance((run.time + 0.04).min(time));
         }
+    }
+
+    #[test]
+    fn calibration_shifts_judgement_without_moving_playback_or_replaying_cues() {
+        let mut run = course();
+        run.calibrate(120);
+        until(&mut run, 1.62);
+        run.jump();
+        run.held = false;
+        until(&mut run, 1.90);
+        assert_eq!(run.timing.last, Some(0));
+        assert_eq!(run.perfect, 1);
+        run.calibrate(500);
+        assert_eq!(run.time, 1.90);
+        assert_eq!(run.timing.ms, 250);
+        until(&mut run, 2.5);
+        assert_eq!(run.attempts, 1);
+        assert_eq!(run.beats[0].time, 1.5);
+        assert_eq!(
+            run.beats
+                .iter()
+                .find(|b| b.time == 12.)
+                .unwrap()
+                .delayed(100)
+                .star,
+            Some(12.6)
+        );
     }
 
     #[test]

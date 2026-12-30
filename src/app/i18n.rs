@@ -41,6 +41,12 @@ impl Language {
 // Keep English source strings as stable catalog keys so call sites can pass the
 // existing UI text directly. Runtime metadata and user-provided text stay untouched.
 const CATALOG: &[(&str, &str, &str)] = &[
+    ("Accuracy", "准确率", "精度"),
+    ("Earlier", "提前", "早める"),
+    ("Later", "延后", "遅らせる"),
+    ("Note timing", "音符时间微调", "ノーツのタイミング"),
+    ("Reset timing", "恢复默认时间", "初期値に戻す"),
+    ("Use suggestion", "使用建议值", "推奨値を使う"),
     ("Tap again", "空中再点", "再タップ"),
     ("Star!", "摘星！", "スター！"),
     ("Stars", "摘星数", "スター数"),

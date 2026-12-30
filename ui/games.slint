@@ -5,6 +5,10 @@ export global Games {
     in-out property <bool> active;
     in-out property <string> page;
     in-out property <string> rider-phase;
+    in-out property <int> rider-offset;
+    in-out property <int> rider-suggestion;
+    in-out property <string> rider-error;
+    in-out property <string> rider-accuracy;
     in-out property <string> rider-lyric;
     in-out property <LyricHighlight> rider-highlight;
     in-out property <float> rider-char-progress;
@@ -110,6 +114,8 @@ export component GamesView inherits Rectangle {
     public function handle(e: KeyEvent) {
         if e.repeat { return; }
         if e.text == Key.Escape || e.text == "h" { Games.input("back",0); }
+        else if Games.page == "rider" && Games.paused && e.text == Key.LeftArrow { Games.input("earlier",1); }
+        else if Games.page == "rider" && Games.paused && e.text == Key.RightArrow { Games.input("later",1); }
         else if e.text == Key.LeftArrow { Games.input("left",1); }
         else if e.text == Key.RightArrow { Games.input("right",1); }
         else if e.text == "j" || e.text == Key.DownArrow { Games.input("down",0); }
@@ -202,17 +208,17 @@ export component GamesView inherits Rectangle {
             Label { x: 131px * root.s; width: 87px * root.s; color: #ff93d7; font-size: 12px * root.s; text: "★ " + I18n.tr("Tap again"); }
         }
         if Games.page == "rider" && Games.rider-phase == "finished": Rectangle {
-            x: 14px * root.s; y: 68px * root.s; width: 212px * root.s; height: 141px * root.s;
+            x: 14px * root.s; y: 68px * root.s; width: 212px * root.s; height: 166px * root.s;
             background: #101225ee; border-radius: 10px * root.s; border-color: #ffffff55; border-width: 1px * root.s;
-            for name[i] in ["Hits","Perfect","Best combo","Stars"]: Rectangle {
+            for name[i] in ["Accuracy","Hits","Perfect","Best combo","Stars"]: Rectangle {
                 y: (6px + 25px * i) * root.s; height: 25px * root.s;
                 Label { x: 14px * root.s; width: 112px * root.s; font-size: 13px * root.s; horizontal-alignment: left; text: I18n.tr(name); }
                 Label { x: 115px * root.s; width: 83px * root.s; font-size: 14px * root.s; horizontal-alignment: right; color: #54eeff;
-                    text: i == 0 ? Games.rider-hits : i == 1 ? Games.rider-perfect + "" : i == 2 ? Games.rider-combo + "" : Games.rider-stars + ""; }
+                    text: [Games.rider-accuracy,Games.rider-hits,Games.rider-perfect + "",Games.rider-combo + "",Games.rider-stars + ""][i]; }
             }
-            Label { y: 106px * root.s; height: 30px * root.s; font-size: 12px * root.s; color: #ffd050; text: I18n.tr(Games.prompt); }
+            Label { y: 131px * root.s; height: 30px * root.s; font-size: 12px * root.s; color: #ffd050; text: I18n.tr(Games.prompt); }
         }
-        if Games.prompt != "" && (Games.page != "rider" || Games.rider-phase != "finished"): Rectangle {
+        if Games.prompt != "" && (Games.page != "rider" || (Games.rider-phase != "finished" && !(Games.paused && Games.rider-phase == "running"))): Rectangle {
             private property <bool> feedback: Games.page == "rider" && Games.rider-phase == "running" && !Games.paused;
             x: 14px * root.s; y: (self.feedback ? 70px : Games.page == "rider" ? 48px : 209px) * root.s;
             width: 212px * root.s; height: (self.feedback ? 31px : 43px) * root.s;
@@ -220,7 +226,7 @@ export component GamesView inherits Rectangle {
             Label {
                 font-size: 13px * root.s;
                 color: !parent.feedback || Games.prompt == "Press at the ring" ? white : Games.prompt == "Star!" ? #ff93d7 : Games.rider-points > 0 ? #ffd050 : #ff8697;
-                text: I18n.tr(Games.prompt) + (parent.feedback && Games.rider-points > 0 ? "  +" + Games.rider-points : "");
+                text: I18n.tr(Games.prompt) + (parent.feedback && Games.rider-points > 0 ? "  +" + Games.rider-points + (Games.rider-error == "" ? "" : "   " + Games.rider-error) : "");
             }
         }
         TouchArea {
@@ -228,6 +234,33 @@ export component GamesView inherits Rectangle {
             pointer-event(e) => {
                 if e.kind == PointerEventKind.down { Games.input("go",1); }
                 else { Games.input("release",0); }
+            }
+        }
+        if Games.page == "rider" && Games.rider-phase == "running" && Games.paused: Rectangle {
+            x: 10px * root.s; y: 49px * root.s; width: 220px * root.s; height: 158px * root.s;
+            background: #13142bf6; border-radius: 13px * root.s; border-color: #ffffff44; border-width: 1px * root.s;
+            TouchArea {}
+            Label { y: 6px * root.s; height: 24px * root.s; font-size: 14px * root.s; text: I18n.tr("Note timing"); }
+            for name[i] in ["Earlier","Later"]: Rectangle {
+                x: (9px + i * 140px) * root.s; y: 34px * root.s; width: 62px * root.s; height: 38px * root.s;
+                background: timing-tap.pressed ? #584b75 : #353452; border-radius: 8px * root.s;
+                Label { font-size: 12px * root.s; text: I18n.tr(name); color: #e1ccff; }
+                timing-tap := TouchArea { clicked => { Games.input(i == 0 ? "earlier" : "later", 1); } }
+            }
+            Label { x: 72px * root.s; y: 34px * root.s; width: 76px * root.s; height: 38px * root.s;
+                font-size: 14px * root.s; color: #65edda; text: (Games.rider-offset > 0 ? "+" : "") + Games.rider-offset + " ms"; }
+            Rectangle {
+                y: 75px * root.s; height: 34px * root.s;
+                private property <bool> suggest: Games.rider-suggestion != Games.rider-offset;
+                Label { font-size: 12px * root.s; color: parent.suggest ? #ffd050 : #c2c7e8;
+                    text: parent.suggest ? I18n.tr("Use suggestion") + "  " + (Games.rider-suggestion > 0 ? "+" : "") + Games.rider-suggestion + " ms" : I18n.tr("Reset timing"); }
+                TouchArea { clicked => { Games.input(parent.suggest ? "apply-sync" : "reset-sync",1); } }
+            }
+            Rectangle {
+                x: 10px * root.s; y: 111px * root.s; width: 200px * root.s; height: 36px * root.s;
+                background: resume.pressed ? #634d87 : #483663; border-radius: 8px * root.s;
+                Label { text: I18n.tr("Resume"); font-size: 14px * root.s; }
+                resume := TouchArea { clicked => { Games.input("go",1); } }
             }
         }
     }

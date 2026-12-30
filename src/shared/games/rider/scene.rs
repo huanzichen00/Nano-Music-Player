@@ -220,8 +220,14 @@ impl Rider {
         landscape(&mut img, theme, t, accent);
         rect(&mut img, 0, 230, 240, 76, DARK);
         rect(&mut img, 0, 228, 240, 4, accent);
-        let from = self.beats.partition_point(|b| b.time < t - 0.64);
-        let visible = self.beats[from..].iter().take_while(|b| b.time < t + 1.65);
+        let ms = self.timing.ms;
+        let from = self
+            .beats
+            .partition_point(|b| b.time < t - ms as f32 / 1000. - 0.74);
+        let visible = self.beats[from..]
+            .iter()
+            .map(|b| b.delayed(ms))
+            .take_while(|b| b.time < t + 1.65);
         let cyan = Rgb([84, 238, 255]);
         let boosted = self.double_left > 0;
         let rail = if boosted { STAR } else { Rgb([86, 75, 129]) };
