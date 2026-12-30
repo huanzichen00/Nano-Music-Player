@@ -230,6 +230,7 @@ pub struct RankedSong {
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ReportFailure {
+    Receipt,
     Invalid,
     Session,
     Transport,

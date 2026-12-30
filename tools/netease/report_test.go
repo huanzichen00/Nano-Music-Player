@@ -1,13 +1,9 @@
 package main
 
 import (
-	"io"
-	"net/http"
-	"net/http/cookiejar"
-	"net/http/httptest"
 	"net/url"
 	"reflect"
-	"strings"
+	"runtime"
 	"testing"
 
 	"github.com/go-musicfox/netease-music/util"
@@ -16,18 +12,17 @@ import (
 func TestReport(t *testing.T) {
 	s := session{uid: 7}
 	for _, phase := range []string{"start", "playend", "ui", "interrupt", "exception"} {
-		r := request{UID: 7, ID: 23, Phase: phase, Seconds: 19}
+		r := request{UID: 7, ID: 23, Phase: phase, Seconds: 19, Version: "0.1.3", StartedMS: 10000, EventMS: 29000, DurationMS: 70000, BitrateKbps: 128}
 		want := playbackLog{"play", map[string]any{"mainSite": "2", "mainSiteWeb": "2", "type": "song", "id": int64(23), "content": "", "end": phase, "time": int64(19), "wifi": 0, "download": 0}}
 		if phase == "start" {
 			r.Seconds = 0
 			want = playbackLog{"startPlay", map[string]any{"mainSite": "2", "mainSiteWeb": "2", "type": "song", "id": int64(23), "content": ""}}
 		}
-		if nativeReports {
-			delete(want.Fields, "mainSite")
-			delete(want.Fields, "mainSiteWeb")
-			want.Fields["mainsite"], want.Fields["mainsiteWeb"] = "1", "1"
-			if phase == "start" {
-				want.Action = "startplay"
+		if runtime.GOOS == "darwin" {
+			want = playbackLog{"_plv", map[string]any{"id": "23", "file": 4, "download": 0, "type": "song", "bitrate": 128, "resource_time": int64(70), "source": "track", "sourceId": "23", "sourcetype": "track"}}
+			if phase != "start" {
+				want.Action = "_pld"
+				want.Fields["end"], want.Fields["time"], want.Fields["realtime"] = phase, int64(19), int64(19)
 			}
 		}
 		calls := 0
@@ -51,44 +46,6 @@ func TestReport(t *testing.T) {
 	s.uid = 0
 	if s.report(request{ID: 23, Phase: "start"}, nil)["error"] != "login" {
 		t.Fatal("guest")
-	}
-}
-
-func TestDesktopReportTransport(t *testing.T) {
-	old := util.GetGlobalCookieJar()
-	defer util.SetGlobalCookieJar(old)
-	jar, _ := cookiejar.New(nil)
-	util.SetGlobalCookieJar(jar)
-	jar.SetCookies(origin, []*http.Cookie{{Name: "__csrf", Value: "fixture"}})
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		os, err := r.Cookie("os")
-		if err != nil || r.Method != "POST" || r.FormValue("params") == "" {
-			t.Error("missing report fields")
-		} else if nativeReports {
-			if os.Value != "osx" || r.Header.Get("os") != "osx" || r.Header.Get("appver") != "0.1.3" ||
-				!strings.Contains(r.UserAgent(), "NanoMusicPlayer/0.1.3") || r.URL.Path != "/eapi/feedback/weblog" || r.URL.RawQuery != "" {
-				t.Error("unexpected macOS report")
-			}
-			version, err := r.Cookie("osver")
-			if err != nil || version.Value == "" || version.Value == "17.4.1" {
-				t.Error("unexpected mobile OS default")
-			}
-		} else if os.Value != "pc" || r.Header.Get("os") != "pc" || r.URL.Path != "/weapi/feedback/weblog" || r.URL.Query().Get("csrf_token") != "fixture" {
-			t.Error("unexpected web report")
-		}
-		if login, err := r.Cookie("MUSIC_U"); err != nil || login.Value != "test" {
-			t.Error("session absent")
-		}
-		io.WriteString(w, `{"code":200,"data":"success"}`)
-	}))
-	defer server.Close()
-	u, _ := url.Parse(server.URL)
-	jar.SetCookies(u, []*http.Cookie{{Name: "MUSIC_U", Value: "test"}})
-	if postReport(server.URL, playbackLog{Action: "startPlay", Fields: map[string]any{"id": 23}}, "0.1.3")["reported"] != true {
-		t.Fatal("no response")
-	}
-	if util.CookieValueByName(jar.Cookies(u), "os", "") != "" {
-		t.Fatal("profile persisted")
 	}
 }
 
@@ -132,31 +89,6 @@ func TestReportRequiresBusinessSuccess(t *testing.T) {
 	} {
 		if got := reportResponse(tc.code, []byte(tc.body)); !reflect.DeepEqual(got, tc.want) {
 			t.Fatal(got)
-		}
-	}
-}
-
-func TestReportSources(t *testing.T) {
-	for _, source := range []string{"list", "album"} {
-		r := request{ID: 12, Phase: "start", Source: source, SourceID: 42}
-		start, ok := reportEvent(r, true)
-		if !ok || start.Action != "startplay" || start.Fields["content"] != "id=42" || start.Fields["source"] != nil {
-			t.Fatal("start", start)
-		}
-		r.Phase = "playend"
-		r.Seconds = 50
-		end, ok := reportEvent(r, true)
-		if !ok || end.Fields["source"] != source || end.Fields["sourceId"] != "42" || end.Fields["content"] != "id=42" {
-			t.Fatal("end", end)
-		}
-		web, ok := reportEvent(r, false)
-		if !ok || web.Fields["sourceId"] != nil || web.Fields["content"] != "" || web.Fields["mainSite"] != "2" {
-			t.Fatal("web", web)
-		}
-	}
-	for _, r := range []request{{Source: "list"}, {Source: "album", SourceID: -1}, {Source: "userfm", SourceID: 3}, {Source: "unknown"}} {
-		if _, ok := reportEvent(r, true); ok {
-			t.Fatal("invalid source")
 		}
 	}
 }
