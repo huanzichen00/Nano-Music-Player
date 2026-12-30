@@ -251,7 +251,10 @@ impl Rider {
             // Only playable cues should pulse the timing ring. Background
             // transients still appear in the waveform beneath the rail.
             if beat.height > 0 && beat.time >= self.start {
-                for cue in [Some(beat.time), beat.star].into_iter().flatten() {
+                for cue in [Some(beat.time), beat.release, beat.star]
+                    .into_iter()
+                    .flatten()
+                {
                     if t >= cue {
                         pulse = f32::max(pulse, 1. - (t - cue) * 6.);
                     }
@@ -283,7 +286,21 @@ impl Rider {
                     rect(&mut img, wall + i, y + 6 + i.abs() + j * 10, 1, 3, DARK);
                 }
             }
-            if beat.long() {
+            if let Some(at) = beat.release {
+                let end = (HERO + (at - t) * SPEED).round() as i32;
+                rect(&mut img, x, 248, end - x, 6, cyan);
+                for (radius, fill) in [
+                    (9i32, DARK),
+                    (7, Rgb([114, 255, 203])),
+                    (4, DARK),
+                    (2, WHITE),
+                ] {
+                    for dy in -radius..=radius {
+                        let w = radius - dy.abs();
+                        rect(&mut img, end - w, 251 + dy, 2 * w + 1, 1, fill);
+                    }
+                }
+            } else if beat.long() {
                 rect(&mut img, x, 248, 26, 6, cyan);
                 rect(&mut img, x + 24, 245, 3, 12, cyan);
             }

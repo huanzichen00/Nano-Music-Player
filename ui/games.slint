@@ -13,6 +13,8 @@ export global Games {
     in-out property <LyricHighlight> rider-highlight;
     in-out property <float> rider-char-progress;
     in-out property <int> rider-stars;
+    in-out property <int> rider-releases;
+    in-out property <bool> rider-tail-ahead;
     in-out property <int> rider-charge;
     in-out property <int> rider-double;
     in-out property <int> rider-points;
@@ -205,18 +207,19 @@ export component GamesView inherits Rectangle {
             border-radius: 8px * root.s; background: #101225cf;
             Label { x: 4px * root.s; width: 60px * root.s; color: #ffd050; font-size: 12px * root.s; text: "●  " + I18n.tr("Tap"); }
             Label { x: 63px * root.s; width: 69px * root.s; color: #54eeff; font-size: 12px * root.s; text: "●━  " + I18n.tr("Hold"); }
-            Label { x: 131px * root.s; width: 87px * root.s; color: #ff93d7; font-size: 12px * root.s; text: "★ " + I18n.tr("Tap again"); }
+            Label { x: 131px * root.s; width: 87px * root.s; color: Games.rider-tail-ahead ? #72ffcb : #ff93d7;
+                font-size: 12px * root.s; text: Games.rider-tail-ahead ? "◇ " + I18n.tr("Release") : "★ " + I18n.tr("Tap again"); }
         }
         if Games.page == "rider" && Games.rider-phase == "finished": Rectangle {
-            x: 14px * root.s; y: 68px * root.s; width: 212px * root.s; height: 166px * root.s;
+            x: 14px * root.s; y: 53px * root.s; width: 212px * root.s; height: 191px * root.s;
             background: #101225ee; border-radius: 10px * root.s; border-color: #ffffff55; border-width: 1px * root.s;
-            for name[i] in ["Accuracy","Hits","Perfect","Best combo","Stars"]: Rectangle {
+            for name[i] in ["Accuracy","Hits","Perfect","Best combo","Stars","Releases"]: Rectangle {
                 y: (6px + 25px * i) * root.s; height: 25px * root.s;
                 Label { x: 14px * root.s; width: 112px * root.s; font-size: 13px * root.s; horizontal-alignment: left; text: I18n.tr(name); }
                 Label { x: 115px * root.s; width: 83px * root.s; font-size: 14px * root.s; horizontal-alignment: right; color: #54eeff;
-                    text: [Games.rider-accuracy,Games.rider-hits,Games.rider-perfect + "",Games.rider-combo + "",Games.rider-stars + ""][i]; }
+                    text: [Games.rider-accuracy,Games.rider-hits,Games.rider-perfect + "",Games.rider-combo + "",Games.rider-stars + "",Games.rider-releases + ""][i]; }
             }
-            Label { y: 131px * root.s; height: 30px * root.s; font-size: 12px * root.s; color: #ffd050; text: I18n.tr(Games.prompt); }
+            Label { y: 156px * root.s; height: 30px * root.s; font-size: 12px * root.s; color: #ffd050; text: I18n.tr(Games.prompt); }
         }
         if Games.prompt != "" && (Games.page != "rider" || (Games.rider-phase != "finished" && !(Games.paused && Games.rider-phase == "running"))): Rectangle {
             private property <bool> feedback: Games.page == "rider" && Games.rider-phase == "running" && !Games.paused;
@@ -225,7 +228,7 @@ export component GamesView inherits Rectangle {
             background: #101225e8; border-radius: 10px * root.s; border-color: #ffffff55; border-width: 1px * root.s;
             Label {
                 font-size: 13px * root.s;
-                color: !parent.feedback || Games.prompt == "Press at the ring" ? white : Games.prompt == "Star!" ? #ff93d7 : Games.rider-points > 0 ? #ffd050 : #ff8697;
+                color: !parent.feedback || Games.prompt == "Press at the ring" ? white : Games.prompt == "Clean release" ? #72ffcb : Games.prompt == "Star!" ? #ff93d7 : Games.rider-points > 0 ? #ffd050 : #ff8697;
                 text: I18n.tr(Games.prompt) + (parent.feedback && Games.rider-points > 0 ? "  +" + Games.rider-points + (Games.rider-error == "" ? "" : "   " + Games.rider-error) : "");
             }
         }

@@ -40,6 +40,8 @@ pub(super) struct Rider {
     vy: f32,
     held: bool,
     jump_at: Option<f32>,
+    released_at: Option<f32>,
+    releases: i32,
     held_for: f32,
     feedback: &'static str,
     points: i32,
@@ -92,6 +94,8 @@ impl Rider {
             vy: 0.,
             held: false,
             jump_at: None,
+            released_at: None,
+            releases: 0,
             held_for: 0.,
             feedback: "",
             points: 0,
@@ -207,6 +211,9 @@ impl Rider {
                 };
                 pattern.iter().map(move |&(offset, height)| Beat {
                     time: bar as f32 * 6. + offset,
+                    release: (height == 65 && bar >= 2).then_some(
+                        bar as f32 * 6. + offset + if offset == 0. { 0.24 } else { 0.29 },
+                    ),
                     star: (bar >= 2 && (offset == 0. || offset == 3.)).then_some(
                         bar as f32 * 6. + offset + if height == 65 { 0.5 } else { 0.375 },
                     ),
@@ -245,8 +252,15 @@ impl Rider {
         } else if self.y == 0. && self.vy == 0. {
             self.held = true;
             self.jump_at = Some(self.time);
+            self.released_at = None;
             self.held_for = 0.;
             self.vy = 417.;
+        }
+    }
+    fn release(&mut self) {
+        if self.held {
+            self.released_at = Some(self.time);
+            self.held = false;
         }
     }
     fn judge(&mut self, beat: Beat) {
@@ -281,6 +295,13 @@ impl Rider {
             self.perfect += i32::from(perfect);
             self.feedback = if perfect { "Perfect" } else { "Good" };
             self.points = (if perfect { 100 } else { 50 }) + 5 * self.combo.min(20);
+            if let (Some(target), Some(actual)) = (beat.release, self.released_at)
+                && (actual - target).abs() <= 0.055
+            {
+                self.releases += 1;
+                self.points += 50;
+                self.feedback = "Clean release";
+            }
             if doubled {
                 self.points *= 2;
             } else if perfect {
@@ -297,6 +318,7 @@ impl Rider {
             self.vy = 0.;
             self.held = false;
             self.jump_at = None;
+            self.released_at = None;
             self.star_at = None;
             return;
         }
@@ -430,6 +452,7 @@ impl Rider {
         self.start = self.start.max(self.time + 0.65);
         self.held = false;
         self.jump_at = None;
+        self.released_at = None;
         self.star_at = None;
         self.flash = 0.;
     }
@@ -499,7 +522,7 @@ impl Rider {
             "go" if self.phase == Phase::Running => {
                 self.jump();
             }
-            "release" => self.held = false,
+            "release" => self.release(),
             _ => return None,
         }
         if key != "tick" {
@@ -552,6 +575,8 @@ impl Rider {
             "".into()
         });
         g.set_rider_points(self.points);
+        g.set_rider_releases(self.releases);
+        g.set_rider_tail_ahead(self.next_bonus_is_release());
         g.set_rider_stars(self.stars);
         g.set_rider_charge(self.charge);
         g.set_rider_double(self.double_left);
@@ -585,6 +610,33 @@ impl Rider {
         );
         g.set_ticking(true);
         g.set_frame(frame(&self.render()));
+    }
+
+    fn next_bonus_is_release(&self) -> bool {
+        let ms = self.timing.ms;
+        let from = self
+            .beats
+            .partition_point(|b| b.time < self.time - ms as f32 / 1000. - 0.70);
+        // Bonus windows finish before the next jump. Keep the previous
+        // star's hint until it is collected or its input window closes.
+        for beat in self.beats[from..].iter().map(|b| b.delayed(ms)) {
+            if beat.time > self.time + 0.75 {
+                break;
+            }
+            if beat.time < self.start {
+                continue;
+            }
+            if beat.release.is_some_and(|at| at >= self.time) {
+                return true;
+            }
+            if beat
+                .star
+                .is_some_and(|at| self.collected != Some(at) && at + 0.085 >= self.time)
+            {
+                return false;
+            }
+        }
+        false
     }
 }
 
@@ -682,6 +734,35 @@ mod tests {
         for theme in 0..4 {
             run.theme = theme;
             assert_eq!(run.render().dimensions(), (240, 306));
+        }
+    }
+
+    #[test]
+    fn timed_release_rewards_only_a_real_key_up_on_a_successful_hold() {
+        for (press, release, bonus) in [
+            (12., Some(12.24), true),
+            (12., Some(12.17), false),
+            (12., Some(12.32), false),
+            (12., None, false),
+            (12.12, Some(12.24), false),
+        ] {
+            let mut r = course();
+            until(&mut r, press);
+            r.jump();
+            if let Some(at) = release {
+                until(&mut r, at);
+                r.release();
+                until(&mut r, 12.33);
+                r.release(); // duplicate events cannot overwrite the first release
+            }
+            until(&mut r, 12.40);
+            assert_eq!(r.releases, i32::from(bonus));
+            if press == 12. {
+                assert_eq!(r.combo, 1);
+                assert_eq!(r.score, if bonus { 155 } else { 105 });
+            } else {
+                assert_eq!(r.score, 0);
+            }
         }
     }
 

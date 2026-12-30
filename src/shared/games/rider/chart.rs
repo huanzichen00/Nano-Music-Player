@@ -8,6 +8,8 @@ pub(super) struct Beat {
     pub time: f32,
     pub height: i32,
     pub power: f32,
+    // Optional release cue on the same audio timeline as the head and star.
+    pub release: Option<f32>,
     // Optional second input on an actual offbeat during this jump.
     pub star: Option<f32>,
 }
@@ -15,6 +17,7 @@ impl Beat {
     pub fn delayed(mut self, ms: i32) -> Self {
         let delay = ms as f32 / 1000.;
         self.time += delay;
+        self.release = self.release.map(|s| s + delay);
         self.star = self.star.map(|s| s + delay);
         self
     }
@@ -289,8 +292,16 @@ fn segment(
             height = if long { 65 } else { 14 + (power * 18.) as i32 };
             *ready = origin + i + recovery;
         }
+        let time = (origin + i) as f32 / HZ as f32 + energy[i].onset;
+        // A half-beat must leave room for the minimum hold and the full
+        // release window before contact. Leave unmetered holds alone.
+        let release = pulses[i / HZ]
+            .map(|p| p.period / (2 * HZ) as f32)
+            .filter(|d| long && height > 0 && (0.20..=0.30).contains(d))
+            .map(|d| time + d);
         beats.push(Beat {
-            time: (origin + i) as f32 / HZ as f32 + energy[i].onset,
+            time,
+            release,
             height,
             power,
             star: None,
@@ -302,6 +313,16 @@ fn segment(
         let beat = beats[i];
         if beat.height == 0 {
             continue;
+        }
+        // Prefer a real accent (including swung offbeats) over the estimate.
+        if beat.long() {
+            beats[i].release = beats[i + 1..]
+                .iter()
+                .take_while(|b| b.time <= beat.time + 0.30)
+                .filter(|b| b.time >= beat.time + 0.20 && b.power >= 0.65)
+                .max_by(|a, b| a.power.total_cmp(&b.power))
+                .map(|b| b.time)
+                .or(beat.release);
         }
         let (early, late) = if beat.long() {
             (0.45, 0.61)
@@ -315,7 +336,7 @@ fn segment(
             .max_by(|a, b| a.power.total_cmp(&b.power))
             .map(|b| b.time);
     }
-    // Extra peaks were visible only to match stars across the seam.
+    // Extra peaks were visible only to match bonus cues across the seam.
     beats.retain(|b| b.time < (origin + span.end) as f32 / HZ as f32);
     beats
 }
@@ -444,17 +465,33 @@ mod tests {
     }
 
     #[test]
+    fn release_follows_the_local_half_beat_but_prefers_a_recorded_accent() {
+        let mut e = vec![Energy::default(); SEGMENT];
+        for i in (50..750).step_by(25) {
+            e[i].low = 1.;
+        }
+        e[214].high = 0.80;
+        let run = jumps(&e, 0);
+        assert!(run.iter().any(|b| b.release == Some(b.time + 0.25)));
+        let swung = run.iter().find(|b| b.time == 4.).unwrap();
+        assert_eq!(swung.release, Some(4.28));
+        assert_eq!(swung.delayed(-100).release, Some(4.28 - 0.1));
+    }
+
+    #[test]
     fn star_and_recovery_cross_the_section_boundary_without_duplicate_notes() {
         let mut e = vec![Energy::default(); SEGMENT + 200];
         e[791].low = 1.;
+        e[803].high = 0.85;
         e[816].high = 0.8;
         let mut ready = 24;
         let a = segment(&e, 0, 0..SEGMENT, &mut ready);
         let b = segment(&e[600..], 600, 200..e.len() - 600, &mut ready);
         assert_eq!(a.len(), 1);
+        assert_eq!(a[0].release, Some(16.06));
         assert_eq!(a[0].star, Some(16.32));
-        assert_eq!(b.len(), 1);
-        assert_eq!(b[0].height, 0);
+        assert_eq!(b.len(), 2);
+        assert!(b.iter().all(|b| b.height == 0));
     }
 
     #[test]
@@ -468,6 +505,7 @@ mod tests {
         e[169].high = 0.12;
         let run = jumps(&e, 0);
         assert_eq!(run.len(), 3);
+        assert!(run.iter().all(|b| b.release.is_none()));
         assert_eq!(run[0].star, Some(1.36));
         assert_eq!(run[1].star, Some(2.5));
         assert_eq!(run[2].star, None);

@@ -167,6 +167,7 @@ fn games_keyboard_workflow() {
         (18000, 1, 12000i16),
         (18400, 1, 11500),
         (19000, 882, 500),
+        (19260, 1, 11000),
         (19500, 1, 11000),
         (20000, 1, 12000),
         (21000, 1, 12000),
@@ -212,6 +213,7 @@ fn games_keyboard_workflow() {
     tap(&ui, " ");
     tick(18.32);
     assert_eq!(games.get_prompt(), "Perfect");
+    assert!(!games.get_rider_tail_ahead());
     assert_eq!(
         games.get_rider_lyric(),
         "Across the sky, another little spark"
@@ -221,6 +223,7 @@ fn games_keyboard_workflow() {
     tick(18.4);
     tap(&ui, " ");
     assert_eq!(games.get_rider_stars(), 1);
+    assert!(games.get_rider_tail_ahead());
     assert_eq!(games.get_rider_charge(), 2);
     assert_eq!(games.get_score(), 180);
     snapshot(&ui, "rider-star");
@@ -229,10 +232,16 @@ fn games_keyboard_workflow() {
     assert!(games.get_rider_lyric().is_empty());
     ui.window()
         .dispatch_event(WindowEvent::KeyPressed { text: " ".into() });
-    tick(19.21);
+    tick(19.08);
+    assert!(games.get_rider_tail_ahead());
+    snapshot(&ui, "rider-hold");
+    tick(19.26);
     ui.window()
         .dispatch_event(WindowEvent::KeyReleased { text: " ".into() });
     tick(19.4);
+    assert_eq!(games.get_rider_releases(), 1);
+    assert_eq!(games.get_prompt(), "Clean release");
+    snapshot(&ui, "rider-release");
     tick(19.5);
     tap(&ui, " ");
     assert_eq!(games.get_rider_stars(), 2);
@@ -248,7 +257,7 @@ fn games_keyboard_workflow() {
     tick(21.35);
     assert_eq!(games.get_rider_double(), 4);
     assert_eq!(games.get_rider_points(), 240);
-    assert_eq!(games.get_score(), 720);
+    assert_eq!(games.get_score(), 770);
     controller.borrow_mut().state.current = None;
     tick(0.);
     assert_eq!(games.get_rider_phase(), "finished");
@@ -258,7 +267,7 @@ fn games_keyboard_workflow() {
     tap(&ui, Key::Escape);
     let best: [i32; 3] =
         serde_json::from_slice(&fs::read(dir.path().join("game-scores.json")).unwrap()).unwrap();
-    assert_eq!(best[2], 720);
+    assert_eq!(best[2], 770);
     tap(&ui, Key::Escape);
     assert!(!games.get_active());
     assert_eq!(ui.get_selected(), 5);
