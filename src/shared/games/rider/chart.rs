@@ -65,6 +65,7 @@ pub(super) fn analyze(path: &Path, position: f32, tx: SyncSender<Section>) -> Op
     let coefficient = |hz: f32| 1. - (-std::f32::consts::TAU * hz / rate as f32).exp();
     let (low_mix, mid_mix) = (coefficient(160.), coefficient(2400.));
     let mut previous_level = 0.;
+    let mut previous_attack = (0., 0usize);
     let mut filters = vec![(0., 0.); channels];
     let mut energy = Vec::with_capacity(SEGMENT + 2 * CONTEXT);
     let mut ready = 24;
@@ -105,7 +106,15 @@ pub(super) fn analyze(path: &Path, position: f32, tx: SyncSender<Section>) -> Op
                 break;
             }
             let peak = rises.iter().copied().fold(0., f32::max);
-            let onset = rises.iter().position(|&r| r >= 0.6 * peak).unwrap_or(0) as f32 * 0.002;
+            let first_rise = rises.iter().position(|&r| r >= 0.6 * peak).unwrap_or(0);
+            // A bass hit starting in the last 8 ms can peak in the next
+            // frame. Look back one raw frame, never chain corrections.
+            let onset = if previous_attack.1 >= 6 && previous_attack.0 > 0.65 * peak {
+                (previous_attack.1 as f32 - 10.) * 0.002
+            } else {
+                first_rise as f32 * 0.002
+            };
+            previous_attack = (peak, first_rise);
             energy.push(Energy {
                 onset,
                 low: (level.low / read as f32).sqrt(),
@@ -273,9 +282,13 @@ fn segment(
         }
     }
     let mut beats = Vec::new();
+    let mut owned = 0;
     for (i, power, long) in candidates {
         if i < span.start || i >= span.end + HZ {
             continue;
+        }
+        if i < span.end {
+            owned += 1;
         }
         let recovery = if long { 46 } else { 33 };
         let mut height = 0;
@@ -336,8 +349,9 @@ fn segment(
             .max_by(|a, b| a.power.total_cmp(&b.power))
             .map(|b| b.time);
     }
-    // Extra peaks were visible only to match bonus cues across the seam.
-    beats.retain(|b| b.time < (origin + span.end) as f32 / HZ as f32);
+    // Assign by peak frame. A lookahead peak's refined time can be just
+    // before this seam, but the next section still owns that cue.
+    beats.truncate(owned);
     beats
 }
 
@@ -346,28 +360,42 @@ mod tests {
     use super::*;
     #[test]
     fn decoder_tracks_impulses_between_analysis_frames_across_sections() {
-        // One impulse at each millisecond phase within a 20 ms frame.
+        check_onsets(&[16000]);
+    }
+
+    #[test]
+    fn bass_attacks_straddling_frames_and_section_seams_appear_once() {
+        let bass: Vec<_> = (0..8820)
+            .map(|n| {
+                let t = n as f32 / 44100.;
+                (16000. * (-25. * t).exp() * (std::f32::consts::TAU * 100. * t).sin()) as i16
+            })
+            .collect();
+        check_onsets(&bass);
+    }
+
+    fn check_onsets(signal: &[i16]) {
+        // All 20 millisecond phases, including 15.995 s before the seam.
         let mut wav = include_bytes!("../../../../tests/fixtures/quiet.wav")[..44].to_vec();
         let bytes = 22u32 * 44100 * 2;
         wav[4..8].copy_from_slice(&(bytes + 36).to_le_bytes());
         wav[40..44].copy_from_slice(&bytes.to_le_bytes());
         wav.resize(44 + bytes as usize, 0);
-        let times: Vec<_> = (0..20).map(|i| 1000 + i * 1001).collect();
+        let times: Vec<_> = (0..20).map(|i| 980 + i * 1001).collect();
         for &ms in &times {
             let start = 44 + ms * 44100 / 1000 * 2;
-            wav[start..start + 2].copy_from_slice(&16000i16.to_le_bytes());
+            for (sample, bytes) in signal.iter().zip(wav[start..].chunks_exact_mut(2)) {
+                bytes.copy_from_slice(&sample.to_le_bytes());
+            }
         }
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("clicks.wav");
         std::fs::write(&path, wav).unwrap();
         let (tx, rx) = std::sync::mpsc::sync_channel(3);
         analyze(&path, 0., tx).unwrap();
-        let run: Vec<_> = rx
-            .into_iter()
-            .flat_map(|s| s.beats)
-            .filter(|b| b.height > 0)
-            .collect();
+        let run: Vec<_> = rx.into_iter().flat_map(|s| s.beats).collect();
         assert_eq!(run.len(), times.len());
+        assert!(run.iter().all(|b| b.height > 0));
         let errors: Vec<_> = run
             .iter()
             .zip(times)
