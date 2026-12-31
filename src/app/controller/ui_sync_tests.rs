@@ -53,6 +53,15 @@ fn progress_sync_reuses_rows_and_does_not_restart_screen_transitions() {
         assert!((ui.get_progress() - (position / 120.0) as f32).abs() < f32::EPSILON);
     }
     assert_eq!(ui.get_elapsed(), "0:31");
+    assert_eq!(ui.get_remaining(), "−1:29");
+    controller.state.position = 31.25;
+    controller.sync(&ui);
+    assert_eq!(ui.get_elapsed(), "0:31");
+    assert_eq!(ui.get_remaining(), "−1:28");
+    assert_eq!(ui.get_progress(), (31.25 / 120.0) as f32);
+    controller.state.position = 31.0;
+    controller.sync(&ui);
+    assert_eq!(ui.get_remaining(), "−1:29");
     assert_eq!(ui.get_active_lyric(), 1);
     assert!(ui.get_playing());
 }

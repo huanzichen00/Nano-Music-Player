@@ -457,7 +457,7 @@ impl Controller {
             )));
         }
         ui.set_home_page(self.state.home_page as i32);
-        ui.set_clock_text(chrono::Local::now().format("%-I:%M %p").to_string().into());
+
         self.sync_device_status(ui);
         // Publish only the active owner's state. Transient music/podcast flips
         // rebuild the transport buttons and discard an in-progress mouse click.
@@ -554,30 +554,7 @@ impl Controller {
         ui.set_translation_visible(translated);
         ui.set_romaji_visible(romaji);
         ui.set_overlay_visible(self.state.overlay_visible);
-        ui.set_track_count(if self.state.queue.order.is_empty() {
-            "".into()
-        } else {
-            translate(self.state.language, "{0} of {1}")
-                .replace("{0}", &(self.state.queue.position + 1).to_string())
-                .replace("{1}", &self.state.queue.order.len().to_string())
-                .into()
-        });
-        let duration = self.state.duration();
-        ui.set_progress(if duration > 0.0 {
-            (self.state.active_position() / duration).clamp(0.0, 1.0) as f32
-        } else {
-            0.0
-        });
-        ui.set_elapsed(format_time(self.state.active_position()).into());
-        ui.set_duration_seconds(duration as f32);
-        ui.set_duration(format_time(duration).into());
-        ui.set_remaining(
-            format!(
-                "−{}",
-                format_time((duration - self.state.active_position()).max(0.0))
-            )
-            .into(),
-        );
+        self.time_display.sync(ui, &self.state);
         if screen_changed
             || self.rows_dirty
             || self.last_query != self.state.query
@@ -1152,7 +1129,58 @@ impl Controller {
     }
 }
 
-fn format_time(seconds: f64) -> String {
-    let seconds = seconds.max(0.0) as u64;
+#[derive(Default)]
+pub(super) struct TimeDisplay {
+    minute: Option<i64>,
+    queue: Option<(Language, usize, usize)>,
+    elapsed: Option<u64>,
+    duration: Option<u64>,
+    remaining: Option<u64>,
+}
+
+impl TimeDisplay {
+    fn sync(&mut self, ui: &AppWindow, state: &State) {
+        let now = chrono::Utc::now();
+        let minute = now.timestamp().div_euclid(60);
+        if self.minute.replace(minute) != Some(minute) {
+            ui.set_clock_text(now.with_timezone(&chrono::Local).format("%-I:%M %p").to_string().into());
+        }
+        let queue = (state.language, state.queue.position, state.queue.order.len());
+        if self.queue.replace(queue) != Some(queue) {
+            ui.set_track_count(if queue.2 == 0 {
+                "".into()
+            } else {
+                translate(state.language, "{0} of {1}")
+                    .replace("{0}", &(state.queue.position + 1).to_string())
+                    .replace("{1}", &queue.2.to_string())
+                    .into()
+            });
+        }
+
+        let duration = state.duration();
+        let position = state.active_position();
+        ui.set_progress(if duration > 0.0 {
+            (position / duration).clamp(0.0, 1.0) as f32
+        } else {
+            0.0
+        });
+        ui.set_duration_seconds(duration as f32);
+        // The countdown can tick before elapsed time crosses a whole second.
+        let elapsed = position as u64;
+        let remaining = (duration - position) as u64;
+        let total = duration as u64;
+        if self.elapsed.replace(elapsed) != Some(elapsed) {
+            ui.set_elapsed(format_time(elapsed).into());
+        }
+        if self.duration.replace(total) != Some(total) {
+            ui.set_duration(format_time(total).into());
+        }
+        if self.remaining.replace(remaining) != Some(remaining) {
+            ui.set_remaining(format!("−{}", format_time(remaining)).into());
+        }
+    }
+}
+
+fn format_time(seconds: u64) -> String {
     format!("{}:{:02}", seconds / 60, seconds % 60)
 }
