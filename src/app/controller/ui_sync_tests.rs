@@ -321,3 +321,61 @@ fn estimated_words_respect_unicode_line_boundaries_and_track_end() {
         }
     }
 }
+
+#[test]
+fn navigation_reuses_only_current_list_counts() {
+    i_slint_backend_testing::init_no_event_loop();
+    let dir = tempfile::tempdir().unwrap();
+    let mut c = fixture(dir.path());
+    let ui = AppWindow::new().unwrap();
+    c.initialize(&ui);
+    assert_eq!(c.published_row_count(), Some(21));
+    c.state.navigation.select(20);
+    c.execute(&ui, Action::SelectNext);
+    assert_eq!(c.state.navigation.selected(), 20);
+    c.state.navigation.open(Screen::Search);
+    assert_eq!(c.published_row_count(), None);
+    c.sync(&ui);
+    c.state.query = "Song 01".into();
+    assert_eq!(c.published_row_count(), None);
+    c.execute(&ui, Action::SelectNext);
+    assert_eq!(c.state.navigation.selected(), 0);
+    assert_eq!(c.published_row_count(), Some(1));
+    c.rows_dirty = true;
+    assert_eq!(c.published_row_count(), None);
+    c.state.navigation.open(Screen::NowPlaying);
+    c.sync(&ui);
+    assert_eq!(c.published_row_count(), None);
+}
+
+#[test]
+#[ignore = "manual comparison of desktop selection count paths"]
+fn profile_published_row_count() {
+    i_slint_backend_testing::init_no_event_loop();
+    let dir = tempfile::tempdir().unwrap();
+    let mut c = fixture(dir.path());
+    let template = c.state.tracks[0].clone();
+    c.state.tracks = (0..10_000)
+        .map(|i| Track {
+            artist: format!("Artist {}", i % 500),
+            path: dir.path().join(format!("{i}.wav")),
+            ..template.clone()
+        })
+        .collect();
+    c.state.navigation.open(Screen::Groups(Group::Artists));
+    let ui = AppWindow::new().unwrap();
+    c.initialize(&ui);
+    for cached in [false, true] {
+        let start = std::time::Instant::now();
+        for _ in 0..100 {
+            let controller = std::hint::black_box(&c);
+            let count = if cached {
+                controller.published_row_count().unwrap()
+            } else {
+                controller.state.selection_count()
+            };
+            assert_eq!(count, 500);
+        }
+        eprintln!("published={cached}, 100 counts: {:?}", start.elapsed());
+    }
+}

@@ -1143,9 +1143,18 @@ impl TimeDisplay {
         let now = chrono::Utc::now();
         let minute = now.timestamp().div_euclid(60);
         if self.minute.replace(minute) != Some(minute) {
-            ui.set_clock_text(now.with_timezone(&chrono::Local).format("%-I:%M %p").to_string().into());
+            ui.set_clock_text(
+                now.with_timezone(&chrono::Local)
+                    .format("%-I:%M %p")
+                    .to_string()
+                    .into(),
+            );
         }
-        let queue = (state.language, state.queue.position, state.queue.order.len());
+        let queue = (
+            state.language,
+            state.queue.position,
+            state.queue.order.len(),
+        );
         if self.queue.replace(queue) != Some(queue) {
             ui.set_track_count(if queue.2 == 0 {
                 "".into()

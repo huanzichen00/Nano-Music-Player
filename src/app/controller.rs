@@ -426,6 +426,30 @@ impl Controller {
         }
     }
 
+    // Only list screens whose navigable entries correspond exactly to model rows.
+    // State-only callers still derive counts from their current public fields.
+    fn published_row_count(&self) -> Option<usize> {
+        let screen = &self.state.navigation.current().screen;
+        if self.rows_dirty
+            || self.last_screen.as_ref() != Some(screen)
+            || self.last_query != self.state.query
+        {
+            return None;
+        }
+        match screen {
+            Screen::Groups(_)
+            | Screen::Artist(_)
+            | Screen::Songs(_)
+            | Screen::Search
+            | Screen::LyricSongs
+            | Screen::Videos => Some(self.library_rows.row_count()),
+            Screen::Podcasts(page) if *page != super::navigation::PodcastPage::Playing => {
+                Some(self.library_rows.row_count())
+            }
+            _ => None,
+        }
+    }
+
     pub fn execute(&mut self, ui: &AppWindow, action: Action) {
         if ui.global::<crate::ui::Games>().get_active() {
             match action {
@@ -599,7 +623,11 @@ impl Controller {
         {
             self.update_search_history(&self.state.query.clone(), false);
         }
-        let effects = self.state.apply(action);
+        let row_count = match action {
+            Action::SelectNext | Action::SelectPrevious => self.published_row_count(),
+            _ => None,
+        };
+        let effects = self.state.apply_with_row_count(action, row_count);
         if self.gain_config() != previous_gain {
             self.cancel_gapless_prefetch();
             self.failed_prefetch = None;

@@ -765,6 +765,14 @@ impl State {
     }
 
     pub fn apply(&mut self, action: Action) -> Vec<Effect> {
+        self.apply_with_row_count(action, None)
+    }
+
+    pub(super) fn apply_with_row_count(
+        &mut self,
+        action: Action,
+        row_count: Option<usize>,
+    ) -> Vec<Effect> {
         use Action::*;
         self.remember_video_progress();
         if let Some(effects) = self.apply_podcast(action) {
@@ -834,7 +842,7 @@ impl State {
                 self.navigation.select(order[(index + step) % order.len()]);
             }
             SelectPrevious | SelectNext => {
-                let count = self.selection_count();
+                let count = row_count.unwrap_or_else(|| self.selection_count());
                 if count > 0 {
                     let step = if self.surface() == Surface::Home {
                         2

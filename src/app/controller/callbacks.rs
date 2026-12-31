@@ -280,7 +280,12 @@ pub fn connect(ui: &AppWindow, controller: &Rc<RefCell<Controller>>) {
     ui.on_item_clicked(move |index| {
         if let Some(ui) = weak.upgrade() {
             let mut state = state.borrow_mut();
-            if index >= 0 && (index as usize) < state.state.selection_count() {
+            if index >= 0
+                && (index as usize)
+                    < state
+                        .published_row_count()
+                        .unwrap_or_else(|| state.state.selection_count())
+            {
                 ui.set_keyboard_navigation(false);
                 state.state.navigation.select(index as usize);
                 state.execute(&ui, Action::Activate);
