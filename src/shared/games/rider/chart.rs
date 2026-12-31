@@ -13,6 +13,7 @@ pub(super) struct Beat {
     // Optional second input on an actual offbeat during this jump.
     pub star: Option<f32>,
     pub period: Option<f32>,
+    pub terrain: super::aerial::Terrain,
     pub surge: bool,
     pub extra: [Option<f32>; 8],
 }
@@ -418,6 +419,7 @@ fn segment(
             power,
             star: None,
             period: pulses[i / HZ].map(|p| p.period / HZ as f32),
+            terrain: Default::default(),
             surge: surge[i / HZ],
             extra: [None; 8],
         });
@@ -464,6 +466,7 @@ pub(super) fn link(beats: &mut [Beat], appended_at: usize) {
         .iter()
         .rposition(|b| b.height > 0)
         .unwrap_or(appended_at);
+    let mut index = beats[..from].iter().filter(|b| b.height > 0).count();
     let mut previous = None;
     for next in from..beats.len() {
         if beats[next].height == 0 {
@@ -473,9 +476,16 @@ pub(super) fn link(beats: &mut [Beat], appended_at: usize) {
             continue;
         };
         let gap = beats[next].time - beats[i].time;
+        let step = index % 8;
+        index += 1;
         if !(0.62..=1.55).contains(&gap) {
             continue;
         }
+        let landing = [0, 0, 12, 24, 36, 24, 12, 0][step];
+        beats[i].terrain.gap = gap;
+        beats[i].terrain.landing = landing;
+        beats[i].terrain.air = gap >= 0.76 && ((2..=5).contains(&step) || beats[i].surge);
+        beats[next].terrain.base = landing;
         let (before, after) = beats.split_at_mut(i + 1);
         let head = &mut before[i];
         let accents = &after[..next - i - 1];
@@ -566,6 +576,23 @@ pub(super) fn link(beats: &mut [Beat], appended_at: usize) {
             }
         }
         head.extra = selected;
+    }
+    // A promoted hold shifts contact by 100 ms. Rejoin the preceding
+    // platform as well when the last head in a section becomes a hold.
+    let mut end = None;
+    for (i, b) in beats
+        .iter_mut()
+        .enumerate()
+        .rev()
+        .filter(|(_, b)| b.height > 0)
+    {
+        if let Some(t) = end {
+            b.terrain.width = t - b.contact();
+        }
+        if i < from {
+            break;
+        }
+        end = Some(b.contact());
     }
 }
 

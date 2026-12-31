@@ -4,6 +4,8 @@ const WHITE: Color = Rgb([255, 248, 222]);
 const DARK: Color = Rgb([25, 20, 51]);
 const GOLD: Color = Rgb([255, 208, 80]);
 const STAR: Color = Rgb([255, 121, 207]);
+const VIOLET: Color = Rgb([202, 128, 255]);
+const CORAL: Color = Rgb([255, 86, 102]);
 const PINK: Color = Rgb([255, 70, 116]);
 
 fn sky(theme: usize) -> (Color, Color, Color) {
@@ -72,24 +74,31 @@ impl Rider {
     // Reconstruct the recent arc behind the scarf from vertical velocity.
     // Absolute song time also freezes the trail when playback is paused.
     fn trail(&self, img: &mut RgbImage, boosted: bool) {
-        let tint = if boosted {
+        let tint = if self.flight.diving {
+            CORAL
+        } else if self.flight.gravity > 0. {
+            VIOLET
+        } else if boosted {
             GOLD
         } else if self.held {
             Rgb([97, 245, 255])
         } else {
             PINK
         };
-        let feet = 228 - self.y as i32;
+        let feet = 228 - self.flight.ground - self.y as i32;
         let shadow = 11 - (self.y / 12.) as i32;
-        rect(img, HERO as i32 - shadow, 226, shadow * 2, 2, DARK);
+        rect(
+            img,
+            HERO as i32 - shadow,
+            226 - self.flight.ground,
+            shadow * 2,
+            2,
+            DARK,
+        );
         if self.y < 2. {
             return;
         }
-        let gravity = if self.held && self.vy > 0. {
-            980.
-        } else {
-            1590.
-        };
+        let gravity = self.gravity();
         for step in (0..17).rev() {
             let dt = step as f32 * 2. / SPEED;
             let height = self.y - self.vy * dt - gravity * dt * dt * 0.5;
@@ -97,7 +106,7 @@ impl Rider {
                 continue;
             }
             let x = HERO as i32 - 8 - step * 2;
-            let y = 212 - height as i32;
+            let y = 212 - self.flight.ground - height.min(133.) as i32;
             let w = 1 + (17 - step) / 5;
             let c = mix(DARK, tint, (255 - step * 11) as u16);
             rect(img, x, y - w, 2, w * 2, c);
@@ -360,7 +369,7 @@ impl Rider {
         let ms = self.timing.ms;
         let from = self
             .beats
-            .partition_point(|b| b.time < t - ms as f32 / 1000. - 1.6);
+            .partition_point(|b| b.time < t - ms as f32 / 1000. - 2.1);
         let visible = self.beats[from..]
             .iter()
             .map(|b| b.delayed(ms))
@@ -399,6 +408,44 @@ impl Rider {
                 rect(&mut img, x + i * 4, 281 - h, 2, h, rail);
             }
         }
+        // Deck edges pass the runner at wall contact. Upper decks float
+        // above the baseline, lower ones form solid stairs.
+        for b in visible
+            .clone()
+            .filter(|b| b.height > 0 && b.terrain.landing > 0)
+        {
+            let x = (HERO + (b.contact() - t) * SPEED).round() as i32;
+            let y = 228 - b.terrain.landing;
+            let width = (b.terrain.width * SPEED).round() as i32;
+            let floating = b.terrain.landing >= 24;
+            let edge = if floating { VIOLET } else { accent };
+            rect(
+                &mut img,
+                x,
+                y,
+                width,
+                if floating { 10 } else { 231 - y },
+                DARK,
+            );
+            rect(&mut img, x, y, width, 3, edge);
+            rect(&mut img, x, y, width, 1, WHITE);
+            for dx in (4..width - 4).step_by(12) {
+                rect(&mut img, x + dx, y + 5, 6, 2, mix(DARK, edge, 153));
+            }
+            if floating {
+                for dx in [11, width - 14] {
+                    rect(&mut img, x + dx, y + 10, 4, 3, edge);
+                    rect(
+                        &mut img,
+                        x + dx + 1,
+                        y + 13,
+                        2,
+                        2 + (t * 12.) as i32 % 3,
+                        cyan,
+                    );
+                }
+            }
+        }
         let ring = HERO as i32;
         rect(&mut img, 0, 250, 240, 2, rail);
         disc(&mut img, ring, 251, 12 + (pulse * 3.) as i32, WHITE);
@@ -410,7 +457,7 @@ impl Rider {
             let color = if beat.long() { cyan } else { GOLD };
             let x = (HERO + (beat.time - t) * SPEED).round() as i32;
             let wall = (HERO + (beat.contact() - t) * SPEED).round() as i32;
-            let y = 228 - beat.height;
+            let y = 228 - beat.terrain.base - beat.height;
             glow(&mut img, wall, y + 2, 19, color, 75);
             rect(&mut img, wall - 11, y - 2, 22, beat.height + 2, DARK);
             rect(&mut img, wall - 9, y, 18, beat.height, color);
@@ -435,7 +482,7 @@ impl Rider {
                 rect(
                     &mut img,
                     wall - 7,
-                    225 - 6 * k,
+                    225 - beat.terrain.base - 6 * k,
                     13,
                     2,
                     mix(color, DARK, (98 - k * 9) as u16),
@@ -470,7 +517,21 @@ impl Rider {
                 }
                 let sx = (HERO + (at - t) * SPEED).round() as i32;
                 disc(&mut img, sx, 251, 8, DARK);
-                star(&mut img, sx, 251);
+                match beat.action(at, self.dense) {
+                    aerial::Action::Star => star(&mut img, sx, 251),
+                    aerial::Action::Jump => {
+                        disc(&mut img, sx, 251, 8, VIOLET);
+                        disc(&mut img, sx, 251, 6, DARK);
+                        disc(&mut img, sx, 251, 4, VIOLET);
+                        disc(&mut img, sx, 251, 2, WHITE);
+                    }
+                    aerial::Action::Dive => {
+                        for i in -6i32..=6 {
+                            rect(&mut img, sx + i, 254 - i.abs(), 1, 3, CORAL);
+                        }
+                        rect(&mut img, sx - 1, 244, 3, 10, CORAL);
+                    }
+                }
             }
             if beat.time >= t - 0.12 {
                 disc(&mut img, x, 251, 7, color);
@@ -478,6 +539,20 @@ impl Rider {
             }
         }
         self.trail(&mut img, boosted);
+        if let Some(at) = self.flight.landing_at {
+            let p = (t - at) / 0.24;
+            if (0.0..1.).contains(&p) {
+                for side in [-1, 1] {
+                    for k in 0..5 {
+                        let x = ring + side * (7 + (p * (22. + k as f32 * 6.)) as i32);
+                        let y = 225
+                            - self.flight.ground
+                            - (p * (1. - p) * ((k + 1) * 14) as f32) as i32;
+                        rect(&mut img, x, y, 4, 2, if k % 2 == 0 { CORAL } else { GOLD });
+                    }
+                }
+            }
+        }
         // A star collected right after the fourth hit updates feedback
         // without cancelling the relay celebration.
         if self.relay.celebrate_until > t {
@@ -493,7 +568,7 @@ impl Rider {
             for i in 0..8 {
                 let (dy, dx) = (std::f32::consts::FRAC_PI_4 * i as f32).sin_cos();
                 let x = ring + (dx * radius) as i32;
-                let y = 210 - self.y as i32 + (dy * radius) as i32;
+                let y = 210 - self.flight.ground - self.y as i32 + (dy * radius) as i32;
                 if self.collected.is_some_and(|at| (at - t).abs() < 0.4) && i % 2 == 0 {
                     star(&mut img, x, y);
                 } else {
@@ -503,7 +578,7 @@ impl Rider {
         }
         runner(
             &mut img,
-            228 - self.y as i32,
+            228 - self.flight.ground - self.y as i32,
             t,
             self.y > 0.,
             self.points == 0 && t < self.flash,

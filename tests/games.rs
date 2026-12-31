@@ -323,12 +323,28 @@ fn games_keyboard_workflow() {
         tick(t - 0.2);
         tick(t);
         tap(&ui, " ");
-        tick(t + 0.38);
+        if t == 20. {
+            tick(20.04);
+            snapshot(&ui, "rider-air");
+            tick(20.25);
+            tap(&ui, " ");
+            assert_eq!(games.get_rider_air_jumps(), 1);
+            tick(20.38);
+            snapshot(&ui, "rider-rebound");
+            tick(20.50);
+            tap(&ui, Key::DownArrow);
+            assert_eq!(games.get_rider_dives(), 1);
+            assert_eq!(games.get_rider_stars(), 6);
+            tick(20.64);
+            snapshot(&ui, "rider-dive");
+        } else {
+            tick(t + 0.38);
+        }
     }
     assert_eq!(games.get_prompt(), "Perfect relay!");
     assert_eq!(games.get_rider_progress(), 4);
     assert_eq!(games.get_rider_rounds(), 1);
-    assert_eq!(games.get_score(), 1435);
+    assert_eq!(games.get_score(), 1585);
     tick(21.52);
     snapshot(&ui, "rider-relay-win");
     tap(&ui, Key::Escape);

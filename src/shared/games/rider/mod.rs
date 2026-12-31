@@ -1,3 +1,4 @@
+mod aerial;
 mod chart;
 mod lyrics;
 mod scene;
@@ -57,6 +58,7 @@ const STAR_WINDOW: f32 = 0.085;
 const HIT_WINDOW: f32 = 0.16;
 
 pub(super) struct Rider {
+    flight: aerial::Flight,
     dense: bool,
     relay: Relay,
     path: Option<PathBuf>,
@@ -120,6 +122,7 @@ impl Rider {
     pub fn new(ctx: &Context, offset_ms: i32, dense: bool) -> Self {
         let mut game = Self {
             relay: Relay::default(),
+            flight: Default::default(),
             dense,
             path: None,
             pending: None,
@@ -234,6 +237,7 @@ impl Rider {
             self.sample = ctx.position;
             self.observed = None;
             self.start = self.time + 1.3;
+            self.sync_ground();
             self.phase = Phase::Running;
         }
     }
@@ -262,6 +266,7 @@ impl Rider {
                     ),
                     height,
                     period: None,
+                    terrain: Default::default(),
                     surge: bar == 5 || bar == 8,
                     extra: [None; 8],
                     power: if height == 65 { 1. } else { 0.7 },
@@ -271,7 +276,6 @@ impl Rider {
         chart::link(&mut self.beats, 0);
     }
     // Five perfect hits or bonus stars double the next five wall scores.
-    // The bonus tap is optional and never extends or changes the jump.
     fn energize(&mut self) {
         if self.double_left > 0 {
             return;
@@ -300,6 +304,7 @@ impl Rider {
                 self.points = 75;
                 self.score += self.points;
                 self.feedback = "Star!";
+                self.perform(head, at);
                 self.flash = self.time + 0.48;
                 self.energize();
             }
@@ -328,6 +333,9 @@ impl Rider {
                 {
                     return;
                 }
+            }
+            if let Some(b) = head {
+                self.flight.ground = b.terrain.base;
             }
             self.active_head = head;
             self.held = true;
@@ -394,12 +402,32 @@ impl Rider {
             }
             self.score += self.points;
         }
+        // Crossing the wall changes the collision plane, not world height.
+        if self.y > 0. {
+            self.y = (self.y + (self.flight.ground - beat.terrain.landing) as f32).max(0.);
+            if self.y == 0. {
+                self.land();
+            }
+        }
+        self.flight.ground = beat.terrain.landing;
     }
+    fn sync_ground(&mut self) {
+        let now = self.time - self.timing.ms as f32 / 1000.;
+        let end = self.beats.partition_point(|b| b.time <= now);
+        self.flight.ground = self.beats[..end]
+            .iter()
+            .rev()
+            .find(|b| b.height > 0 && b.contact() <= now)
+            .map_or(0, |b| b.terrain.landing);
+    }
+
     fn advance(&mut self, target: f32) {
         if target - self.time > 0.5 {
             self.combo = 0;
             self.relay.reset();
             self.time = target;
+            self.land();
+            self.sync_ground();
             self.y = 0.;
             self.vy = 0.;
             self.held = false;
@@ -415,15 +443,10 @@ impl Rider {
             if self.held {
                 self.held_for += dt;
             }
-            let gravity = if self.held && self.vy > 0. {
-                980.
-            } else {
-                1590.
-            };
-            self.vy -= gravity * dt;
+            self.vy -= self.gravity() * dt;
             self.y = (self.y + self.vy * dt).max(0.);
             if self.y == 0. {
-                self.vy = 0.;
+                self.land();
             }
             let delay = self.timing.ms as f32 / 1000.;
             let first = self
@@ -434,12 +457,12 @@ impl Rider {
                 if beat.time > self.time {
                     break;
                 }
-                if beat.height > 0
-                    && beat.time >= self.start
-                    && previous < beat.contact()
-                    && beat.contact() <= self.time
-                {
-                    self.judge(beat);
+                if beat.height > 0 && previous < beat.contact() && beat.contact() <= self.time {
+                    if beat.time >= self.start {
+                        self.judge(beat);
+                    } else {
+                        self.flight.ground = beat.terrain.landing;
+                    }
                 }
             }
         }
@@ -547,7 +570,7 @@ impl Rider {
         let mut request = None;
         // Judge both ends of a press at the time of the input, not at the
         // last rendered frame. Practice retains its separate local clock.
-        if matches!(key, "go" | "release")
+        if matches!(key, "go" | "release" | "down")
             && self.path.is_some()
             && self.phase == Phase::Running
             && !self.paused
@@ -614,6 +637,7 @@ impl Rider {
             "go" if self.phase == Phase::Running => {
                 self.jump();
             }
+            "down" if !self.paused && self.phase == Phase::Running => self.dive(),
             "release" => self.release(),
             _ => return None,
         }
@@ -672,8 +696,12 @@ impl Rider {
         g.set_rider_rounds(self.relay.rounds);
         let celebrated = self.time < self.relay.celebrate_until;
         g.set_rider_progress(if celebrated { 4 } else { self.relay.hits });
-        g.set_rider_tail_ahead(self.next_bonus_is_release());
+        let hint = self.next_bonus();
+        g.set_rider_tail_ahead(hint == "Release");
         g.set_rider_stars(self.stars);
+        g.set_rider_air_jumps(self.flight.jumps);
+        g.set_rider_dives(self.flight.dives);
+        g.set_rider_trick(if hint == "Release" { "" } else { hint }.into());
         g.set_rider_charge(self.charge);
         g.set_rider_double(self.double_left);
         if self.finished() {
@@ -708,30 +736,37 @@ impl Rider {
         g.set_frame(frame(&self.render()));
     }
 
-    fn next_bonus_is_release(&self) -> bool {
+    fn next_bonus(&self) -> &'static str {
         let ms = self.timing.ms;
         let from = self
             .beats
             .partition_point(|b| b.time < self.time - ms as f32 / 1000. - 1.6);
-        // Bonus windows finish before the next jump. Keep the previous
-        // star's hint until it is collected or its input window closes.
-        for beat in self.beats[from..].iter().map(|b| b.delayed(ms)) {
-            if beat.time > self.time + 0.75 {
-                break;
-            }
-            if beat.time < self.start {
+        for b in self.beats[from..]
+            .iter()
+            .map(|b| b.delayed(ms))
+            .take_while(|b| b.time <= self.time + 0.75)
+        {
+            if b.height == 0 || b.time < self.start {
                 continue;
             }
-            if beat.release.is_some_and(|at| at >= self.time) {
-                return true;
+            if b.release.is_some_and(|at| at >= self.time) {
+                return "Release";
             }
-            if beat.stars(self.dense).any(|at| {
-                self.collected.is_none_or(|last| at > last) && at + STAR_WINDOW >= self.time
-            }) {
-                return false;
+            if let Some(at) = b
+                .stars(self.dense)
+                .filter(|&at| {
+                    at + STAR_WINDOW >= self.time && self.collected.is_none_or(|t| at > t)
+                })
+                .min_by(f32::total_cmp)
+            {
+                return match b.action(at, self.dense) {
+                    aerial::Action::Jump => "Double jump",
+                    aerial::Action::Dive => "Dive",
+                    _ => "",
+                };
             }
         }
-        false
+        ""
     }
 }
 
@@ -909,6 +944,53 @@ mod tests {
         r.release();
         until(&mut r, 3.32);
         assert_eq!((r.combo, r.perfect), (2, 2));
+    }
+
+    #[test]
+    fn rebound_dive_and_late_rebound_leave_the_next_head_playable() {
+        let mut r = course();
+        r.dense = true;
+        until(&mut r, 4.50);
+        r.jump();
+        r.release();
+        until(&mut r, 4.75);
+        assert_eq!(r.next_bonus(), "Double jump");
+        let height = r.y;
+        r.jump();
+        r.release();
+        until(&mut r, 4.92);
+        assert!(r.y + r.flight.ground as f32 > height);
+        assert_eq!(r.next_bonus(), "Dive");
+        until(&mut r, 5.);
+        r.dive();
+        r.dive();
+        assert!(r.flight.diving);
+        until(&mut r, 5.20);
+        assert_eq!(
+            (r.flight.ground, r.y, r.flight.jumps, r.flight.dives),
+            (12, 0., 1, 1)
+        );
+        until(&mut r, 6.);
+        r.jump();
+        until(&mut r, 6.20);
+        r.release();
+        until(&mut r, 6.58);
+        r.jump();
+        r.release();
+        assert_eq!(r.flight.jumps, 2);
+        until(&mut r, 6.72);
+        if let Some(dir) = std::env::var_os("NANO_GAMES_SNAPSHOTS") {
+            r.render()
+                .save(std::path::PathBuf::from(dir).join("nano-games-rider-steps.png"))
+                .unwrap();
+        }
+        until(&mut r, 7.35);
+        assert_eq!((r.flight.ground, r.y), (24, 0.));
+        until(&mut r, 7.5);
+        r.jump();
+        r.release();
+        until(&mut r, 7.85);
+        assert_eq!((r.flight.ground, r.combo), (36, 3));
     }
 
     #[test]

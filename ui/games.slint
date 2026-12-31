@@ -13,6 +13,9 @@ export global Games {
     in-out property <LyricHighlight> rider-highlight;
     in-out property <float> rider-char-progress;
     in-out property <int> rider-stars;
+    in-out property <int> rider-air-jumps;
+    in-out property <int> rider-dives;
+    in-out property <string> rider-trick;
     in-out property <int> rider-releases;
     in-out property <bool> rider-dense: true;
     in-out property <int> rider-progress;
@@ -211,8 +214,11 @@ export component GamesView inherits Rectangle {
             border-radius: 8px * root.s; background: #101225cf;
             Label { x: 2px * root.s; width: 43px * root.s; color: #ffd050; font-size: 11px * root.s; text: "● " + I18n.tr("Tap"); }
             Label { x: 45px * root.s; width: 50px * root.s; color: #54eeff; font-size: 11px * root.s; text: "●━ " + I18n.tr("Hold"); }
-            Label { x: 96px * root.s; width: 76px * root.s; color: Games.rider-tail-ahead ? #72ffcb : #ff93d7;
-                font-size: 11px * root.s; text: Games.rider-tail-ahead ? "◇ " + I18n.tr("Release") : "★ " + I18n.tr("Tap again"); }
+            Label { x: 92px * root.s; width: 81px * root.s;
+                color: Games.rider-trick == "Dive" ? #ff8a91 : Games.rider-trick != "" ? #dfaeff : Games.rider-tail-ahead ? #72ffcb : #ff93d7;
+                font-size: 11px * root.s; text: Games.rider-trick == "Dive" ? "↓ " + I18n.tr("Dive") :
+                    Games.rider-trick != "" ? I18n.tr("Double jump") :
+                    Games.rider-tail-ahead ? "◇ " + I18n.tr("Release") : "★ " + I18n.tr("Tap again"); }
             for n in 4: Rectangle {
                 x: (175px + 10px * n) * root.s; y: 8px * root.s;
                 width: 7px * root.s; height: 9px * root.s; border-radius: 2px * root.s;
@@ -221,15 +227,15 @@ export component GamesView inherits Rectangle {
             }
         }
         if Games.page == "rider" && Games.rider-phase == "finished": Rectangle {
-            x: 14px * root.s; y: 49px * root.s; width: 212px * root.s; height: 216px * root.s;
+            x: 14px * root.s; y: 49px * root.s; width: 212px * root.s; height: 226px * root.s;
             background: #101225ee; border-radius: 10px * root.s; border-color: #ffffff55; border-width: 1px * root.s;
-            for name[i] in ["Accuracy","Hits","Perfect","Best combo","Stars","Releases","Relays"]: Rectangle {
-                y: (6px + 25px * i) * root.s; height: 25px * root.s;
+            for name[i] in ["Accuracy","Hits","Perfect","Best combo","Stars","Releases","Relays","Air jumps","Dives"]: Rectangle {
+                y: (6px + 21px * i) * root.s; height: 21px * root.s;
                 Label { x: 14px * root.s; width: 112px * root.s; font-size: 13px * root.s; horizontal-alignment: left; text: I18n.tr(name); }
                 Label { x: 115px * root.s; width: 83px * root.s; font-size: 14px * root.s; horizontal-alignment: right; color: #54eeff;
-                    text: [Games.rider-accuracy,Games.rider-hits,Games.rider-perfect + "",Games.rider-combo + "",Games.rider-stars + "",Games.rider-releases + "", Games.rider-rounds + ""][i]; }
+                    text: [Games.rider-accuracy,Games.rider-hits,Games.rider-perfect + "",Games.rider-combo + "",Games.rider-stars + "",Games.rider-releases + "", Games.rider-rounds + "", Games.rider-air-jumps + "", Games.rider-dives + ""][i]; }
             }
-            Label { y: 181px * root.s; height: 30px * root.s; font-size: 12px * root.s; color: #ffd050; text: I18n.tr(Games.prompt); }
+            Label { y: 193px * root.s; height: 30px * root.s; font-size: 12px * root.s; color: #ffd050; text: I18n.tr(Games.prompt); }
         }
         if Games.prompt != "" && (Games.page != "rider" || (Games.rider-phase != "finished" && !(Games.paused && Games.rider-phase == "running"))): Rectangle {
             private property <bool> feedback: Games.page == "rider" && Games.rider-phase == "running" && !Games.paused;
@@ -243,9 +249,16 @@ export component GamesView inherits Rectangle {
             }
         }
         TouchArea {
-            moved => { if Games.page == "breaker" { Games.input("move",self.mouse-x / (1px * root.s)); } }
+            private property <bool> swiped;
+            moved => {
+                if Games.page == "breaker" { Games.input("move",self.mouse-x / (1px * root.s)); }
+                if Games.page == "rider" && self.pressed && !self.swiped && self.mouse-y - self.pressed-y >= 15px * root.s {
+                    self.swiped = true;
+                    Games.input("down",1);
+                }
+            }
             pointer-event(e) => {
-                if e.kind == PointerEventKind.down { Games.input("go",1); }
+                if e.kind == PointerEventKind.down { self.swiped = false; Games.input("go",1); }
                 else { Games.input("release",0); }
             }
         }
