@@ -310,11 +310,24 @@ impl Rider {
             let from = self
                 .beats
                 .partition_point(|b| b.time < self.time - ms as f32 / 1000. - HIT_WINDOW);
-            self.active_head = self.beats[from..]
+            let head = self.beats[from..]
                 .iter()
                 .map(|b| b.delayed(ms))
                 .take_while(|b| b.time <= self.time + HIT_WINDOW)
                 .find(|b| b.height > 0 && b.time >= self.start);
+            // A mistimed tap on a run after landing should not launch a
+            // stray jump. Always give an actual head in range priority.
+            if self.dense && head.is_none() {
+                let now = self.time - ms as f32 / 1000.;
+                let first = self.beats.partition_point(|b| b.time < now - 1.6);
+                if self.beats[first..from]
+                    .iter()
+                    .any(|b| b.height > 0 && b.stars(true).any(|at| (at - now).abs() <= HIT_WINDOW))
+                {
+                    return;
+                }
+            }
+            self.active_head = head;
             self.held = true;
             self.jump_at = Some(self.time);
             self.released_at = None;
@@ -851,6 +864,28 @@ mod tests {
         assert_eq!(r.score, score + 75);
         assert_eq!(r.relay.rounds, 1);
         assert_eq!(r.relay.hits, 1);
+    }
+
+    #[test]
+    fn missed_dense_taps_after_landing_leave_the_next_jump_available() {
+        for hit_first in [false, true] {
+            let mut r = course();
+            r.dense = true;
+            until(&mut r, 1.5);
+            if hit_first {
+                r.jump();
+                r.release();
+            }
+            // Last star at 2.75, next jump at 3.0.
+            until(&mut r, 2.64);
+            r.jump();
+            assert_eq!((r.stars, r.vy), (0, 0.));
+            until(&mut r, 2.9);
+            r.jump();
+            r.release();
+            until(&mut r, 3.3);
+            assert_eq!(r.feedback, "Good");
+        }
     }
 
     #[test]
