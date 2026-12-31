@@ -225,6 +225,7 @@ export component AppWindow inherits Window {
     in property <float> volume: 0.5;
     in property <bool> muted;
     in property <float> progress;
+    in property <float> duration-seconds;
     in property <string> elapsed;
     in property <string> remaining;
     in property <string> duration;
@@ -731,7 +732,7 @@ export component AppWindow inherits Window {
                 navigation-enabled: false;
                 selected: root.previous-selected; selection-visible: root.keyboard-navigation; playing: root.playing; has-track: root.has-track;
                 title: root.track-title; artist: root.track-artist; album: root.track-album; artwork: root.artwork;
-                volume: root.volume; muted: root.muted; progress: root.progress; elapsed: root.elapsed; duration: root.duration; track-count: root.track-count;
+                volume: root.volume; muted: root.muted; duration-seconds: root.duration-seconds; progress: root.progress; elapsed: root.elapsed; duration: root.duration; track-count: root.track-count;
                 shuffle: root.shuffle; repeat-mode: root.repeat-mode;
                 overlay-visible: root.overlay-visible; lyrics-visible: root.lyrics-visible; lyric-lines: root.displayed-lyric-lines; active-lyric: root.active-lyric;
                 lyric-highlight: root.lyric-highlight;
@@ -881,7 +882,7 @@ export component AppWindow inherits Window {
                 title: root.podcast-title; artist: root.podcast-show; album: root.podcast-author; artwork: root.podcast-artwork;
                 has-track: true; playing: root.playing; muted: root.muted; volume: root.volume;
                 selected: root.selected; selection-visible: root.keyboard-navigation;
-                progress: root.progress; elapsed: root.elapsed; duration: root.remaining; track-count: root.podcast-date;
+                duration-seconds: root.duration-seconds; progress: root.progress; elapsed: root.elapsed; duration: root.remaining; track-count: root.podcast-date;
                 overlay-visible: root.podcast-overlay; lyrics-visible: false; repeat-mode: root.podcast-repeat ? "One" : "Off";
                 activated(index) => { root.item-clicked(index); keyboard.focus(); }
                 toggle-overlay => { root.command("toggle_overlay"); keyboard.focus(); }
@@ -902,7 +903,7 @@ export component AppWindow inherits Window {
                 navigation-enabled: root.screen == 2 && !root.reference-open && !root.shortcut-editor-open && !root.deepseek-settings-open && !root.genius-preview-open && !root.practice-open && !root.playlist-editor-open && !root.podcast-subscribe-open;
                 selected: root.selected; selection-visible: root.keyboard-navigation; playing: root.playing; has-track: root.has-track;
                 title: root.track-title; artist: root.track-artist; album: root.track-album; artwork: root.artwork;
-                volume: root.volume; muted: root.muted; progress: root.progress; elapsed: root.elapsed; duration: root.duration; track-count: root.track-count;
+                volume: root.volume; muted: root.muted; duration-seconds: root.duration-seconds; progress: root.progress; elapsed: root.elapsed; duration: root.duration; track-count: root.track-count;
                 shuffle: root.shuffle; repeat-mode: root.repeat-mode;
                 overlay-visible: root.overlay-visible; lyrics-visible: root.lyrics-visible; lyric-lines: root.displayed-lyric-lines; active-lyric: root.active-lyric;
                 lyric-highlight: root.lyric-highlight;

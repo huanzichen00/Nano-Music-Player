@@ -1759,7 +1759,14 @@ fn actual_slint_key_capture_search_focus_scroll_and_display_modes() {
 
 #[test]
 fn playback_sliders_keep_the_grab_offset_and_ignore_stationary_presses() {
-    i_slint_backend_testing::init_no_event_loop();
+    slint::platform::set_platform(Box::new(i_slint_backend_testing::TestingBackend::new(
+        i_slint_backend_testing::TestingBackendOptions {
+            renderer_name: Some("software".into()),
+            mock_time: true,
+            ..Default::default()
+        },
+    )))
+    .unwrap();
     let ui = AppWindow::new().unwrap();
     ui.set_screen(2);
     ui.set_has_track(true);
@@ -1774,6 +1781,23 @@ fn playback_sliders_keep_the_grab_offset_and_ignore_stationary_presses() {
     let volumes = Rc::new(RefCell::new(Vec::new()));
     let received = volumes.clone();
     ui.on_volume_changed(move |v| received.borrow_mut().push(v));
+
+    let hover = |x, y| {
+        ui.window().dispatch_event(WindowEvent::PointerMoved {
+            position: display_point(&ui, x, y),
+        });
+        ui.window().take_snapshot().unwrap()
+    };
+    let idle = hover(120., 160.);
+    let unknown = hover(70., 121.);
+    assert!(unknown.as_bytes() == idle.as_bytes());
+    ui.set_duration_seconds(240.);
+    let first = hover(70., 121.);
+    let second = hover(170., 121.);
+    assert!(first.as_bytes() != idle.as_bytes());
+    assert!(second.as_bytes() != first.as_bytes());
+    assert!(hover(120., 160.).as_bytes() == idle.as_bytes());
+    assert!(seeks.borrow().is_empty());
 
     click(&ui, 128.0, 121.0);
     click(&ui, 34.0, 413.0);

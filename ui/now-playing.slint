@@ -71,6 +71,7 @@ export component NowPlayingView inherits Rectangle {
     in property <float> volume;
     in property <bool> muted;
     in property <float> progress;
+    in property <float> duration-seconds;
     in property <string> elapsed;
     in property <string> duration;
     in property <string> track-count;
@@ -154,7 +155,23 @@ export component NowPlayingView inherits Rectangle {
             Rectangle {
                 x: 0px; y: 0px; width: parent.width; height: 60px * root.s; background: @linear-gradient(180deg, #d7daed88, #8a92b655);
                 Text { x: 9px * root.s; y: 7px * root.s; width: 54px * root.s; height: 18px * root.s; text: root.elapsed; font-size: 12px * root.s; font-weight: 700; color: white; }
-                Text { x: 60px * root.s; y: 3px * root.s; width: parent.width - 120px * root.s; height: 18px * root.s; text: root.track-count; font-size: 11px * root.s; font-weight: 600; horizontal-alignment: center; color: white; }
+                if seek-slider.previewing && root.duration-seconds > 0: Rectangle {
+                    x: (parent.width - self.width) / 2; y: 3px * root.s;
+                    width: 82px * root.s; height: 21px * root.s;
+                    background: #111b30e6; border-radius: 8px * root.s;
+                    private property <int> target: floor(root.duration-seconds * seek-slider.preview-value);
+                    Text {
+                        text: floor(parent.target / 60) + ":" + (mod(parent.target, 60) < 10 ? "0" : "") + mod(parent.target, 60);
+                        color: #a4efff; font-size: 13px * root.s; font-weight: 700;
+                        horizontal-alignment: center; vertical-alignment: center;
+                    }
+                }
+                if seek-slider.previewing && root.duration-seconds > 0: Rectangle {
+                    x: seek-slider.x + seek-slider.handle-center(seek-slider.preview-value) - self.width / 2;
+                    y: 24px * root.s; width: 3px * root.s; height: 6px * root.s;
+                    background: #a4efff; border-radius: 1px * root.s;
+                }
+                Text { visible: !seek-slider.previewing || root.duration-seconds <= 0; x: 60px * root.s; y: 3px * root.s; width: parent.width - 120px * root.s; height: 18px * root.s; text: root.track-count; font-size: 11px * root.s; font-weight: 600; horizontal-alignment: center; color: white; }
                 Text { x: parent.width - 63px * root.s; y: 7px * root.s; width: 54px * root.s; height: 18px * root.s; text: root.duration; horizontal-alignment: right; font-size: 12px * root.s; font-weight: 700; color: white; }
                 for point in root.practice-markers: Rectangle {
                     visible: root.practice-available && root.practice-enabled;

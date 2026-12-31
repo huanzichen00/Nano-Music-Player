@@ -569,6 +569,7 @@ impl Controller {
             0.0
         });
         ui.set_elapsed(format_time(self.state.active_position()).into());
+        ui.set_duration_seconds(duration as f32);
         ui.set_duration(format_time(duration).into());
         ui.set_remaining(
             format!(
