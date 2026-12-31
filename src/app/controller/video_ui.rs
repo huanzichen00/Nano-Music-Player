@@ -65,8 +65,6 @@ impl Controller {
                         self.state.remove_video(&path);
                         if active_removed {
                             self.pending_media = None;
-                            self.pending_subtitle = None;
-                            self.pending_seek = None;
                             let _ = self
                                 .video_engine
                                 .send(crate::video::engine::Command::Stop { handoff: 0 });

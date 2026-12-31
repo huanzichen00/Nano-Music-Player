@@ -9,10 +9,13 @@ pub(super) enum PendingMedia {
     Music {
         handoff: u64,
         command: AudioCommand,
+        seek: Option<f64>,
     },
     Video {
         handoff: u64,
         command: crate::video::engine::Command,
+        seek: Option<f64>,
+        subtitle: crate::video::subtitles::SubtitlePreference,
     },
 }
 
@@ -20,7 +23,6 @@ impl Controller {
     pub(super) fn media_error(&mut self, message: String) {
         self.practice.cancel();
         self.pending_media = None;
-        self.pending_seek = None;
         match self.state.playback_owner() {
             PlaybackOwner::Video { .. } => self.state.video_status = crate::video::Status::Error,
             PlaybackOwner::Podcast(_) => self.state.podcasts.status = PlaybackStatus::Error,
@@ -109,10 +111,10 @@ impl Controller {
             AudioCommand::LoadWithGain { .. } | AudioCommand::LoadAt { .. }
         ) {
             self.handoff += 1;
-            self.pending_seek = None;
             self.cancel_gapless_prefetch();
             self.pending_media = Some(PendingMedia::Music {
                 handoff: self.handoff,
+                seek: None,
                 command,
             });
             if self.podcast_deletion_pending() {
@@ -124,8 +126,10 @@ impl Controller {
                 self.media_error(error);
             }
         } else if self.pending_media.is_some() {
-            if let AudioCommand::Seek(seconds) = command {
-                self.pending_seek = Some(seconds);
+            if let (Some(PendingMedia::Music { seek, .. }), AudioCommand::Seek(seconds)) =
+                (&mut self.pending_media, command)
+            {
+                *seek = Some(seconds);
             }
             // Pause and volume are read from authoritative reducer state at the acknowledgement.
         } else if let Err(error) = self.engine.send(command) {
@@ -279,13 +283,14 @@ impl Controller {
             self.leave_podcast();
             self.playback_session = None;
             self.media.clear();
-            self.pending_subtitle = Some(self.state.video_subtitles.get(&video.path));
+            let subtitle = self.state.video_subtitles.get(&video.path);
             self.subtitle_tracks.clear();
             self.handoff += 1;
             self.cancel_gapless_prefetch();
-            self.pending_seek = None;
             self.pending_media = Some(PendingMedia::Video {
                 handoff: self.handoff,
+                seek: None,
+                subtitle,
                 command,
             });
             if self.podcast_deletion_pending() {
@@ -296,13 +301,25 @@ impl Controller {
             }) {
                 self.media_error(error);
             }
-        } else if self.pending_media.is_some() {
-            match command {
-                Command::Seek { seconds, .. } => self.pending_seek = Some(seconds),
-                Command::Subtitle { preference, .. } => {
-                    self.pending_subtitle = Some(preference);
+        } else if let Some(pending) = &mut self.pending_media {
+            if let PendingMedia::Video {
+                seek,
+                subtitle,
+                command: Command::Load { generation, .. },
+                ..
+            } = pending
+            {
+                match command {
+                    Command::Seek {
+                        seconds,
+                        generation: target,
+                    } if target == *generation => *seek = Some(seconds),
+                    Command::Subtitle {
+                        preference,
+                        generation: target,
+                    } if target == *generation => *subtitle = preference,
+                    _ => {}
                 }
-                _ => {}
             }
         } else if let Err(error) = self.video_engine.send(command) {
             self.media_error(error);
@@ -314,7 +331,13 @@ impl Controller {
         {
             return;
         }
-        let Some(PendingMedia::Video { mut command, .. }) = self.pending_media.take() else {
+        let Some(PendingMedia::Video {
+            mut command,
+            seek,
+            subtitle,
+            ..
+        }) = self.pending_media.take()
+        else {
             return;
         };
         if let crate::video::engine::Command::Load {
@@ -326,7 +349,7 @@ impl Controller {
         {
             *volume = self.state.effective_volume();
             *paused = self.state.video_paused;
-            if let Some(seconds) = self.pending_seek.take() {
+            if let Some(seconds) = seek {
                 *start = seconds;
             }
         }
@@ -334,13 +357,12 @@ impl Controller {
             self.media_error(error);
             return;
         }
-        if let Some(preference) = self.pending_subtitle.take()
-            && let Err(error) = self
-                .video_engine
-                .send(crate::video::engine::Command::Subtitle {
-                    generation: self.state.video_generation,
-                    preference,
-                })
+        if let Err(error) = self
+            .video_engine
+            .send(crate::video::engine::Command::Subtitle {
+                generation: self.state.video_generation,
+                preference: subtitle,
+            })
         {
             self.media_error(error);
         }
@@ -351,7 +373,12 @@ impl Controller {
         {
             return;
         }
-        let Some(PendingMedia::Music { mut command, .. }) = self.pending_media.take() else {
+        let Some(PendingMedia::Music {
+            mut command,
+            mut seek,
+            ..
+        }) = self.pending_media.take()
+        else {
             return;
         };
         if let AudioCommand::Load { volume, paused, .. }
@@ -363,7 +390,7 @@ impl Controller {
         }
         if let AudioCommand::LoadAt { start, speed, .. } = &mut command {
             *speed = self.state.podcasts.speed;
-            if let Some(seconds) = self.pending_seek.take() {
+            if let Some(seconds) = seek.take() {
                 *start = seconds;
             }
         }
@@ -371,7 +398,7 @@ impl Controller {
             self.media_error(error);
             return;
         }
-        if let Some(seconds) = self.pending_seek.take() {
+        if let Some(seconds) = seek {
             self.send_music(AudioCommand::Seek(seconds));
         }
         self.schedule_gapless_prefetch();

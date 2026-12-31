@@ -88,8 +88,6 @@ pub struct Controller {
     subtitle_tracks: Vec<crate::video::engine::SubtitleTrack>,
     subtitle_cursor: usize,
     pending_media: Option<PendingMedia>,
-    pending_subtitle: Option<crate::video::subtitles::SubtitlePreference>,
-    pending_seek: Option<f64>,
     handoff: u64,
     last_landscape: bool,
     last_video_generation: u64,
@@ -353,8 +351,6 @@ impl Controller {
             subtitle_tracks: Vec::new(),
             subtitle_cursor: 0,
             pending_media: None,
-            pending_subtitle: None,
-            pending_seek: None,
             handoff: 0,
             last_landscape: false,
             last_video_generation: 0,
@@ -902,6 +898,48 @@ mod subtitle_import_controller_tests {
             video_codec: "h264".into(),
             audio_codec: None,
         }
+    }
+
+    #[test]
+    fn pending_video_only_accepts_its_own_seek_and_subtitle() {
+        use crate::video::{engine::Command, subtitles::SubtitlePreference};
+        let directory = tempfile::tempdir().unwrap();
+        let mut controller = Controller::new(directory.path().into());
+        controller.state.video_active = true;
+        controller.state.video_generation = 8;
+        controller.pending_media = Some(PendingMedia::Video {
+            handoff: 4,
+            command: Command::Load {
+                generation: 8,
+                video: video(directory.path().join("movie.mp4"), "Movie"),
+                start: 0.,
+                volume: 1.,
+                paused: true,
+            },
+            seek: None,
+            subtitle: SubtitlePreference::Automatic,
+        });
+        for generation in [8, 7] {
+            controller.send_video(Command::Seek {
+                generation,
+                seconds: generation as f64,
+            });
+            controller.send_video(Command::Subtitle {
+                generation,
+                preference: SubtitlePreference::Embedded(generation as i64),
+            });
+        }
+        controller.send_music(AudioCommand::Seek(99.));
+        assert!(matches!(
+            controller.pending_media,
+            Some(PendingMedia::Video {
+                seek: Some(8.),
+                subtitle: SubtitlePreference::Embedded(8),
+                ..
+            })
+        ));
+        controller.media_error("canceled".into());
+        assert!(controller.pending_media.is_none());
     }
 
     #[test]

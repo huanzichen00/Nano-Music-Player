@@ -100,7 +100,6 @@ impl Controller {
                 if self.state.podcasts.active == Some(id) {
                     self.leave_podcast();
                     self.pending_media = None;
-                    self.pending_seek = None;
                     self.handoff += 1;
                     self.podcasts.deleting = Some((self.handoff, id));
                     if let Err(e) = self.engine.send(AudioCommand::Stop {
@@ -778,6 +777,7 @@ mod tests {
         assert_eq!(c.state.position, 42.0);
         c.pending_media = Some(PendingMedia::Music {
             handoff: 9,
+            seek: None,
             command: AudioCommand::Pause(false),
         });
         c.podcast_audio_event(&progress(AUDIO_ID, 200.0));
@@ -872,7 +872,11 @@ mod tests {
         assert!(c.podcast_deletion_pending());
         assert!(matches!(
             c.pending_media,
-            Some(PendingMedia::Music { handoff: 8, .. })
+            Some(PendingMedia::Music {
+                handoff: 8,
+                seek: None,
+                ..
+            })
         ));
         c.podcast_audio_event(&AudioEvent::Stopped { handoff: 6 });
         assert!(c.podcast_deletion_pending());

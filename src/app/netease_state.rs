@@ -231,7 +231,10 @@ impl State {
     }
 
     pub fn netease_lyrics_active(&self) -> bool {
-        matches!(self.playback_owner(), super::state::PlaybackOwner::NetEase(_))
+        matches!(
+            self.playback_owner(),
+            super::state::PlaybackOwner::NetEase(_)
+        )
     }
 
     pub(super) fn toggle_netease_lyrics(&mut self, mode: LyricMode) {

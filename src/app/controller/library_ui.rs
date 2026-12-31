@@ -201,7 +201,6 @@ impl Controller {
             self.handoff += 1;
             if matches!(self.pending_media, Some(PendingMedia::Music { .. })) {
                 self.pending_media = None;
-                self.pending_seek = None;
             }
             let _ = self.engine.send(AudioCommand::Stop {
                 handoff: self.handoff,

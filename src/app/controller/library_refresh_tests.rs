@@ -126,11 +126,14 @@ fn missing_previous_music_does_not_stop_or_cancel_the_podcast_or_video_owner() {
             controller.state.podcasts.status = PlaybackStatus::Playing;
             controller.pending_media = Some(PendingMedia::Music {
                 handoff: 9,
+                seek: None,
                 command: AudioCommand::Pause(false),
             });
         } else {
             controller.pending_media = Some(PendingMedia::Video {
                 handoff: 9,
+                seek: None,
+                subtitle: Default::default(),
                 command: crate::video::engine::Command::Pause {
                     generation: 1,
                     paused: false,

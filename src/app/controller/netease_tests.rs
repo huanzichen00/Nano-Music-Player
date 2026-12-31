@@ -378,12 +378,12 @@ fn desktop_search_queue_and_late_media_respect_the_selected_song() {
         .unwrap();
     let path = file.path().to_owned();
     receive(&c, &ui, active, Event::Audio(file, 128));
-    assert_eq!(c.borrow().pending_seek, Some(0.125));
     assert!(c.borrow().state.paused && path.is_file());
     assert!(matches!(
         c.borrow().pending_media,
         Some(PendingMedia::Music {
             command: AudioCommand::LoadWithGain { paused: true, .. },
+            seek: Some(0.125),
             ..
         })
     ));
@@ -1789,7 +1789,13 @@ fn queue_resume_requires_same_account_and_explicit_play_and_keeps_slots() {
         .unwrap();
     receive(&c, &ui, token, Event::Audio(file, 128));
     let mut controller = c.borrow_mut();
-    assert_eq!(controller.pending_seek, Some(0.125));
+    assert!(matches!(
+        controller.pending_media,
+        Some(PendingMedia::Music {
+            seek: Some(0.125),
+            ..
+        })
+    ));
     let state = &mut controller.state;
     let ids = |s: &crate::app::state::State| {
         s.queue

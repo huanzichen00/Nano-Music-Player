@@ -438,7 +438,6 @@ impl Controller {
             if !self.state.video_active && self.state.podcasts.active.is_none() {
                 self.handoff += 1;
                 self.pending_media = None;
-                self.pending_seek = None;
                 let _ = self.engine.send(AudioCommand::Stop {
                     handoff: self.handoff,
                 });
@@ -529,7 +528,6 @@ impl Controller {
         self.playback_session = None;
         self.media.invalidate();
         self.pending_media = None;
-        self.pending_seek = None;
         self.handoff += 1;
         self.last_track = None;
         self.artwork.clear();
@@ -576,8 +574,10 @@ impl Controller {
                     volume: self.state.effective_volume(),
                     paused: self.state.paused,
                 });
-                if self.state.position > 0.0 {
-                    self.pending_seek = Some(self.state.position);
+                if self.state.position > 0.0
+                    && let Some(PendingMedia::Music { seek, .. }) = &mut self.pending_media
+                {
+                    *seek = Some(self.state.position);
                 }
             }
             Event::Artwork(data) => {

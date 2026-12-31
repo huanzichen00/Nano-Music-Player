@@ -64,9 +64,9 @@ fn audio_event_guards_preserve_the_active_owner_and_pause_intent() {
         if pending {
             controller.pending_media = Some(PendingMedia::Music {
                 handoff: 11,
+                seek: Some(12.5),
                 command: AudioCommand::Pause(false),
             });
-            controller.pending_seek = Some(12.5);
         }
         for event in [
             progress(event_id, 99.0, Instant::now()),
@@ -96,7 +96,16 @@ fn audio_event_guards_preserve_the_active_owner_and_pause_intent() {
             Duration::ZERO
         );
         assert_eq!(controller.pending_media.is_some(), pending);
-        assert_eq!(controller.pending_seek, pending.then_some(12.5));
+        assert_eq!(
+            matches!(
+                controller.pending_media,
+                Some(PendingMedia::Music {
+                    seek: Some(12.5),
+                    ..
+                })
+            ),
+            pending
+        );
     }
 
     let directory = tempfile::tempdir().unwrap();
@@ -143,35 +152,40 @@ fn stale_and_wrong_owner_acknowledgements_preserve_pending_handoffs() {
     let mut controller = fixture(directory.path());
     controller.pending_media = Some(PendingMedia::Music {
         handoff: 20,
+        seek: Some(17.0),
         command: AudioCommand::Pause(false),
     });
-    controller.pending_seek = Some(17.0);
-    controller.pending_subtitle = Some(SubtitlePreference::Off);
     controller.finish_music_handoff(19);
     controller.finish_video_handoff(20);
     assert!(matches!(
         controller.pending_media,
-        Some(PendingMedia::Music { handoff: 20, .. })
+        Some(PendingMedia::Music {
+            handoff: 20,
+            seek: Some(17.0),
+            ..
+        })
     ));
-    assert_eq!(controller.pending_seek, Some(17.0));
-    assert_eq!(controller.pending_subtitle, Some(SubtitlePreference::Off));
 
     controller.pending_media = Some(PendingMedia::Video {
         handoff: 21,
+        seek: Some(23.0),
+        subtitle: SubtitlePreference::Off,
         command: crate::video::engine::Command::Pause {
             generation: 4,
             paused: false,
         },
     });
-    controller.pending_seek = Some(23.0);
     controller.finish_video_handoff(20);
     controller.finish_music_handoff(21);
     assert!(matches!(
         controller.pending_media,
-        Some(PendingMedia::Video { handoff: 21, .. })
+        Some(PendingMedia::Video {
+            handoff: 21,
+            seek: Some(23.0),
+            subtitle: SubtitlePreference::Off,
+            ..
+        })
     ));
-    assert_eq!(controller.pending_seek, Some(23.0));
-    assert_eq!(controller.pending_subtitle, Some(SubtitlePreference::Off));
 }
 
 #[test]
@@ -252,6 +266,7 @@ fn prefetch_failure_requires_both_the_current_track_id_and_token() {
         controller.state.current = Some(current);
         controller.pending_media = pending.then_some(PendingMedia::Music {
             handoff: 12,
+            seek: None,
             command: AudioCommand::Pause(false),
         });
         controller.handle_audio_event(
