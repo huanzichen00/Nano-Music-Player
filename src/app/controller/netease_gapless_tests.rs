@@ -255,6 +255,7 @@ fn rider_waits_for_current_cloud_audio_and_follows_gapless_switch() {
     tick();
     assert_eq!(games.get_rider_phase(), "loading");
     assert_eq!(games.get_track(), "测试曲 1 · 示例乐队");
+    games.invoke_input("demo".into(), 1.);
     {
         let mut ctrl = c.borrow_mut();
         ctrl.netease.file = Some(buffered_song());
@@ -296,6 +297,7 @@ fn rider_waits_for_current_cloud_audio_and_follows_gapless_switch() {
     games.invoke_input("go".into(), 1.);
     wait_for_chart();
     assert_eq!(games.get_track(), "测试曲 2 · 示例乐队");
+    assert!(games.get_rider_demo());
     assert!(
         rx.try_recv().is_err(),
         "analysis must not request another download"

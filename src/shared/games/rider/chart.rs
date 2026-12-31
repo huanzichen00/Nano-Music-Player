@@ -755,6 +755,20 @@ mod tests {
             assert_eq!(r.perfect, times.len() as i32);
             assert_eq!(r.releases, releases);
             assert!(stars >= r.hits - 1);
+            // An automated run on the original chart must match the
+            // reference presses even as FEVER rewrites future runs.
+            let mut demo = course();
+            demo.start = 0.;
+            demo.dense = true;
+            demo.beats = split;
+            demo.set_demo(true);
+            until(&mut demo, 16.);
+            assert_eq!(
+                (demo.perfect, demo.releases, demo.stars, demo.score),
+                (r.perfect, releases, stars, r.score),
+                "{bpm} BPM"
+            );
+            assert_eq!((demo.flight.jumps, demo.flight.dives), (jumps, dives));
             if bpm == 120 {
                 assert_eq!((r.hits, base_stars, r.releases), (16, 41, 4));
                 assert!(r.stars > 41);

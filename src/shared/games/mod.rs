@@ -80,6 +80,9 @@ impl Arcade {
         }
     }
     pub fn save(&mut self, g: &Games) {
+        if self.rider.as_ref().is_some_and(rider::Rider::used_demo) {
+            return;
+        }
         let best = &mut self.scores[g.get_selected() as usize];
         if g.get_score() > *best {
             *best = g.get_score();
@@ -100,6 +103,7 @@ impl Arcade {
         g.set_paused(false);
         g.set_page("hub".into());
         g.set_frame(Image::default());
+        g.set_rider_demo(false);
         g.set_rider_lyric("".into());
         g.set_rider_highlight(Default::default());
         g.set_best(ModelRc::new(VecModel::from(self.scores.to_vec())));

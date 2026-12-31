@@ -142,6 +142,27 @@ fn games_keyboard_workflow() {
     assert_eq!(games.get_page(), "rider");
     assert_eq!(games.get_rider_phase(), "idle");
     snapshot(&ui, "rider");
+    // Touch-only entry can also start a demo with no song selected.
+    let size = ui.window().size().to_logical(ui.window().scale_factor());
+    let scale = ui.get_display_scale();
+    let display_top = size.height - ui.get_content_height() / 2.
+        + if ui.get_device_mode() {
+            36. - 296. * 76.5 / 39.6 / 2.
+        } else {
+            -216.
+        } * scale;
+    let position =
+        slint::LogicalPosition::new(size.width / 2. + 56. * scale, display_top + 46. * scale);
+    let button = slint::platform::PointerEventButton::Left;
+    ui.window()
+        .dispatch_event(WindowEvent::PointerPressed { position, button });
+    ui.window()
+        .dispatch_event(WindowEvent::PointerReleased { position, button });
+    assert!(games.get_rider_demo());
+    assert_eq!(games.get_rider_phase(), "running");
+    tap(&ui, Key::Escape);
+    tap(&ui, Key::Return);
+    assert!(!games.get_rider_demo());
     tap(&ui, " ");
     assert!(games.get_ticking());
     assert_eq!(games.get_rider_phase(), "running");
@@ -348,6 +369,61 @@ fn games_keyboard_workflow() {
     tick(21.52);
     snapshot(&ui, "rider-relay-win");
     tap(&ui, Key::Escape);
+    let manual_best = fs::read(dir.path().join("game-scores.json")).unwrap();
+
+    // A full run without gameplay keys, including a seek, a paused hold,
+    // an accidental release, and multiple cues in a single tick.
+    controller.borrow_mut().state.position = 16.4;
+    tap(&ui, Key::Return);
+    tap(&ui, "a");
+    let join = || {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        while games.get_rider_phase() == "loading" && std::time::Instant::now() < deadline {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            tick(16.4);
+        }
+        assert_eq!(games.get_rider_phase(), "running");
+        assert!(games.get_rider_demo());
+    };
+    join();
+    tick(17.2);
+    tick(16.4);
+    join();
+    for t in [17.2, 17.9, 18.45] {
+        tick(t);
+    }
+    assert_eq!(games.get_rider_stars(), 1);
+    assert!(!games.get_rider_lyric().is_empty());
+    snapshot(&ui, "rider-auto-lyrics");
+    tick(19.08);
+    tap(&ui, "p");
+    assert!(games.get_paused());
+    tap(&ui, "p");
+    assert!(!games.get_paused());
+    tap(&ui, " ");
+    tick(19.81);
+    tick(20.39);
+    snapshot(&ui, "rider-auto");
+    tick(21.18);
+    tick(21.49);
+    assert_eq!(games.get_rider_releases(), 1);
+    assert_eq!(games.get_rider_stars(), 7);
+    assert_eq!(
+        (games.get_rider_air_jumps(), games.get_rider_dives()),
+        (1, 1)
+    );
+    assert!(games.get_score() > 1585);
+    tap(&ui, "a");
+    assert!(!games.get_rider_demo());
+    controller.borrow_mut().state.current = None;
+    tick(0.);
+    assert_eq!(games.get_rider_hits(), "4/4");
+    assert_eq!(games.get_rider_accuracy(), "100.0%");
+    tap(&ui, Key::Escape);
+    assert_eq!(
+        fs::read(dir.path().join("game-scores.json")).unwrap(),
+        manual_best
+    );
     tap(&ui, Key::Escape);
     assert!(!games.get_active());
     assert_eq!(ui.get_selected(), 5);

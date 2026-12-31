@@ -18,6 +18,7 @@ export global Games {
     in-out property <string> rider-trick;
     in-out property <int> rider-releases;
     in-out property <bool> rider-dense: true;
+    in-out property <bool> rider-demo;
     in-out property <int> rider-progress;
     in-out property <int> rider-rounds;
     in-out property <bool> rider-tail-ahead;
@@ -122,6 +123,7 @@ export component GamesView inherits Rectangle {
     public function handle(e: KeyEvent) {
         if e.repeat { return; }
         if e.text == Key.Escape || e.text == "h" { Games.input("back",0); }
+        else if Games.page == "rider" && (e.text == "a" || e.text == "A") { Games.input("demo",1); }
         else if Games.page == "rider" && Games.paused && e.text == Key.LeftArrow { Games.input("earlier",1); }
         else if Games.page == "rider" && Games.paused && e.text == Key.RightArrow { Games.input("later",1); }
         else if Games.page == "rider" && Games.paused && e.text == "m" { Games.input("switch-mode",1); }
@@ -143,7 +145,23 @@ export component GamesView inherits Rectangle {
     Rectangle {
         y: 0px; height: 40px * root.s;
         background: @linear-gradient(180deg,#525973,#393d55 49%,#31354d 51%,#252942);
-        Label { x: 44px * root.s; width: parent.width - 88px * root.s; text: I18n.tr(root.hub ? "Games" : root.names[Games.selected]) + (Games.page == "rider" && Games.rider-dense ? " +" : ""); font-size: 16px * root.s; }
+        Label {
+            x: 44px * root.s; width: Games.page == "rider" ? 109px * root.s : parent.width - 88px * root.s;
+            text: I18n.tr(root.hub ? "Games" : root.names[Games.selected]) + (Games.page == "rider" && Games.rider-dense ? " +" : "");
+            font-size: (Games.page == "rider" ? 12px : 16px) * root.s;
+        }
+        if Games.page == "rider": Rectangle {
+            x: 154px * root.s; width: 44px * root.s;
+            Rectangle {
+                x: 1px * root.s; y: 8px * root.s; width: 42px * root.s; height: 24px * root.s;
+                border-radius: 7px * root.s; border-width: 1px * root.s;
+                border-color: Games.rider-demo ? #a2ffe6 : #ffffff44;
+                background: demo-toggle.pressed ? #8599b1 : Games.rider-demo ? #72ffcb : #12192e88;
+                Label { text: I18n.tr(Games.rider-demo ? "AUTO" : "Auto"); font-size: 11px * root.s;
+                    color: Games.rider-demo ? #102a32 : #e1e6ff; }
+            }
+            demo-toggle := TouchArea { mouse-cursor: pointer; clicked => { Games.input("demo",1); } }
+        }
         Rectangle {
             x: 7px * root.s; y: 6px * root.s; width: 34px * root.s; height: 28px * root.s;
             border-radius: 6px * root.s; background: back.pressed ? #20243b : #ffffff20;

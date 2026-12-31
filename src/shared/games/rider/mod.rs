@@ -1,5 +1,6 @@
 mod aerial;
 mod chart;
+mod demo;
 mod lyrics;
 mod scene;
 mod timing;
@@ -58,6 +59,7 @@ const STAR_WINDOW: f32 = 0.085;
 const HIT_WINDOW: f32 = 0.16;
 
 pub(super) struct Rider {
+    demo: demo::Demo,
     flight: aerial::Flight,
     dense: bool,
     relay: Relay,
@@ -123,6 +125,7 @@ impl Rider {
     pub fn new(ctx: &Context, offset_ms: i32, dense: bool) -> Self {
         let mut game = Self {
             relay: Relay::default(),
+            demo: Default::default(),
             flight: Default::default(),
             dense,
             path: None,
@@ -188,6 +191,16 @@ impl Rider {
         }
         game
     }
+    pub(super) fn used_demo(&self) -> bool {
+        self.demo.used
+    }
+
+    fn restart(&mut self, ctx: &Context) {
+        let demo = self.demo.enabled;
+        *self = Self::new(ctx, self.timing.ms, self.dense);
+        self.set_demo(demo);
+    }
+
     pub fn finished(&self) -> bool {
         self.phase == Phase::Finished
     }
@@ -345,12 +358,14 @@ impl Rider {
             self.active_head = head;
             self.held = true;
             self.jump_at = Some(self.time);
+            self.demo.automatic_head = self.demo.enabled;
             self.released_at = None;
             self.held_for = 0.;
             self.vy = 417.;
         }
     }
     fn release(&mut self) {
+        self.demo.release_at = None;
         if self.held {
             self.released_at = Some(self.time);
             self.held = false;
@@ -367,7 +382,9 @@ impl Rider {
         }
         self.active_head = None;
         let offset = self.jump_at.take().map(|t| t - beat.time);
-        self.timing.record(offset);
+        self.timing
+            .record(offset.filter(|_| !self.demo.automatic_head));
+        self.demo.automatic_head = false;
         let miss = match offset {
             None => Some("Miss"),
             Some(d) if d < -HIT_WINDOW => Some("Too early"),
@@ -430,7 +447,9 @@ impl Rider {
     }
 
     fn advance(&mut self, target: f32) {
-        if target - self.time > 0.5 {
+        // A player cannot answer cues hidden during a stall. Demo can
+        // replay them, and tick handles explicit seeks before we get here.
+        if !self.demo.enabled && target - self.time > 0.5 {
             self.combo = 0;
             self.relay.reset();
             self.time = target;
@@ -438,12 +457,16 @@ impl Rider {
             self.sync_ground();
             self.y = 0.;
             self.vy = 0.;
-            self.held = false;
+            self.release();
             self.jump_at = None;
             self.released_at = None;
             self.active_head = None;
             return;
         }
+        self.play_until(target);
+    }
+
+    fn simulate(&mut self, target: f32) {
         while self.time < target {
             let previous = self.time;
             self.time = (previous + 1. / 120.).min(target);
@@ -510,13 +533,13 @@ impl Rider {
                     .ended_at
                     .is_some_and(|t| t.elapsed().as_secs_f32() >= 2.)
             {
-                *self = Self::new(ctx, self.timing.ms, self.dense);
+                self.restart(ctx);
             }
             return;
         }
         let Some(path) = self.path.as_ref() else {
             if active.is_some() {
-                *self = Self::new(ctx, self.timing.ms, self.dense);
+                self.restart(ctx);
             } else if self.phase == Phase::Running && !self.paused {
                 self.advance((self.time + dt).min(self.duration));
                 if self.time >= self.duration {
@@ -543,7 +566,7 @@ impl Rider {
         }
         if ctx.position + 0.5 < self.sample || ctx.position > self.sample + 1. {
             // Seeking starts a new attempt at the new location, with a fresh lead-in.
-            *self = Self::new(ctx, self.timing.ms, self.dense);
+            self.restart(ctx);
             return;
         }
         if self.phase == Phase::Loading || self.pending.is_some() {
@@ -567,7 +590,7 @@ impl Rider {
         self.timing = timing;
         // A short lead-in prevents moving an already judged cue back into play.
         self.start = self.start.max(self.time + 0.65);
-        self.held = false;
+        self.release();
         self.jump_at = None;
         self.released_at = None;
         self.active_head = None;
@@ -575,10 +598,16 @@ impl Rider {
     }
 
     pub fn input(&mut self, g: &Games, key: &str, ctx: &Context, dt: f32) -> Option<Request> {
+        if self.demo.enabled
+            && self.phase == Phase::Running
+            && (matches!(key, "down" | "release") || (key == "go" && !self.paused))
+        {
+            return None;
+        }
         let mut request = None;
         // Judge both ends of a press at the time of the input, not at the
         // last rendered frame. Practice retains its separate local clock.
-        if matches!(key, "go" | "release" | "down")
+        if matches!(key, "go" | "release" | "down" | "demo")
             && self.path.is_some()
             && self.phase == Phase::Running
             && !self.paused
@@ -600,6 +629,12 @@ impl Rider {
                     return None;
                 }
             }
+            "demo" => {
+                if self.phase == Phase::Idle {
+                    self.practice();
+                }
+                self.set_demo(!self.demo.enabled);
+            }
             "standard" | "dense" | "switch-mode" if self.paused && self.phase == Phase::Running => {
                 self.dense = match key {
                     "switch-mode" => !self.dense,
@@ -618,14 +653,12 @@ impl Rider {
                 self.calibrate(ms);
             }
             "go" if self.finished() && self.path.is_none() => {
-                *self = Self::new(ctx, self.timing.ms, self.dense);
+                self.restart(ctx);
                 if self.phase == Phase::Idle {
                     self.practice();
                 }
             }
-            "go" if self.finished() || self.phase == Phase::Failed => {
-                *self = Self::new(ctx, self.timing.ms, self.dense)
-            }
+            "go" if self.finished() || self.phase == Phase::Failed => self.restart(ctx),
             "go" if self.phase == Phase::Idle => self.practice(),
             "go" | "pause" if self.paused || key == "pause" => {
                 if self.phase != Phase::Running && !self.paused {
@@ -639,7 +672,9 @@ impl Rider {
                     });
                 }
                 self.paused = !self.paused;
-                self.held = false;
+                if self.demo.release_at.is_none() {
+                    self.held = false;
+                }
                 self.observed = None;
             }
             "go" if self.phase == Phase::Running => {
@@ -701,6 +736,7 @@ impl Rider {
         g.set_rider_points(self.points);
         g.set_rider_releases(self.releases);
         g.set_rider_dense(self.dense);
+        g.set_rider_demo(self.demo.enabled);
         g.set_rider_rounds(self.relay.rounds);
         let celebrated = self.time < self.relay.celebrate_until;
         g.set_rider_progress(if celebrated { 4 } else { self.relay.hits });
@@ -735,7 +771,7 @@ impl Rider {
                 _ if self.paused => "Resume",
                 Phase::Loading => "Syncing with song…",
                 Phase::Running if self.time < self.flash => self.feedback,
-                Phase::Running if self.attempts == 0 => "Press at the ring",
+                Phase::Running if self.attempts == 0 && !self.demo.enabled => "Press at the ring",
                 _ => "",
             }
             .into(),

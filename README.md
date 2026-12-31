@@ -159,6 +159,7 @@ Open **Games** on the second Home page. Tap a game or use Up / Down and Return. 
   A sustained increase in energy and repeated beats over at least three seconds can trigger denser star runs, including on Standard. This estimates energetic passages such as choruses. Jump times and playback speed stay fixed.
   Tap again on purple rings to double jump across steps and floating platforms. Tap the red down arrow, swipe down or press ↓ to dive. These aerial cues count as stars. Skipping them preserves your combo.
   Five filled segments trigger FEVER. Look for a rainbow trail and faster runs between the next five walls. Only runs still offscreen can change. A firework burst marks the end.
+  **Auto demo**. Tap Auto in the title bar or press A to let Rider play the current chart. The green AUTO button hands control back. The demo follows playback, seeks and track changes, keeps your density and timing offset, and ignores gameplay taps. With no song selected it starts silent practice. Any round that used Auto is excluded from personal bests. Leaving Rider turns Auto off.
 
 ## Notes (desktop)
 
