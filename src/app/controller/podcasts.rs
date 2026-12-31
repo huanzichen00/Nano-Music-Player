@@ -67,8 +67,19 @@ impl Controller {
                 self.rows_dirty = true;
             }
             P::Download(id) => {
-                self.state.podcasts.downloads.entry(id).or_insert((0, None));
-                self.podcast_send(Command::Download(id));
+                if let Err(message) = self.podcasts.service.send(Command::Download(id)) {
+                    self.state.podcasts.downloads.remove(&id);
+                    if self
+                        .podcasts
+                        .autoplay
+                        .is_some_and(|(pending, _)| pending == id)
+                    {
+                        self.podcasts.autoplay = None;
+                    }
+                    self.state.notice = message;
+                } else {
+                    self.state.podcasts.downloads.entry(id).or_insert((0, None));
+                }
             }
             P::CancelDownload(id) => {
                 if self
@@ -136,8 +147,8 @@ impl Controller {
                 };
                 let Some(path) = episode.local_path.filter(|p| p.is_file()) else {
                     self.podcasts.autoplay = Some((id, restart));
-                    self.podcast_action(ui, P::Download(id));
                     self.state.notice = self.text("Downloading before playback…").to_string();
+                    self.podcast_action(ui, P::Download(id));
                     self.rows_dirty = true;
                     return;
                 };
