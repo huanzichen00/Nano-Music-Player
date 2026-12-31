@@ -129,12 +129,7 @@ fn run(directory: PathBuf, commands: Receiver<Command>, events: Sender<Event>) {
                             snapshot(&store, &events);
                         }
                         Command::Refresh(id) => {
-                            if let Some(feed) = store
-                                .library()?
-                                .feeds
-                                .into_iter()
-                                .find(|f| f.id == id && f.subscribed)
-                            {
+                            if let Some(feed) = store.feed(id)?.filter(|f| f.subscribed) {
                                 job = Some(Job::Refresh(feed));
                             }
                         }
@@ -148,19 +143,14 @@ fn run(directory: PathBuf, commands: Receiver<Command>, events: Sender<Event>) {
                             snapshot(&store, &events);
                         }
                         Command::Download(id) => {
-                            let library = store.library()?;
-                            let e = library
-                                .episodes
-                                .iter()
-                                .find(|e| e.id == id)
-                                .ok_or("Episode is no longer available")?;
+                            let e = store.episode(id)?.ok_or("Episode is no longer available")?;
                             if e.local_path.as_ref().is_some_and(|p| p.is_file()) {
-                                let _ = events.send(Event::Library(library));
+                                let _ = events.send(Event::Library(store.library()?));
                                 let _ = events.send(Event::DownloadFinished { id, result: Ok(()) });
                             } else if e.media_url.is_none() {
                                 return Err("This episode has no playable audio".into());
                             } else {
-                                job = Some(Job::Download(e.clone(), store.path(id)));
+                                job = Some(Job::Download(e, store.path(id)));
                             }
                         }
                         Command::CancelDownload(id) => {
