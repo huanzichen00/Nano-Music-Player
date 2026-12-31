@@ -149,8 +149,10 @@ fn games_keyboard_workflow() {
     assert!(games.get_paused());
     tap(&ui, Key::RightArrow);
     assert_eq!(games.get_rider_offset(), 10);
-    assert!(!games.get_rider_challenge());
+    assert!(games.get_rider_dense());
     snapshot(&ui, "rider-paused");
+    tap(&ui, "m");
+    assert!(!games.get_rider_dense());
     tap(&ui, Key::LeftArrow);
     assert_eq!(games.get_rider_offset(), 0);
     tap(&ui, "p");
@@ -200,7 +202,7 @@ fn games_keyboard_workflow() {
         tick(16.4);
     }
     assert_eq!(games.get_rider_phase(), "running");
-    assert!(!games.get_rider_challenge());
+    assert!(!games.get_rider_dense());
     assert_eq!(games.get_rider_lyric(), "");
     for t in [16.8, 17.2, 17.6] {
         tick(t);
@@ -272,7 +274,7 @@ fn games_keyboard_workflow() {
         serde_json::from_slice(&fs::read(dir.path().join("game-scores.json")).unwrap()).unwrap();
     assert_eq!(best[2], 1170);
 
-    // Challenge uses the same chart with narrower windows and higher rewards.
+    // Dense adds taps to the same head and release timings.
     {
         let mut c = controller.borrow_mut();
         c.state.current = Some(2);
@@ -286,17 +288,23 @@ fn games_keyboard_workflow() {
     }
     tap(&ui, "p");
     tap(&ui, "m");
-    snapshot(&ui, "rider-challenge");
+    snapshot(&ui, "rider-dense");
     tap(&ui, "p");
-    assert!(games.get_rider_challenge());
+    assert!(games.get_rider_dense());
     for t in [16.8, 17.2, 17.6, 18.] {
         tick(t);
     }
     tap(&ui, " ");
+    tick(18.25);
+    tap(&ui, " ");
     tick(18.32);
     assert_eq!(games.get_rider_progress(), 1);
     snapshot(&ui, "rider-relay");
-    tick(18.7);
+    tick(18.4);
+    tap(&ui, " ");
+    tick(18.75);
+    tap(&ui, " ");
+    assert_eq!(games.get_rider_stars(), 2);
     tick(19.);
     ui.window()
         .dispatch_event(WindowEvent::KeyPressed { text: " ".into() });
@@ -307,7 +315,10 @@ fn games_keyboard_workflow() {
     assert_eq!(games.get_rider_releases(), 1);
     tick(19.5);
     tap(&ui, " ");
-    assert_eq!(games.get_rider_stars(), 1);
+    assert_eq!(games.get_rider_stars(), 3);
+    tick(19.75);
+    tap(&ui, " ");
+    assert_eq!(games.get_rider_stars(), 4);
     for t in [20., 21.] {
         tick(t - 0.2);
         tick(t);
@@ -317,7 +328,7 @@ fn games_keyboard_workflow() {
     assert_eq!(games.get_prompt(), "Perfect relay!");
     assert_eq!(games.get_rider_progress(), 4);
     assert_eq!(games.get_rider_rounds(), 1);
-    assert_eq!(games.get_score(), 975);
+    assert_eq!(games.get_score(), 1435);
     tick(21.52);
     snapshot(&ui, "rider-relay-win");
     tap(&ui, Key::Escape);

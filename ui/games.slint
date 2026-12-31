@@ -14,7 +14,7 @@ export global Games {
     in-out property <float> rider-char-progress;
     in-out property <int> rider-stars;
     in-out property <int> rider-releases;
-    in-out property <bool> rider-challenge;
+    in-out property <bool> rider-dense: true;
     in-out property <int> rider-progress;
     in-out property <int> rider-rounds;
     in-out property <bool> rider-tail-ahead;
@@ -140,7 +140,7 @@ export component GamesView inherits Rectangle {
     Rectangle {
         y: 0px; height: 40px * root.s;
         background: @linear-gradient(180deg,#525973,#393d55 49%,#31354d 51%,#252942);
-        Label { x: 44px * root.s; width: parent.width - 88px * root.s; text: I18n.tr(root.hub ? "Games" : root.names[Games.selected]) + (Games.page == "rider" && Games.rider-challenge ? " +" : ""); font-size: 16px * root.s; }
+        Label { x: 44px * root.s; width: parent.width - 88px * root.s; text: I18n.tr(root.hub ? "Games" : root.names[Games.selected]) + (Games.page == "rider" && Games.rider-dense ? " +" : ""); font-size: 16px * root.s; }
         Rectangle {
             x: 7px * root.s; y: 6px * root.s; width: 34px * root.s; height: 28px * root.s;
             border-radius: 6px * root.s; background: back.pressed ? #20243b : #ffffff20;
@@ -269,16 +269,16 @@ export component GamesView inherits Rectangle {
                     text: parent.suggest ? I18n.tr("Use suggestion") + "  " + (Games.rider-suggestion > 0 ? "+" : "") + Games.rider-suggestion + " ms" : I18n.tr("Reset timing"); }
                 TouchArea { clicked => { Games.input(parent.suggest ? "apply-sync" : "reset-sync",1); } }
             }
-            for mode[i] in ["Standard", "Challenge"]: Rectangle {
+            for mode[i] in ["Standard", "Dense"]: Rectangle {
                 x: (10px + i * 102px) * root.s; y: 111px * root.s; width: 98px * root.s; height: 33px * root.s;
-                private property <bool> chosen: Games.rider-challenge == (i == 1);
+                private property <bool> chosen: Games.rider-dense == (i == 1);
                 background: self.chosen ? #2c5055 : #34334d; border-color: self.chosen ? #72ffcb : transparent;
                 border-width: 1px * root.s; border-radius: 7px * root.s;
                 Label { text: I18n.tr(mode); font-size: 12px * root.s; color: parent.chosen ? #72ffcb : #deddf7; }
-                TouchArea { clicked => { Games.input(i == 0 ? "standard" : "challenge",1); } }
+                TouchArea { clicked => { Games.input(i == 0 ? "standard" : "dense",1); } }
             }
             Label { y: 146px * root.s; height: 26px * root.s; font-size: 11px * root.s; color: #ffdf96;
-                text: I18n.tr("Perfect") + (Games.rider-challenge ? "  ±40 ms   +150" : "  ±70 ms   +100"); }
+                text: I18n.tr(Games.rider-dense ? "Tap every star between jumps" : "Jump, release and catch stars"); }
             Rectangle {
                 x: 10px * root.s; y: 174px * root.s; width: 200px * root.s; height: 36px * root.s;
                 background: resume.pressed ? #634d87 : #483663; border-radius: 8px * root.s;

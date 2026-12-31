@@ -360,7 +360,7 @@ impl Rider {
         let ms = self.timing.ms;
         let from = self
             .beats
-            .partition_point(|b| b.time < t - ms as f32 / 1000. - 0.74);
+            .partition_point(|b| b.time < t - ms as f32 / 1000. - 1.6);
         let visible = self.beats[from..]
             .iter()
             .map(|b| b.delayed(ms))
@@ -464,10 +464,10 @@ impl Rider {
                 rect(&mut img, x, 248, 26, 6, cyan);
                 rect(&mut img, x + 24, 245, 3, 12, cyan);
             }
-            if let Some(at) = beat.star
-                && self.collected != Some(at)
-                && at >= t - 0.10
-            {
+            for at in beat.stars(self.dense) {
+                if self.collected.is_some_and(|last| at <= last) || at < t - STAR_WINDOW {
+                    continue;
+                }
                 let sx = (HERO + (at - t) * SPEED).round() as i32;
                 disc(&mut img, sx, 251, 8, DARK);
                 star(&mut img, sx, 251);

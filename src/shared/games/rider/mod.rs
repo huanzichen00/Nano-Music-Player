@@ -53,34 +53,11 @@ impl Relay {
     }
 }
 
-#[derive(Clone, Copy)]
-struct Windows {
-    hit: f32,
-    perfect: f32,
-    release: f32,
-    star: f32,
-    perfect_points: i32,
-}
-
-const STANDARD: Windows = Windows {
-    hit: 0.160,
-    perfect: 0.070,
-    release: 0.055,
-    star: 0.085,
-    perfect_points: 100,
-};
-const CHALLENGE: Windows = Windows {
-    hit: 0.110,
-    perfect: 0.040,
-    release: 0.040,
-    star: 0.060,
-    perfect_points: 150,
-};
+const STAR_WINDOW: f32 = 0.085;
+const HIT_WINDOW: f32 = 0.16;
 
 pub(super) struct Rider {
-    challenge: bool,
-    // A difficulty change applies to the next jump, including its bonuses.
-    windows: Windows,
+    dense: bool,
     relay: Relay,
     path: Option<PathBuf>,
     pending: Option<Receiver<chart::Section>>,
@@ -114,7 +91,7 @@ pub(super) struct Rider {
     flash: f32,
     combo: i32,
     score: i32,
-    star_at: Option<f32>,
+    active_head: Option<Beat>,
     collected: Option<f32>,
     stars: i32,
     charge: i32,
@@ -140,11 +117,10 @@ fn theme(track: &Track) -> usize {
 }
 
 impl Rider {
-    pub fn new(ctx: &Context, offset_ms: i32, challenge: bool) -> Self {
+    pub fn new(ctx: &Context, offset_ms: i32, dense: bool) -> Self {
         let mut game = Self {
             relay: Relay::default(),
-            challenge,
-            windows: if challenge { CHALLENGE } else { STANDARD },
+            dense,
             path: None,
             pending: None,
             beats: vec![],
@@ -171,7 +147,7 @@ impl Rider {
             flash: 0.,
             combo: 0,
             score: 0,
-            star_at: None,
+            active_head: None,
             collected: None,
             stars: 0,
             charge: 0,
@@ -231,7 +207,9 @@ impl Rider {
             match self.pending.as_ref().unwrap().try_recv() {
                 Ok(section) => {
                     self.covered = section.until;
+                    let appended_at = self.beats.len();
                     self.beats.extend(section.beats);
+                    chart::link(&mut self.beats, appended_at);
                 }
                 Err(mpsc::TryRecvError::Empty) => break,
                 Err(mpsc::TryRecvError::Disconnected) => {
@@ -283,10 +261,13 @@ impl Rider {
                         bar as f32 * 6. + offset + if height == 65 { 0.5 } else { 0.375 },
                     ),
                     height,
+                    period: None,
+                    extra: [None; 5],
                     power: if height == 65 { 1. } else { 0.7 },
                 })
             })
             .collect();
+        chart::link(&mut self.beats, 0);
     }
     // Five perfect hits or bonus stars double the next five wall scores.
     // The bonus tap is optional and never extends or changes the jump.
@@ -301,21 +282,39 @@ impl Rider {
         }
     }
     fn jump(&mut self) {
-        if self.y > 0.
-            && !self.held
-            && self
-                .star_at
-                .is_some_and(|at| (self.time - at).abs() <= self.windows.star)
+        if self.held {
+            return;
+        }
+        // A run can straddle landing. Tapping a star never launches the
+        // next jump, and a repeated press cannot collect it twice.
+        if let Some(head) = self.active_head
+            && let Some(at) = head
+                .stars(self.dense)
+                .find(|at| (self.time - at).abs() <= STAR_WINDOW)
         {
-            self.collected = self.star_at.take();
-            self.stars += 1;
-            self.points = 75;
-            self.score += self.points;
-            self.feedback = "Star!";
-            self.flash = self.time + 0.48;
-            self.energize();
-        } else if self.y == 0. && self.vy == 0. {
-            self.windows = if self.challenge { CHALLENGE } else { STANDARD };
+            if self.collected.is_none_or(|last| at > last) {
+                self.collected = Some(at);
+                self.stars += 1;
+                self.points = 75;
+                self.score += self.points;
+                self.feedback = "Star!";
+                self.flash = self.time + 0.48;
+                self.energize();
+            }
+            return;
+        }
+        if self.y == 0. && self.vy == 0. {
+            // A fast second tap can precede wall contact. Arm the run
+            // at the head press so those notes already accept input.
+            let ms = self.timing.ms;
+            let from = self
+                .beats
+                .partition_point(|b| b.time < self.time - ms as f32 / 1000. - HIT_WINDOW);
+            self.active_head = self.beats[from..]
+                .iter()
+                .map(|b| b.delayed(ms))
+                .take_while(|b| b.time <= self.time + HIT_WINDOW)
+                .find(|b| b.height > 0 && b.time >= self.start);
             self.held = true;
             self.jump_at = Some(self.time);
             self.released_at = None;
@@ -335,13 +334,13 @@ impl Rider {
         if doubled {
             self.double_left -= 1;
         }
-        self.star_at = None;
+        self.active_head = None;
         let offset = self.jump_at.take().map(|t| t - beat.time);
         self.timing.record(offset);
         let miss = match offset {
             None => Some("Miss"),
-            Some(d) if d < -self.windows.hit => Some("Too early"),
-            Some(d) if d > self.windows.hit => Some("Too late"),
+            Some(d) if d < -HIT_WINDOW => Some("Too early"),
+            Some(d) if d > HIT_WINDOW => Some("Too late"),
             _ if beat.long() && self.held_for < 0.16 => Some("Hold longer"),
             _ if self.y < beat.height as f32 => Some("Miss"),
             _ => None,
@@ -353,21 +352,17 @@ impl Rider {
             self.feedback = reason;
             self.points = 0;
         } else {
-            self.star_at = beat.star;
+            self.active_head = Some(beat);
             self.hits += 1;
             self.combo += 1;
             self.best_combo = self.best_combo.max(self.combo);
-            let perfect = offset.is_some_and(|d| d.abs() <= self.windows.perfect)
-                && (beat.long() || self.held_for < 0.20);
+            let perfect =
+                offset.is_some_and(|d| d.abs() <= 0.07) && (beat.long() || self.held_for < 0.20);
             self.perfect += i32::from(perfect);
             self.feedback = if perfect { "Perfect" } else { "Good" };
-            self.points = (if perfect {
-                self.windows.perfect_points
-            } else {
-                50
-            }) + 5 * self.combo.min(20);
+            self.points = (if perfect { 100 } else { 50 }) + 5 * self.combo.min(20);
             if let (Some(target), Some(actual)) = (beat.release, self.released_at)
-                && (actual - target).abs() <= self.windows.release
+                && (actual - target).abs() <= 0.055
             {
                 self.releases += 1;
                 self.points += 50;
@@ -395,7 +390,7 @@ impl Rider {
             self.held = false;
             self.jump_at = None;
             self.released_at = None;
-            self.star_at = None;
+            self.active_head = None;
             return;
         }
         while self.time < target {
@@ -469,13 +464,13 @@ impl Rider {
                     .ended_at
                     .is_some_and(|t| t.elapsed().as_secs_f32() >= 2.)
             {
-                *self = Self::new(ctx, self.timing.ms, self.challenge);
+                *self = Self::new(ctx, self.timing.ms, self.dense);
             }
             return;
         }
         let Some(path) = self.path.as_ref() else {
             if active.is_some() {
-                *self = Self::new(ctx, self.timing.ms, self.challenge);
+                *self = Self::new(ctx, self.timing.ms, self.dense);
             } else if self.phase == Phase::Running && !self.paused {
                 self.advance((self.time + dt).min(self.duration));
                 if self.time >= self.duration {
@@ -502,7 +497,7 @@ impl Rider {
         }
         if ctx.position + 0.5 < self.sample || ctx.position > self.sample + 1. {
             // Seeking starts a new attempt at the new location, with a fresh lead-in.
-            *self = Self::new(ctx, self.timing.ms, self.challenge);
+            *self = Self::new(ctx, self.timing.ms, self.dense);
             return;
         }
         if self.phase == Phase::Loading || self.pending.is_some() {
@@ -529,7 +524,7 @@ impl Rider {
         self.held = false;
         self.jump_at = None;
         self.released_at = None;
-        self.star_at = None;
+        self.active_head = None;
         self.flash = 0.;
     }
 
@@ -559,12 +554,10 @@ impl Rider {
                     return None;
                 }
             }
-            "standard" | "challenge" | "switch-mode"
-                if self.paused && self.phase == Phase::Running =>
-            {
-                self.challenge = match key {
-                    "switch-mode" => !self.challenge,
-                    _ => key == "challenge",
+            "standard" | "dense" | "switch-mode" if self.paused && self.phase == Phase::Running => {
+                self.dense = match key {
+                    "switch-mode" => !self.dense,
+                    _ => key == "dense",
                 };
             }
             "earlier" | "later" | "reset-sync" | "apply-sync"
@@ -579,13 +572,13 @@ impl Rider {
                 self.calibrate(ms);
             }
             "go" if self.finished() && self.path.is_none() => {
-                *self = Self::new(ctx, self.timing.ms, self.challenge);
+                *self = Self::new(ctx, self.timing.ms, self.dense);
                 if self.phase == Phase::Idle {
                     self.practice();
                 }
             }
             "go" if self.finished() || self.phase == Phase::Failed => {
-                *self = Self::new(ctx, self.timing.ms, self.challenge)
+                *self = Self::new(ctx, self.timing.ms, self.dense)
             }
             "go" if self.phase == Phase::Idle => self.practice(),
             "go" | "pause" if self.paused || key == "pause" => {
@@ -660,7 +653,7 @@ impl Rider {
         });
         g.set_rider_points(self.points);
         g.set_rider_releases(self.releases);
-        g.set_rider_challenge(self.challenge);
+        g.set_rider_dense(self.dense);
         g.set_rider_rounds(self.relay.rounds);
         let celebrated = self.time < self.relay.celebrate_until;
         g.set_rider_progress(if celebrated { 4 } else { self.relay.hits });
@@ -704,7 +697,7 @@ impl Rider {
         let ms = self.timing.ms;
         let from = self
             .beats
-            .partition_point(|b| b.time < self.time - ms as f32 / 1000. - 0.70);
+            .partition_point(|b| b.time < self.time - ms as f32 / 1000. - 1.6);
         // Bonus windows finish before the next jump. Keep the previous
         // star's hint until it is collected or its input window closes.
         for beat in self.beats[from..].iter().map(|b| b.delayed(ms)) {
@@ -717,10 +710,9 @@ impl Rider {
             if beat.release.is_some_and(|at| at >= self.time) {
                 return true;
             }
-            if beat
-                .star
-                .is_some_and(|at| self.collected != Some(at) && at + self.windows.star >= self.time)
-            {
+            if beat.stars(self.dense).any(|at| {
+                self.collected.is_none_or(|last| at > last) && at + STAR_WINDOW >= self.time
+            }) {
                 return false;
             }
         }
@@ -731,7 +723,7 @@ impl Rider {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn course() -> Rider {
+    pub(super) fn course() -> Rider {
         let ctx = Context {
             prepare_preview: &|| true,
             tracks: &[],
@@ -750,7 +742,7 @@ mod tests {
         run
     }
 
-    fn until(run: &mut Rider, time: f32) {
+    pub(super) fn until(run: &mut Rider, time: f32) {
         while run.time < time {
             run.advance((run.time + 0.04).min(time));
         }
@@ -852,7 +844,7 @@ mod tests {
         r.release();
         until(&mut r, 12.4);
         assert_eq!((r.relay.hits, r.releases), (1, 1));
-        r.challenge = true;
+        r.dense = true;
         let score = r.score;
         until(&mut r, 12.575);
         r.jump();
@@ -862,27 +854,24 @@ mod tests {
     }
 
     #[test]
-    fn challenge_tightens_windows_without_changing_the_chart() {
-        for (delay, normal, hard) in [(0., 105, 155), (0.055, 105, 55), (0.120, 55, 0)] {
-            for (challenge, expected) in [(false, normal), (true, hard)] {
-                let mut r = course();
-                r.challenge = challenge;
-                until(&mut r, 1.5 + delay);
-                r.jump();
-                r.release();
-                until(&mut r, 1.8);
-                assert_eq!(r.score, expected);
-            }
-        }
+    fn dense_stars_accept_fast_taps_before_contact_and_after_landing() {
         let mut r = course();
-        r.challenge = true;
-        until(&mut r, 12.);
+        r.dense = true;
+        until(&mut r, 1.5);
         r.jump();
-        until(&mut r, 12.29);
         r.release();
-        until(&mut r, 12.57);
+        for i in 1..=5 {
+            until(&mut r, 1.5 + i as f32 * 0.25);
+            r.jump();
+            r.jump();
+            assert_eq!(r.stars, i);
+        }
+        assert_eq!(r.y, 0.);
+        until(&mut r, 3.);
         r.jump();
-        assert_eq!((r.hits, r.stars, r.releases), (1, 0, 0));
+        r.release();
+        until(&mut r, 3.32);
+        assert_eq!((r.combo, r.perfect), (2, 2));
     }
 
     #[test]

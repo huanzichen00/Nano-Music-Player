@@ -12,6 +12,8 @@ pub(super) struct Beat {
     pub release: Option<f32>,
     // Optional second input on an actual offbeat during this jump.
     pub star: Option<f32>,
+    pub period: Option<f32>,
+    pub extra: [Option<f32>; 5],
 }
 impl Beat {
     pub fn delayed(mut self, ms: i32) -> Self {
@@ -19,7 +21,19 @@ impl Beat {
         self.time += delay;
         self.release = self.release.map(|s| s + delay);
         self.star = self.star.map(|s| s + delay);
+        for at in self.extra.iter_mut().flatten() {
+            *at += delay;
+        }
         self
+    }
+    pub fn stars(&self, dense: bool) -> impl Iterator<Item = f32> + '_ {
+        self.star.into_iter().chain(
+            self.extra
+                .iter()
+                .copied()
+                .take(if dense { 5 } else { 0 })
+                .flatten(),
+        )
     }
     pub fn long(self) -> bool {
         self.height >= 60
@@ -352,6 +366,8 @@ fn segment(
             height,
             power,
             star: None,
+            period: pulses[i / HZ].map(|p| p.period / HZ as f32),
+            extra: [None; 5],
         });
     }
     // Select a secondary attack after wall contact and before landing.
@@ -387,6 +403,98 @@ fn segment(
     // before this seam, but the next section still owns that cue.
     beats.truncate(owned);
     beats
+}
+
+// Plan between confirmed jumps, including the pair across each section seam.
+// Never move either head or add inputs across a long rest.
+pub(super) fn link(beats: &mut [Beat], appended_at: usize) {
+    let from = beats[..appended_at]
+        .iter()
+        .rposition(|b| b.height > 0)
+        .unwrap_or(appended_at);
+    let mut previous = None;
+    for next in from..beats.len() {
+        if beats[next].height == 0 {
+            continue;
+        }
+        let Some(i) = previous.replace(next) else {
+            continue;
+        };
+        let gap = beats[next].time - beats[i].time;
+        if !(0.62..=1.55).contains(&gap) {
+            continue;
+        }
+        let (before, after) = beats.split_at_mut(i + 1);
+        let head = &mut before[i];
+        let accents = &after[..next - i - 1];
+        let accent = |at: f32| {
+            accents
+                .iter()
+                .filter(|b| (b.time - at).abs() <= 0.045 && b.power >= 0.58)
+                .max_by(|a, b| a.power.total_cmp(&b.power))
+                .map(|b| b.time)
+        };
+
+        // Midrange-only grooves can otherwise generate nothing but taps.
+        // Occasionally use an existing beat for a hold/release/star phrase,
+        // only if there is enough time to land before the next jump.
+        if !head.long()
+            && head.star.is_none()
+            && gap >= 0.92
+            && head.time.rem_euclid(4.) < 1.
+            && let Some(period) = head.period.filter(|p| (0.45..=0.60).contains(p))
+            && let Some(star) = accent(head.time + period)
+            && (0.45..=0.61).contains(&(star - head.time))
+        {
+            head.height = 65;
+            head.star = Some(star);
+            let half = head.time + period * 0.5;
+            head.release = Some(
+                accent(half)
+                    .filter(|at| (0.20..=0.30).contains(&(at - head.time)))
+                    .unwrap_or(half),
+            );
+        }
+
+        // Aim for 3–5 inputs/sec. Use the local pulse when it fits this
+        // interval, otherwise subdivide only the gap between actual heads.
+        let divisions = head
+            .period
+            .and_then(|period| {
+                let pulses = (gap / period).round();
+                let split = if period >= 0.76 {
+                    4.
+                } else if period >= 0.38 {
+                    2.
+                } else {
+                    1.
+                };
+                ((pulses * period - gap).abs() < 0.07).then_some(pulses * split)
+            })
+            .unwrap_or_else(|| (gap / 0.25).round())
+            .clamp(2., 6.) as usize;
+        let mut last = if head.long() {
+            head.release.unwrap_or(head.time + 0.19)
+        } else {
+            head.time
+        };
+        let mut count = 0;
+        for n in 1..divisions {
+            let grid = head.time + gap * n as f32 / divisions as f32;
+            let fits = |at: f32| {
+                at - last >= 0.18
+                    && head.time + gap - at >= 0.19
+                    && head.star.is_none_or(|star| (star - at).abs() >= 0.18)
+                    && (!head.long() || at >= head.contact() + 0.04)
+            };
+            let at = accent(grid).filter(|&at| fits(at)).unwrap_or(grid);
+            if fits(at) {
+                head.extra[count] = Some(at);
+                count += 1;
+                last = at;
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -446,6 +554,67 @@ mod tests {
             .filter(|b| b.height > 0)
             .collect()
     }
+    #[test]
+    fn dense_runs_preserve_all_jump_times_and_can_be_played_through_landing() {
+        use super::super::tests::{course, until};
+        for bpm in [90, 100, 108, 112, 120, 125, 130, 145, 160] {
+            let mut e = vec![Energy::default(); SEGMENT];
+            for n in 0..50 {
+                let frame = 25. + n as f32 * 3000. / bpm as f32;
+                if frame > 775. {
+                    break;
+                }
+                e[frame.round() as usize].mid = 1.;
+            }
+            let mut r = course();
+            r.start = 0.;
+            r.dense = true;
+            r.beats = segment(&e, 0, 0..e.len(), &mut 24);
+            let heads = |beats: &[Beat]| {
+                beats
+                    .iter()
+                    .filter(|b| b.height > 0)
+                    .map(|b| b.time)
+                    .collect::<Vec<_>>()
+            };
+            let times = heads(&r.beats);
+            let mut split = r.beats.clone();
+            let seam = split.len() / 2;
+            link(&mut split[..seam], 0);
+            link(&mut split, seam);
+            link(&mut r.beats, 0);
+            assert_eq!(split, r.beats);
+            assert_eq!(times, heads(&r.beats));
+            let mut stars = 0;
+            let mut releases = 0;
+            for b in r.beats.clone().into_iter().filter(|b| b.height > 0) {
+                until(&mut r, b.time);
+                r.jump();
+                if let Some(at) = b.release {
+                    releases += 1;
+                    until(&mut r, at);
+                }
+                r.release();
+                let mut taps = b.stars(true).collect::<Vec<_>>();
+                taps.sort_by(f32::total_cmp);
+                for at in taps {
+                    until(&mut r, at);
+                    r.jump();
+                    r.release();
+                    stars += 1;
+                    assert_eq!(r.stars, stars, "{bpm} BPM at {at}");
+                }
+            }
+            until(&mut r, 16.);
+            assert_eq!(r.perfect, times.len() as i32);
+            assert_eq!(r.releases, releases);
+            assert!(stars >= r.hits - 1);
+            if bpm == 120 {
+                assert_eq!((r.hits, r.stars, r.releases), (16, 41, 4));
+            }
+        }
+    }
+
     #[test]
     fn steady_kicks_win_over_regular_hats_between_beats() {
         // Slow passages can fit a double-time pulse that includes both

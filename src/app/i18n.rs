@@ -42,7 +42,17 @@ impl Language {
 // existing UI text directly. Runtime metadata and user-provided text stay untouched.
 const CATALOG: &[(&str, &str, &str)] = &[
     ("Standard", "标准", "標準"),
-    ("Challenge", "挑战", "チャレンジ"),
+    ("Dense", "密集", "高密度"),
+    (
+        "Tap every star between jumps",
+        "两跳之间，跟着粉星连续点按",
+        "ジャンプの間に星を連打",
+    ),
+    (
+        "Jump, release and catch stars",
+        "主拍起跳、菱形松手、点按摘星",
+        "ジャンプ・リリース・星タップ",
+    ),
     ("Relays", "四连奏次数", "リレー回数"),
     ("Perfect relay!", "完美四连！", "完全リレー！"),
     ("Relay!", "四连奏！", "リレー成功！"),
