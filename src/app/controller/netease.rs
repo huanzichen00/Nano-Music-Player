@@ -448,7 +448,7 @@ impl Controller {
             self.state.position = 0.0;
             self.state.queue = Default::default();
             self.state.lyrics_visible = false;
-            self.media_marker = None;
+            self.media.invalidate();
         }
         self.netease = NetEase {
             checked: true,
@@ -527,7 +527,7 @@ impl Controller {
         self.cancel_gapless_prefetch();
         self.save_video_progress(true);
         self.playback_session = None;
-        self.media_marker = None;
+        self.media.invalidate();
         self.pending_media = None;
         self.pending_seek = None;
         self.handoff += 1;
@@ -585,7 +585,7 @@ impl Controller {
                     track.artwork = data;
                     self.artwork.cancel();
                     self.last_track = None;
-                    self.media_marker = None;
+                    self.media.invalidate();
                 }
             }
             Event::Lyrics {

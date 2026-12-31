@@ -219,7 +219,7 @@ impl Controller {
         } else {
             PlaybackStatus::Playing
         };
-        self.media_marker = None;
+        self.media.invalidate();
         self.last_track = None;
         self.lyrics_dirty = true;
         self.rows_dirty = true;

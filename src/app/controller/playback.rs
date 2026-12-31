@@ -79,7 +79,7 @@ impl Controller {
                 }
             }
             AudioCommand::Seek(seconds) => {
-                self.media_marker = None;
+                self.media.invalidate();
                 self.failed_prefetch = None;
                 self.unqueue_netease_next();
                 self.prefetched = None;
@@ -278,8 +278,7 @@ impl Controller {
             self.practice.set_enabled(false);
             self.leave_podcast();
             self.playback_session = None;
-            self.media_marker = None;
-            self.media_bridge.publish(None);
+            self.media.clear();
             self.pending_subtitle = Some(self.state.video_subtitles.get(&video.path));
             self.subtitle_tracks.clear();
             self.handoff += 1;

@@ -1,4 +1,4 @@
-//! Drain engine events and publish system-media state at the existing poll points.
+//! Drain engine events and system-media commands at the existing poll points.
 //! The controller retains worker ownership and task scheduling.
 
 use super::Controller;
@@ -190,55 +190,9 @@ impl Controller {
     }
 
     pub(super) fn poll_media_commands(&mut self, ui: &AppWindow) {
-        while let Some(command) = self.media_bridge.poll_command() {
+        while let Some(command) = self.media.poll_command() {
             self.handle_media_command(ui, command);
         }
-    }
-
-    pub(super) fn publish_media_snapshot(&mut self) {
-        if self.publish_podcast_snapshot() {
-            return;
-        }
-        let current = self.state.current;
-        let position = self.state.position.floor().max(0.0) as i64;
-        let marker = (current, self.state.status, position);
-        if self.media_marker == Some(marker) {
-            return;
-        }
-        let previous = self.media_marker.replace(marker);
-        if current.is_some()
-            && !self.state.video_active
-            && previous.is_some_and(|(id, status, _)| id == current && status == self.state.status)
-        {
-            self.media_bridge.progress(position as f64);
-            return;
-        }
-        let snapshot = current
-            .filter(|_| {
-                !self.state.video_active
-                    && matches!(
-                        self.state.status,
-                        PlaybackStatus::Playing | PlaybackStatus::Paused | PlaybackStatus::Loading
-                    )
-            })
-            .and_then(|_| self.state.playing_track())
-            .map(|track| crate::platform::macos_media::MediaSnapshot {
-                title: track.title.clone(),
-                artist: track.artist.clone(),
-                album: track.album.clone(),
-                artwork: (!track.artwork.is_empty()).then(|| track.artwork.clone()),
-                duration_seconds: (track.duration.is_finite() && track.duration > 0.0)
-                    .then_some(track.duration),
-                elapsed_seconds: position as f64,
-                playback_state: match self.state.status {
-                    PlaybackStatus::Playing => crate::platform::macos_media::PlaybackState::Playing,
-                    PlaybackStatus::Paused | PlaybackStatus::Loading => {
-                        crate::platform::macos_media::PlaybackState::Paused
-                    }
-                    _ => crate::platform::macos_media::PlaybackState::Stopped,
-                },
-            });
-        self.media_bridge.publish(snapshot);
     }
 }
 

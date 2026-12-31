@@ -8,6 +8,7 @@ mod library;
 mod library_ui;
 mod lyrics_ui;
 mod media_events;
+mod media_publisher;
 mod native_status;
 mod netease;
 mod notes_ui;
@@ -97,9 +98,8 @@ pub struct Controller {
     settings: Settings,
     wallpaper: crate::platform::wallpaper::Wallpaper,
     wallpaper_marker: Option<(bool, Option<usize>)>,
-    media_bridge: crate::platform::macos_media::MediaBridge,
+    media: media_publisher::MediaPublisher,
     device_status: crate::platform::desktop_status::Monitor,
-    media_marker: Option<(Option<usize>, PlaybackStatus, i64)>,
     statistics: StatisticsService,
     artist_images: crate::library::artist_images::ArtistImages,
     artist_images_enabled: bool,
@@ -366,9 +366,8 @@ impl Controller {
             directory,
             settings,
             iphone_sync: None,
-            media_bridge: crate::platform::macos_media::MediaBridge::default(),
+            media: Default::default(),
             device_status: crate::platform::desktop_status::Monitor::new(),
-            media_marker: None,
             statistics,
             playback_session: None,
             prefetched: None,
@@ -640,7 +639,7 @@ impl Controller {
         self.sync(ui);
         self.effects(ui, effects);
         self.schedule_gapless_prefetch();
-        self.publish_media_snapshot();
+        self.media.sync(&self.state);
     }
 
     fn effects(&mut self, ui: &AppWindow, effects: Vec<Effect>) {
@@ -830,7 +829,7 @@ impl Controller {
         if let Err(error) = self.wallpaper.poll() {
             self.state.notice = format!("Wallpaper error: {error}");
         }
-        self.publish_media_snapshot();
+        self.media.sync(&self.state);
         if let Some(artwork) = self.artwork.poll() {
             ui.set_artwork(artwork);
         }

@@ -172,7 +172,7 @@ impl Controller {
         self.thumbnails.seed(&self.state.tracks, previews);
         self.update_smart_playlist_library();
         self.lyrics_dirty = true;
-        self.media_marker = None;
+        self.media.invalidate();
         self.rows_dirty = true;
         self.playlist_candidates_dirty = true;
     }

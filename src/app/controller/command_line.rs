@@ -277,7 +277,7 @@ impl Controller {
                 ui.invoke_close_manual();
                 self.effects(ui, vec![effect]);
                 self.sync(ui);
-                self.publish_media_snapshot();
+                self.media.sync(&self.state);
             }
             "mute" | "shuffle" | "seamless" if !args.is_empty() => {
                 let Some(enabled) = argument(SWITCHES, args) else {
@@ -303,7 +303,7 @@ impl Controller {
                 self.state.set_repeat(mode);
                 self.sync(ui);
                 self.schedule_gapless_prefetch();
-                self.publish_media_snapshot();
+                self.media.sync(&self.state);
             }
             _ if !args.is_empty() => return false,
             "" => ui.invoke_close_command(),

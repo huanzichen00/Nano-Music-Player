@@ -157,7 +157,7 @@ impl Controller {
                 self.save_podcast_progress();
                 self.cancel_gapless_prefetch();
                 self.playback_session = None;
-                self.media_marker = None;
+                self.media.invalidate();
                 self.save_video_progress(true);
                 self.state.video_active = false;
                 self.state.paused = true;
@@ -271,7 +271,7 @@ impl Controller {
                         }
                     }
                     if self.state.podcasts.active.is_some() {
-                        self.media_marker = None;
+                        self.media.invalidate();
                     }
                     self.state.podcasts.library = library;
                     self.rows_dirty = true;
@@ -392,7 +392,7 @@ impl Controller {
         self.state.podcasts.active = None;
         self.podcasts.autoplay = None;
         self.podcasts.advance = None;
-        self.media_marker = None;
+        self.media.invalidate();
     }
     pub(super) fn podcast_deletion_pending(&self) -> bool {
         self.podcasts.deleting.is_some()
@@ -707,51 +707,6 @@ impl Controller {
             );
             self.podcasts.artwork = artwork;
         }
-    }
-    pub(super) fn publish_podcast_snapshot(&mut self) -> bool {
-        let Some(e) = self.state.podcasts.current() else {
-            return false;
-        };
-        let marker = (
-            Some(AUDIO_ID),
-            self.state.podcasts.status,
-            self.state.podcasts.position.floor() as i64,
-        );
-        if self.media_marker == Some(marker) {
-            return true;
-        }
-        if self
-            .media_marker
-            .replace(marker)
-            .is_some_and(|(id, status, _)| id == marker.0 && status == marker.1)
-        {
-            self.media_bridge.progress(self.state.podcasts.position);
-            return true;
-        }
-        let feed = self
-            .state
-            .podcasts
-            .library
-            .feeds
-            .iter()
-            .find(|f| f.id == e.feed_id);
-        self.media_bridge
-            .publish(Some(crate::platform::macos_media::MediaSnapshot {
-                title: e.title.clone(),
-                artist: feed.map_or("", |f| f.author.as_str()).into(),
-                album: feed.map_or("", |f| f.title.as_str()).into(),
-                artwork: feed
-                    .and_then(|f| f.artwork_path.as_ref())
-                    .and_then(|p| std::fs::read(p).ok()),
-                duration_seconds: (e.duration > 0.0).then_some(e.duration),
-                elapsed_seconds: self.state.podcasts.position,
-                playback_state: if self.state.podcasts.status == PlaybackStatus::Playing {
-                    crate::platform::macos_media::PlaybackState::Playing
-                } else {
-                    crate::platform::macos_media::PlaybackState::Paused
-                },
-            }));
-        true
     }
 }
 

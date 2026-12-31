@@ -295,7 +295,7 @@ impl Controller {
         ui.set_practice_error("".into());
         let result = self.apply_practice_command(ui, command, id, payload);
         self.sync(ui);
-        self.publish_media_snapshot();
+        self.media.sync(&self.state);
         result
     }
 
