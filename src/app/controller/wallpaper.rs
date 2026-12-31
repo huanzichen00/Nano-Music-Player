@@ -32,16 +32,13 @@ impl Controller {
 }
 
 fn wallpaper_track(state: &State) -> Option<usize> {
-    if state.video_active
-        || state.podcasts.active.is_some()
-        || matches!(
-            state.status,
-            PlaybackStatus::Stopped | PlaybackStatus::Error
-        )
-    {
+    if matches!(
+        state.status,
+        PlaybackStatus::Stopped | PlaybackStatus::Error
+    ) {
         None
     } else {
-        state.current
+        state.playback_owner().music_id()
     }
 }
 

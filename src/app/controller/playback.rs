@@ -2,6 +2,7 @@
 //! Worker ownership and polling order stay with the controller.
 
 use super::Controller;
+use crate::app::state::PlaybackOwner;
 use crate::audio::{PlaybackStatus, engine::AudioCommand};
 
 pub(super) enum PendingMedia {
@@ -20,12 +21,10 @@ impl Controller {
         self.practice.cancel();
         self.pending_media = None;
         self.pending_seek = None;
-        if self.state.video_active {
-            self.state.video_status = crate::video::Status::Error;
-        } else if self.state.podcasts.active.is_some() {
-            self.state.podcasts.status = PlaybackStatus::Error;
-        } else {
-            self.state.status = PlaybackStatus::Error;
+        match self.state.playback_owner() {
+            PlaybackOwner::Video { .. } => self.state.video_status = crate::video::Status::Error,
+            PlaybackOwner::Podcast(_) => self.state.podcasts.status = PlaybackStatus::Error,
+            _ => self.state.status = PlaybackStatus::Error,
         }
         self.state.notice = format!("Playback error: {message}");
     }
@@ -206,9 +205,7 @@ impl Controller {
 
     pub(super) fn schedule_gapless_prefetch(&mut self) {
         if self.podcast_deletion_pending()
-            || self.state.podcasts.active.is_some()
             || self.pending_media.is_some()
-            || self.state.video_active
             || self.practice.enabled()
             || !self.state.gapless_playback
             || matches!(
@@ -219,11 +216,12 @@ impl Controller {
             self.cancel_gapless_prefetch();
             return;
         }
-        let Some(current) = self.state.current else {
+        let owner = self.state.playback_owner();
+        let Some(current) = owner.music_id() else {
             self.cancel_gapless_prefetch();
             return;
         };
-        if self.state.netease_active() {
+        if matches!(owner, PlaybackOwner::NetEase(_)) {
             self.schedule_netease_next(current);
             return;
         }
@@ -362,11 +360,7 @@ impl Controller {
         | AudioCommand::LoadAt { volume, paused, .. } = &mut command
         {
             *volume = self.state.effective_volume();
-            *paused = if self.state.podcasts.active.is_some() {
-                self.state.podcasts.paused
-            } else {
-                self.state.paused
-            };
+            *paused = self.state.transport().paused;
         }
         if let AudioCommand::LoadAt { start, speed, .. } = &mut command {
             *speed = self.state.podcasts.speed;

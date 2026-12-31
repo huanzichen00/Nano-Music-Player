@@ -3,6 +3,7 @@
 
 use super::Controller;
 use crate::{
+    app::state::PlaybackOwner,
     audio::{PlaybackStatus, engine::AudioEvent},
     ui::AppWindow,
 };
@@ -19,17 +20,23 @@ impl Controller {
         if self.podcast_audio_event(&event) {
             return;
         }
+        // Stop acknowledgements release a pending owner and must bypass event filtering.
+        if let AudioEvent::Stopped { handoff } = event {
+            self.finish_video_handoff(handoff);
+            return;
+        }
+        let owner = self.state.playback_owner();
+        if self.pending_media.is_some() || matches!(owner, PlaybackOwner::Video { .. }) {
+            return;
+        }
+        let current = owner.music_id();
         match event {
-            AudioEvent::Stopped { handoff } => self.finish_video_handoff(handoff),
             AudioEvent::Progress {
                 id,
                 status,
                 position,
                 observed_at,
-            } if !self.state.video_active
-                && self.pending_media.is_none()
-                && self.state.current == Some(id) =>
-            {
+            } if current == Some(id) => {
                 if !self.state.paused && status == PlaybackStatus::Playing {
                     self.games.observe_audio(position, observed_at);
                 }
@@ -42,12 +49,8 @@ impl Controller {
                     status
                 };
             }
-            AudioEvent::Transitioned { from, to, token }
-                if !self.state.video_active
-                    && self.pending_media.is_none()
-                    && self.state.current == Some(from) =>
-            {
-                if self.state.netease_active() {
+            AudioEvent::Transitioned { from, to, token } if current == Some(from) => {
+                if matches!(owner, PlaybackOwner::NetEase(_)) {
                     self.transition_netease(from, to, token);
                     return;
                 }
@@ -83,24 +86,22 @@ impl Controller {
                 self.rows_dirty = true;
                 self.schedule_gapless_prefetch();
             }
-            AudioEvent::PrefetchFailed { id, token, .. } if self.state.netease_active() => {
+            AudioEvent::PrefetchFailed { id, token, .. }
+                if matches!(owner, PlaybackOwner::NetEase(_)) =>
+            {
                 self.netease_decode_failed(id, token);
             }
             AudioEvent::PrefetchFailed { id, token, message }
-                if self
-                    .prefetched
-                    .is_some_and(|(_, to, expected)| to == id && expected == token) =>
+                if self.prefetched.is_some_and(|(from, to, expected)| {
+                    current == Some(from) && to == id && expected == token
+                }) =>
             {
                 if let Some((from, to, _)) = self.prefetched.take() {
                     self.failed_prefetch = Some((from, to));
                 }
                 self.state.notice = format!("Could not prepare next track: {message}");
             }
-            AudioEvent::Finished(id)
-                if !self.state.video_active
-                    && self.pending_media.is_none()
-                    && self.state.current == Some(id) =>
-            {
+            AudioEvent::Finished(id) if current == Some(id) => {
                 self.complete_playback_session();
                 if self.practice.enabled() {
                     self.practice.cancel();
@@ -112,11 +113,7 @@ impl Controller {
                 let effects = self.state.advance(false);
                 self.effects(ui, effects);
             }
-            AudioEvent::Error { id, message }
-                if !self.state.video_active
-                    && self.pending_media.is_none()
-                    && (id.is_none() || id == self.state.current) =>
-            {
+            AudioEvent::Error { id, message } if id.is_none() || id == current => {
                 self.practice.cancel();
                 self.finish_netease_report("exception");
                 self.state.status = PlaybackStatus::Error;
@@ -126,11 +123,15 @@ impl Controller {
         }
     }
 
+    fn owns_video(&self, generation: u64) -> bool {
+        self.state.playback_owner() == PlaybackOwner::Video { generation }
+    }
+
     pub(super) fn poll_video_events(&mut self, ui: &AppWindow) {
         while let Ok(event) = self.video_engine.events.try_recv() {
             match event {
                 crate::video::engine::Event::MissingFile { generation, path }
-                    if self.state.video_active && generation == self.state.video_generation =>
+                    if self.owns_video(generation) =>
                 {
                     self.state.video_status = crate::video::Status::Error;
                     self.state.video_paused = true;
@@ -138,7 +139,7 @@ impl Controller {
                     self.video_tasks.remove_missing(path);
                 }
                 crate::video::engine::Event::SubtitleTracks { generation, tracks }
-                    if self.state.video_active && generation == self.state.video_generation =>
+                    if self.owns_video(generation) =>
                 {
                     self.subtitle_tracks = tracks;
                     ui.set_subtitle_choices(ModelRc::new(VecModel::from(self.subtitle_choices())));
@@ -146,14 +147,14 @@ impl Controller {
                 crate::video::engine::Event::SubtitleError {
                     generation,
                     message,
-                } if self.state.video_active && generation == self.state.video_generation => {
+                } if self.owns_video(generation) => {
                     self.state.notice = format!("Subtitle error: {message}");
                 }
                 crate::video::engine::Event::Stopped { handoff } => {
                     self.finish_music_handoff(handoff)
                 }
                 crate::video::engine::Event::Finished(generation)
-                    if self.state.video_active && generation == self.state.video_generation =>
+                    if self.owns_video(generation) =>
                 {
                     self.state.video_status = crate::video::Status::Finished;
                     self.state.video_paused = true;
@@ -163,7 +164,7 @@ impl Controller {
                 crate::video::engine::Event::Error {
                     generation,
                     message,
-                } if self.state.video_active && generation == self.state.video_generation => {
+                } if self.owns_video(generation) => {
                     self.state.video_status = crate::video::Status::Error;
                     self.state.video_paused = true;
                     self.state.notice = format!("Playback error: {message}");
@@ -173,9 +174,8 @@ impl Controller {
             }
         }
         if let Some(progress) = self.video_engine.take_progress()
-            && self.state.video_active
             && self.pending_media.is_none()
-            && progress.generation == self.state.video_generation
+            && self.owns_video(progress.generation)
         {
             self.state.video_position = progress.position;
             self.state.video_status = match progress.status {

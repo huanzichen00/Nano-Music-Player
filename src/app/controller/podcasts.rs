@@ -431,9 +431,10 @@ impl Controller {
             }
             return false;
         }
-        if self.state.podcasts.active.is_none() {
+        let crate::app::state::PlaybackOwner::Podcast(episode_id) = self.state.playback_owner()
+        else {
             return false;
-        }
+        };
         if self.pending_media.is_some() {
             return true;
         }
@@ -454,7 +455,7 @@ impl Controller {
             AudioEvent::Finished(id) if *id == AUDIO_ID => {
                 self.state.podcasts.status = PlaybackStatus::Stopped;
                 self.state.podcasts.paused = true;
-                let id = self.state.podcasts.active.unwrap();
+                let id = episode_id;
                 let natural = !self.podcasts.seek_to_end;
                 let completed =
                     natural || self.state.podcasts.current().is_some_and(|e| e.completed);

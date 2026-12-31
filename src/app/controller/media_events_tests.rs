@@ -247,6 +247,25 @@ fn prefetch_failure_requires_both_the_current_track_id_and_token() {
     let ui = AppWindow::new().unwrap();
     let mut controller = fixture(directory.path());
     controller.prefetched = Some((0, 1, 14));
+    for (video, pending, current) in [(true, false, 0), (false, true, 0), (false, false, 1)] {
+        controller.state.video_active = video;
+        controller.state.current = Some(current);
+        controller.pending_media = pending.then_some(PendingMedia::Music {
+            handoff: 12,
+            command: AudioCommand::Pause(false),
+        });
+        controller.handle_audio_event(
+            &ui,
+            AudioEvent::PrefetchFailed {
+                id: 1,
+                token: 14,
+                message: "Previous owner".into(),
+            },
+        );
+        assert_eq!(controller.prefetched, Some((0, 1, 14)));
+        assert_eq!(controller.state.notice, "Existing playback notice");
+    }
+    controller.state.current = Some(0);
     for (id, token) in [(1, 13), (0, 14)] {
         controller.handle_audio_event(
             &ui,
