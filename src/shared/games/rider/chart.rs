@@ -52,8 +52,8 @@ pub(super) fn analyze(path: &Path, position: f32, tx: SyncSender<Section>) -> Op
     let channels = samples.channels() as usize;
     let first = position as usize / (SEGMENT / HZ);
     // Context is decoded once, then carried across section boundaries. It
-    // covers three slow beats on either side plus the next landing window.
-    const CONTEXT: usize = 4 * HZ;
+    // covers the pulse window, phase comparison and next landing.
+    const CONTEXT: usize = 6 * HZ;
     let mut origin = (first * SEGMENT).saturating_sub(CONTEXT);
     if origin > 0 {
         samples
@@ -153,13 +153,45 @@ impl Pulse {
         (delta - (delta / self.period).round() * self.period).abs()
     }
 
+    fn agrees(self, other: Self) -> bool {
+        (self.period - other.period).abs() <= 1.
+            && self.distance(other.anchor as usize) <= 2.5
+            && other.distance(self.anchor as usize) <= 2.5
+    }
+
+    fn track(weights: &[f32]) -> Vec<Option<Self>> {
+        let raw: Vec<_> = (0..weights.len())
+            .step_by(HZ)
+            .map(|i| Self::detect(weights, i + HZ / 2))
+            .collect();
+        let mut pulses = raw.clone();
+        // Bridge a one- or two-second fill only if the beats on both
+        // sides agree in tempo AND phase. Read raw estimates so a
+        // correction cannot propagate through an actual tempo change.
+        for width in 1..=2 {
+            for (i, group) in raw.windows(width + 2).enumerate() {
+                if let (Some(left), Some(right)) = (group[0], group[width + 1])
+                    && left.agrees(right)
+                    && group[1..=width]
+                        .iter()
+                        .all(|p| p.is_none_or(|p| !p.agrees(left) && !p.agrees(right)))
+                {
+                    pulses[i + 1..=i + width].fill(Some(left));
+                }
+            }
+        }
+        pulses
+    }
+
     fn detect(weights: &[f32], center: usize) -> Option<Self> {
-        let start = center.saturating_sub(3 * HZ);
-        let end = (center + 3 * HZ).min(weights.len());
+        // At the start and end keep the full six seconds of evidence when
+        // possible. A truncated window can make a single fill win the phase.
+        let end = (center + 3 * HZ).max(6 * HZ).min(weights.len());
+        let start = end.saturating_sub(6 * HZ);
         let mut best = None;
         let mut best_score = 0.;
         for anchor in center.saturating_sub(45)..(center + 46).min(end) {
-            if weights[anchor] < 0.35 {
+            if weights[anchor] == 0. {
                 continue;
             }
             // 67–188 BPM at 50 analysis frames/s. Score the whole train,
@@ -180,14 +212,16 @@ impl Pulse {
                         strength = strength.max(weights[j] * (1. - 0.22 * d));
                     }
                     total += 1;
-                    hits += i32::from(strength > 0.28);
+                    hits += i32::from(strength > 0.16);
                     sum += strength;
                     t += pulse.period;
                 }
-                if hits < 5 || hits * 10 < total * 7 {
+                if hits < 4 || hits * 10 < total * 6 {
                     continue;
                 }
-                let score = sum / total as f32 * (hits as f32).sqrt();
+                // Reward coverage without letting twice as many weak
+                // subdivisions beat the stronger, slower pulse by count.
+                let score = sum / total as f32 * (hits as f32).powf(0.30);
                 if score > best_score {
                     best_score = score;
                     best = Some(pulse);
@@ -229,7 +263,7 @@ fn segment(
         let bass = (e.low - base.low).max(0.);
         let mid = (e.mid - base.mid).max(0.);
         let treble = (e.high - base.high).max(0.);
-        attacks.push((bass + mid + treble, bass));
+        attacks.push((bass + mid + treble, bass, mid));
         base.low += 0.45 * (e.low - base.low);
         base.mid += 0.45 * (e.mid - base.mid);
         base.high += 0.45 * (e.high - base.high);
@@ -238,7 +272,7 @@ fn segment(
     // Normalize locally: a loud chorus should not erase a quiet verse.
     let mut peaks = vec![0.; energy.len()];
     let mut candidates = Vec::new();
-    for (i, &(rise, bass)) in attacks.iter().enumerate() {
+    for (i, &(rise, bass, _)) in attacks.iter().enumerate() {
         if rise < 0.00025
             || (i > 0 && rise <= attacks[i - 1].0)
             || attacks[i + 1..(i + 5).min(attacks.len())]
@@ -256,24 +290,24 @@ fn segment(
         }
         candidates.push((i, power, bass > rise * 0.55 && rise >= strongest * 0.72));
     }
-    // Give low-frequency attacks more influence than equally loud hats.
-    // Use the same weighting when a fast subdivision fits both instruments.
+    // Score the timing role independently of whether the attack is loud
+    // enough for a hold. Repeated kicks and snares often sit under much
+    // brighter offbeat hats. Keep treble-only passages playable too.
     let mut weights = peaks.clone();
-    for &(i, _, long) in &candidates {
-        if long {
-            weights[i] *= 1.35;
-        }
+    for &(i, _, _) in &candidates {
+        let (rise, bass, mid) = attacks[i];
+        weights[i] *= 0.44 + (bass * 1.05 + mid * 0.70) / rise;
     }
-    let pulses: Vec<_> = (0..energy.len())
-        .step_by(HZ)
-        .map(|i| Pulse::detect(&weights, i + HZ / 2))
-        .collect();
+    let pulses = Pulse::track(&weights);
     let mut scores = vec![0.; energy.len()];
     for &(i, _, _) in &candidates {
         if peaks[i] > 0. {
             let support = pulse_support(&peaks, i);
             scores[i] = match pulses[i / HZ] {
-                Some(pulse) if pulse.distance(i) <= 2.5 => weights[i] * (1. + 0.45 * support),
+                // Allow up to 60 ms of local drift in slower live passages.
+                Some(pulse) if pulse.distance(i) <= (pulse.period * 0.09).clamp(2.5, 3.) => {
+                    weights[i] * (1. + 0.45 * support)
+                }
                 // Keep syncopation available for bonus stars. When the main
                 // pulse is clear, don't ask for a jump on a competing offbeat.
                 Some(_) => 0.,
@@ -430,6 +464,48 @@ mod tests {
             let run = jumps(&e, 0);
             assert!(run.len() >= 8, "{bpm}: {run:?}");
             assert!(run.iter().all(|b| b.long()), "{bpm}: {run:?}");
+        }
+    }
+
+    #[test]
+    fn bright_upbeats_do_not_steal_jumps_from_weaker_kicks_and_snares() {
+        for bpm in [72, 90, 96, 109, 120, 135, 168] {
+            let period = 3000. / bpm as f32;
+            for pattern in 0..3 {
+                let mut e = vec![Energy::default(); SEGMENT];
+                for k in 0..50 {
+                    let t = 26. + k as f32 * period;
+                    if t > 774. {
+                        break;
+                    }
+                    let main = &mut e[t.round() as usize];
+                    match pattern {
+                        0 => main.low = 0.53, // below the hold threshold
+                        1 if k % 2 == 1 => main.mid = 0.61,
+                        2 if k % 4 == 3 => {} // omitted kick
+                        _ => main.low = 0.65,
+                    }
+                    e[(t - period / 2.).round() as usize] = Energy {
+                        low: 0.05,
+                        mid: 0.26,
+                        high: 0.69,
+                        ..Default::default()
+                    };
+                }
+                let run = jumps(&e, 0);
+                let middle: Vec<_> = run
+                    .iter()
+                    .filter(|b| (1.0..15.0).contains(&b.time))
+                    .collect();
+                assert!(middle.len() >= 6, "{bpm}/{pattern}: {run:?}");
+                for b in middle {
+                    let attack = e[(b.time * HZ as f32).round() as usize];
+                    assert!(
+                        attack.low > 0.5 || attack.mid > 0.5,
+                        "{bpm}/{pattern}: {b:?}"
+                    );
+                }
+            }
         }
     }
 
