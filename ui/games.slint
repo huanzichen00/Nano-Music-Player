@@ -19,7 +19,7 @@ export global Games {
     in-out property <int> rider-dives;
     in-out property <string> rider-trick;
     in-out property <int> rider-releases;
-    in-out property <bool> rider-dense: true;
+    in-out property <bool> rider-dense: false;
     in-out property <bool> rider-demo;
     in-out property <int> rider-progress;
     in-out property <int> rider-rounds;
@@ -238,10 +238,11 @@ export component GamesView inherits Rectangle {
             Label { x: 2px * root.s; width: 43px * root.s; color: #ffd050; font-size: 11px * root.s; text: "● " + I18n.tr("Tap"); }
             Label { x: 45px * root.s; width: 50px * root.s; color: #54eeff; font-size: 11px * root.s; text: "●━ " + I18n.tr("Hold"); }
             Label { x: 92px * root.s; width: 81px * root.s;
-                color: Games.rider-trick == "Dive" ? #ff8a91 : Games.rider-trick != "" ? #dfaeff : Games.rider-tail-ahead ? #72ffcb : #ff93d7;
+                visible: Games.rider-tail-ahead || Games.rider-trick != "";
+                color: Games.rider-trick == "Dive" ? #ff8a91 : Games.rider-trick == "Double jump" ? #dfaeff : Games.rider-tail-ahead ? #72ffcb : #ff93d7;
                 font-size: 11px * root.s; text: Games.rider-trick == "Dive" ? "↓ " + I18n.tr("Dive") :
-                    Games.rider-trick != "" ? I18n.tr("Double jump") :
-                    Games.rider-tail-ahead ? "◇ " + I18n.tr("Release") : "★ " + I18n.tr("Tap again"); }
+                    Games.rider-trick == "Double jump" ? I18n.tr("Double jump") :
+                    Games.rider-tail-ahead ? "◇ " + I18n.tr("Release") : "★ " + I18n.tr(Games.rider-dense ? "Tap again" : "Bonus"); }
             for n in 4: Rectangle {
                 x: (175px + 10px * n) * root.s; y: 8px * root.s;
                 width: 7px * root.s; height: 9px * root.s; border-radius: 2px * root.s;
@@ -325,7 +326,7 @@ export component GamesView inherits Rectangle {
                 TouchArea { clicked => { Games.input(i == 0 ? "standard" : "dense",1); } }
             }
             Label { y: 181px * root.s; height: 26px * root.s; font-size: 11px * root.s; color: #ffdf96;
-                text: I18n.tr(Games.rider-dense ? "Tap every star between jumps" : "Jump, release and catch stars"); }
+                text: I18n.tr(Games.rider-dense ? "Tap every star between jumps" : "Stars are optional"); }
             Rectangle {
                 x: 10px * root.s; y: 209px * root.s; width: 200px * root.s; height: 36px * root.s;
                 background: resume.pressed ? #634d87 : #483663; border-radius: 8px * root.s;

@@ -118,7 +118,16 @@ mod tests {
                     (r.stars, r.flight.jumps, r.flight.dives),
                     (stars, jumps, dives)
                 );
-                assert!(jumps > 0 && dives > 0 && r.fever_end.is_some());
+                assert!(r.fever_end.is_some());
+                if dense {
+                    assert!(jumps > 0 && dives > 0);
+                } else {
+                    assert_eq!((jumps, dives), (0, 0));
+                    assert_eq!(
+                        stars,
+                        r.beats.iter().filter(|b| b.star.is_some()).count() as i32
+                    );
+                }
                 assert!(!r.held && r.timing.last.is_none());
             }
         }

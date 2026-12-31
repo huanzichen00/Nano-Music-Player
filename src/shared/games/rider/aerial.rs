@@ -18,7 +18,7 @@ pub(super) enum Action {
 
 impl Beat {
     pub fn action(&self, at: f32, dense: bool) -> Action {
-        if !self.terrain.air {
+        if !dense || !self.terrain.air {
             return Action::Star;
         }
         let Some(lift) = self
@@ -95,6 +95,9 @@ impl Rider {
     }
 
     pub(super) fn dive(&mut self) {
+        if !self.dense {
+            return;
+        }
         let Some(head) = self.active_head else {
             return;
         };

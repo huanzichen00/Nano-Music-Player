@@ -341,14 +341,13 @@ impl Rider {
                 .find(|b| b.height > 0 && b.time >= self.start);
             // A mistimed tap on a run after landing should not launch a
             // stray jump. Always give an actual head in range priority.
-            if head.is_none() {
+            if self.dense && head.is_none() {
                 let now = self.time - ms as f32 / 1000.;
                 let first = self.beats.partition_point(|b| b.time < now - 1.6);
-                if self.beats[first..from].iter().any(|b| {
-                    b.height > 0
-                        && (self.dense || b.surge)
-                        && b.stars(true).any(|at| (at - now).abs() <= HIT_WINDOW)
-                }) {
+                if self.beats[first..from]
+                    .iter()
+                    .any(|b| b.height > 0 && b.stars(true).any(|at| (at - now).abs() <= HIT_WINDOW))
+                {
                     return;
                 }
             }
@@ -808,7 +807,12 @@ impl Rider {
                 return match b.action(at, self.dense) {
                     aerial::Action::Jump => "Double jump",
                     aerial::Action::Dive => "Dive",
-                    _ => "",
+                    aerial::Action::Star
+                        if self.dense || self.active_head.is_some_and(|h| h.time == b.time) =>
+                    {
+                        "Star"
+                    }
+                    aerial::Action::Star => "",
                 };
             }
         }
@@ -947,6 +951,27 @@ mod tests {
         assert_eq!(r.score, score + 75);
         assert_eq!(r.relay.rounds, 1);
         assert_eq!(r.relay.hits, 1);
+    }
+
+    #[test]
+    fn standard_keeps_the_first_jump_clear_even_during_fever() {
+        let mut r = course();
+        for _ in 0..5 {
+            r.energize();
+        }
+        until(&mut r, 1.5);
+        r.jump();
+        r.release();
+        until(&mut r, 1.8);
+        assert_eq!(r.next_bonus(), "");
+        assert!(r.y > 0.);
+        r.dive();
+        assert_eq!(r.flight.dives, 0);
+        if let Some(dir) = std::env::var_os("NANO_GAMES_SNAPSHOTS") {
+            r.render()
+                .save(std::path::PathBuf::from(dir).join("nano-games-rider-standard.png"))
+                .unwrap();
+        }
     }
 
     #[test]
@@ -1130,6 +1155,7 @@ mod tests {
     #[test]
     fn fever_adds_unseen_runs_and_finishes_with_a_frozen_burst_above_the_rail() {
         let mut r = course();
+        r.dense = true;
         until(&mut r, 1.20);
         let before = r.beats.clone();
         for _ in 0..5 {
@@ -1142,7 +1168,8 @@ mod tests {
                 (old.time, old.release, old.height),
                 (new.time, new.release, new.height)
             );
-            assert!(new.stars(false).count() > old.stars(true).count());
+            assert!(new.stars(true).count() > old.stars(true).count());
+            assert!(new.stars(false).eq(old.stars(false)));
         }
         until(&mut r, 3.);
         r.jump();

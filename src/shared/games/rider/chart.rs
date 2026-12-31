@@ -33,11 +33,7 @@ impl Beat {
             self.extra
                 .iter()
                 .copied()
-                .take(if dense || self.surge {
-                    self.extra.len()
-                } else {
-                    0
-                })
+                .take(if dense { self.extra.len() } else { 0 })
                 .flatten(),
         )
     }
@@ -800,6 +796,9 @@ mod tests {
         assert_eq!(times(&run), times(&plain));
         let taps = |notes: &[Beat]| notes.iter().map(|b| b.stars(true).count()).sum::<usize>();
         assert!(taps(&run) > taps(&plain));
+        for beat in &run {
+            assert!(beat.stars(false).eq(beat.star));
+        }
         assert!(run.iter().any(|b| b.surge));
         assert!(
             run.iter()
