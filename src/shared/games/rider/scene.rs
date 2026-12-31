@@ -363,7 +363,7 @@ impl Rider {
             .partition_point(|b| b.time < t - ms as f32 / 1000. - 0.74);
         let visible = self.beats[from..]
             .iter()
-            .map(|&b| self.cue(b))
+            .map(|b| b.delayed(ms))
             .take_while(|b| b.time < t + 1.65);
         let pulse = visible
             .clone()
@@ -478,15 +478,17 @@ impl Rider {
             }
         }
         self.trail(&mut img, boosted);
-        if self.points > 0 && self.flash > t {
-            if matches!(self.feedback, "Perfect relay!" | "Relay!") {
-                let age = 0.48 - (self.flash - t);
-                burst(&mut img, 112, 111, age, GOLD);
-                burst(&mut img, 189, 94, age - 0.065, cyan);
-                if self.feedback == "Perfect relay!" {
-                    burst(&mut img, 154, 137, age - 0.115, STAR);
-                }
+        // A star collected right after the fourth hit updates feedback
+        // without cancelling the relay celebration.
+        if self.relay.celebrate_until > t {
+            let age = 0.48 - (self.relay.celebrate_until - t);
+            burst(&mut img, 112, 111, age, GOLD);
+            burst(&mut img, 189, 94, age - 0.065, cyan);
+            if self.relay.flawless {
+                burst(&mut img, 154, 137, age - 0.115, STAR);
             }
+        }
+        if self.points > 0 && self.flash > t {
             let radius = 9. + 60. * (0.48 - (self.flash - t));
             for i in 0..8 {
                 let (dy, dx) = (std::f32::consts::FRAC_PI_4 * i as f32).sin_cos();
