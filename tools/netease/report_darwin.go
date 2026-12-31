@@ -145,7 +145,7 @@ func (r request) uploadLog(entry playbackLog, transport http.RoundTripper) reply
 		Data struct{ Successfiles []string }
 	}
 	if json.Unmarshal(data, &receipt) != nil || !slices.Contains(receipt.Data.Successfiles, name) {
-		return reply{"report_failure": "receipt"}
+		return reply{"report_failure": "receipt", "code": result["code"]}
 	}
 	return result
 }

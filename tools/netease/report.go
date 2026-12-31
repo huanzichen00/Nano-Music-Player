@@ -34,5 +34,5 @@ func reportResponse(code float64, body []byte) reply {
 	if code != 200 || *result.Code != 200 {
 		return reply{"report_failure": "service", "code": *result.Code}
 	}
-	return reply{"reported": true}
+	return reply{"reported": true, "code": *result.Code}
 }

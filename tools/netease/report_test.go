@@ -80,7 +80,7 @@ func TestReportRequiresBusinessSuccess(t *testing.T) {
 		body string
 		want reply
 	}{
-		{200, `{"code":200}`, reply{"reported": true}},
+		{200, `{"code":200,"cookie":"private","uid":123}`, reply{"reported": true, "code": int32(200)}},
 		{200, `{}`, reply{"report_failure": "response"}},
 		{200, "not json", reply{"report_failure": "response"}},
 		{520, "https://host/private", reply{"report_failure": "transport"}},

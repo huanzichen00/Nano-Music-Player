@@ -65,6 +65,9 @@ func TestDesktopReportTransport(t *testing.T) {
 			body := strings.ReplaceAll(tc.body, "%s", part.FileName())
 			return &http.Response{StatusCode: tc.status, Header: http.Header{"Location": {"https://example.org/"}}, Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
 		}))
+		if (tc.failure == "" || tc.failure == "receipt") && result["code"] != int32(200) {
+			t.Fatal("missing service code", result)
+		}
 		if calls != 1 || (tc.failure == "" && result["reported"] != true) || (tc.failure != "" && result["report_failure"] != tc.failure) || strings.Contains(fmt.Sprint(result), "private") {
 			t.Fatal(tc, result, calls)
 		}
