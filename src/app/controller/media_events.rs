@@ -205,7 +205,14 @@ impl Controller {
         if self.media_marker == Some(marker) {
             return;
         }
-        self.media_marker = Some(marker);
+        let previous = self.media_marker.replace(marker);
+        if current.is_some()
+            && !self.state.video_active
+            && previous.is_some_and(|(id, status, _)| id == current && status == self.state.status)
+        {
+            self.media_bridge.progress(position as f64);
+            return;
+        }
         let snapshot = current
             .filter(|_| {
                 !self.state.video_active

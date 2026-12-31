@@ -68,6 +68,14 @@ impl MediaBridge {
         let _ = snapshot;
     }
 
+    /// Position-only updates reuse the most recent metadata on the same FIFO.
+    pub(crate) fn progress(&self, seconds: f64) {
+        #[cfg(target_os = "macos")]
+        let _ = self.worker.updates.send(WorkerMessage::Progress(seconds));
+        #[cfg(not(target_os = "macos"))]
+        let _ = seconds;
+    }
+
     pub fn poll_command(&self) -> Option<RemoteCommand> {
         self.commands.try_recv().ok()
     }
@@ -82,6 +90,7 @@ impl Default for MediaBridge {
 #[cfg(target_os = "macos")]
 enum WorkerMessage {
     Snapshot(Option<MediaSnapshot>),
+    Progress(f64),
     Shutdown,
     #[cfg(test)]
     Barrier(std::sync::mpsc::Sender<()>),
@@ -488,28 +497,34 @@ mod macos {
                 };
                 let mut artwork = ArtworkCache::default();
                 let mut last_state = None;
+                let mut snapshot: Option<MediaSnapshot> = None;
                 while let Ok(message) = receiver.recv() {
                     let _pool = Pool::new();
                     match message {
-                        WorkerMessage::Snapshot(snapshot) => {
-                            let _lock = NATIVE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-                            if ACTIVE_BRIDGE.load(Ordering::Acquire) == worker_route.id {
-                                publish_native(snapshot.as_ref(), &mut artwork);
-                                let state =
-                                    snapshot.as_ref().map(|snapshot| snapshot.playback_state);
-                                if state != last_state {
-                                    crate::shared::diagnostics::record(
-                                        "macos_media_state",
-                                        serde_json::json!({"state": format!("{state:?}")}),
-                                    );
-                                    last_state = state;
-                                }
-                            }
+                        WorkerMessage::Snapshot(next) => snapshot = next,
+                        WorkerMessage::Progress(seconds) => {
+                            let Some(current) = snapshot.as_mut() else {
+                                continue;
+                            };
+                            current.elapsed_seconds = seconds;
                         }
                         WorkerMessage::Shutdown => break,
                         #[cfg(test)]
                         WorkerMessage::Barrier(ack) => {
                             let _ = ack.send(());
+                            continue;
+                        }
+                    }
+                    let _lock = NATIVE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+                    if ACTIVE_BRIDGE.load(Ordering::Acquire) == worker_route.id {
+                        publish_native(snapshot.as_ref(), &mut artwork);
+                        let state = snapshot.as_ref().map(|snapshot| snapshot.playback_state);
+                        if state != last_state {
+                            crate::shared::diagnostics::record(
+                                "macos_media_state",
+                                serde_json::json!({"state": format!("{state:?}")}),
+                            );
+                            last_state = state;
                         }
                     }
                 }
@@ -830,6 +845,23 @@ mod macos {
                             }
                         )
                         .is_null()
+                    );
+                }
+            }
+            bridge.progress(45.5);
+            flush(&bridge);
+            {
+                let _lock = NATIVE_LOCK.lock().unwrap();
+                let _pool = Pool::new();
+                unsafe {
+                    assert_eq!(string_value(MPMediaItemPropertyAlbumTitle), "Album");
+                    assert!(!info_value(MPMediaItemPropertyArtwork).is_null());
+                    assert_eq!(
+                        send_return_double(
+                            info_value(MPNowPlayingInfoPropertyElapsedPlaybackTime),
+                            sel("doubleValue")
+                        ),
+                        45.5
                     );
                 }
             }

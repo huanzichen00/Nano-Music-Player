@@ -270,6 +270,9 @@ impl Controller {
                             e.completed = current.completed;
                         }
                     }
+                    if self.state.podcasts.active.is_some() {
+                        self.media_marker = None;
+                    }
                     self.state.podcasts.library = library;
                     self.rows_dirty = true;
                 }
@@ -716,7 +719,14 @@ impl Controller {
         if self.media_marker == Some(marker) {
             return true;
         }
-        self.media_marker = Some(marker);
+        if self
+            .media_marker
+            .replace(marker)
+            .is_some_and(|(id, status, _)| id == marker.0 && status == marker.1)
+        {
+            self.media_bridge.progress(self.state.podcasts.position);
+            return true;
+        }
         let feed = self
             .state
             .podcasts
