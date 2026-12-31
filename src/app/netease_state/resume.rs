@@ -117,6 +117,9 @@ impl NetEaseState {
     pub(crate) fn load_resume(&mut self, directory: &Path, uid: u64) {
         // Zero belongs to a confirmed anonymous session. Older helpers may
         // omit the account ID on login, in which case persistence stays off.
+        if self.uid != Some(uid) {
+            self.latest_upload = None;
+        }
         self.uid = (uid != 0 || self.user.is_none()).then_some(uid);
         self.resume = self.uid.and_then(|uid| SavedQueue::read(directory, uid));
         self.resume_dirty = false;

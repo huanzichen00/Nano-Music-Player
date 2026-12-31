@@ -1993,6 +1993,87 @@ fn listening_rankings_use_the_active_account_and_keep_song_identity() {
 }
 
 #[test]
+fn latest_upload_separates_endpoint_receipts_from_recent_matches() {
+    let (dir, ui, c, rx) = fixture();
+    signed_in(&c, &ui);
+    c.borrow_mut()
+        .state
+        .netease
+        .load_resume(dir.path(), 7654321);
+    search(&ui, &c, &rx);
+    ui.invoke_item_clicked(0);
+    rx.try_recv().unwrap();
+    {
+        let mut c = c.borrow_mut();
+        let slot = c.state.current.unwrap();
+        c.begin_playback_session(slot);
+        let base = Instant::now();
+        for t in [0, 3] {
+            c.update_playback_session(
+                slot,
+                PlaybackStatus::Playing,
+                t as f64,
+                base + Duration::from_secs(t),
+            );
+        }
+        c.complete_playback_session();
+        c.poll_netease(&ui);
+        c.execute(&ui, Action::Back);
+        c.execute(&ui, Action::Back);
+    }
+    let (start, Request::Report { started_ms, .. }) = rx.try_recv().unwrap() else {
+        panic!()
+    };
+    let (end, _) = rx.try_recv().unwrap();
+    let status = || {
+        ui.get_rows()
+            .iter()
+            .find(|r| r.title.contains("上报"))
+            .map(|r| (r.title.to_string(), r.subtitle.to_string()))
+    };
+    assert_eq!(status(), None);
+    let accepted =
+        serde_json::from_str(r#"{"reported":true,"code":200,"cookie":"private","uid":7654321}"#)
+            .unwrap();
+    receive(&c, &ui, start, Event::Result(accepted));
+    let details = "start · accepted · 200";
+    assert_eq!(
+        status(),
+        Some(("上报 · 云端记录待确认".into(), details.into()))
+    );
+    let recent = |times: [(u64, i64); 2]| {
+        let mut c = c.borrow_mut();
+        c.observe_recent(&times);
+        c.sync(&ui);
+    };
+    recent([(1, started_ms - 1), (2, started_ms)]);
+    assert_eq!(
+        status(),
+        Some(("上报 · 云端记录待确认".into(), details.into()))
+    );
+    recent([(1, started_ms), (2, started_ms)]);
+    assert_eq!(
+        status(),
+        Some(("上报 · 云端记录已匹配".into(), details.into()))
+    );
+    let failed = serde_json::from_str(
+        r#"{"report_failure":"service","code":401,"message":"MUSIC_U=private"}"#,
+    )
+    .unwrap();
+    receive(&c, &ui, end, Event::Result(failed));
+    assert_eq!(
+        status(),
+        Some((
+            "最近一次上报".into(),
+            "playend · failed · service · 401".into()
+        ))
+    );
+    click_row(&ui, "同步播放记录");
+    assert_eq!(status(), None);
+    assert!(rx.try_recv().is_err());
+}
+
+#[test]
 fn recent_refreshes_on_start_and_each_outstanding_end_acknowledgement() {
     let (dir, ui, c, rx) = fixture();
     signed_in(&c, &ui);
@@ -2041,7 +2122,10 @@ fn recent_refreshes_on_start_and_each_outstanding_end_acknowledgement() {
             &c,
             &ui,
             token,
-            Event::Result(Reply::Reported { reported: true }),
+            Event::Result(Reply::Reported {
+                reported: true,
+                code: None,
+            }),
         );
         let (refresh, request) = rx.try_recv().unwrap();
         assert!(matches!(request, Request::Recent));
@@ -2050,7 +2134,10 @@ fn recent_refreshes_on_start_and_each_outstanding_end_acknowledgement() {
             &c,
             &ui,
             token,
-            Event::Result(Reply::Reported { reported: true }),
+            Event::Result(Reply::Reported {
+                reported: true,
+                code: None,
+            }),
         );
         assert!(rx.try_recv().is_err());
     }

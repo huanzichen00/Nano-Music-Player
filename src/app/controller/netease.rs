@@ -303,6 +303,7 @@ impl Controller {
             ToggleReporting => {
                 self.state.netease_reporting = !self.state.netease_reporting;
                 self.netease.reports.clear();
+                self.state.netease.latest_upload = None;
                 self.save_settings(ui);
                 self.rows_dirty = true;
                 return;

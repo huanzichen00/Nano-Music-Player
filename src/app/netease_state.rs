@@ -165,8 +165,20 @@ pub(crate) struct PlaylistManagement {
     pub add: Option<(Song, String)>,
 }
 
+pub(crate) struct UploadOutcome {
+    pub details: String,
+    pub history: UploadHistory,
+}
+
+pub(crate) enum UploadHistory {
+    Unavailable,
+    Pending { song: u64, start: i64 },
+    Matched,
+}
+
 #[derive(Default)]
 pub struct NetEaseState {
+    pub(crate) latest_upload: Option<UploadOutcome>,
     pub user: Option<String>,
     pub(crate) uid: Option<u64>,
     resume: Option<resume::SavedQueue>,
@@ -470,6 +482,14 @@ impl State {
                         rows.push(open(title, "", page));
                     }
                     rows.push(command("Sync playback history", Command::ToggleReporting));
+                    if let Some(upload) = &self.netease.latest_upload {
+                        let title = match upload.history {
+                            UploadHistory::Unavailable => "Latest upload",
+                            UploadHistory::Pending { .. } => "Upload · History pending",
+                            UploadHistory::Matched => "Upload · History matched",
+                        };
+                        rows.push(row(title, &upload.details, Target::None));
+                    }
                     rows.push(command("Sign out", Command::SignOut));
                 } else {
                     rows.push(command("Scan to sign in", Command::SignIn));

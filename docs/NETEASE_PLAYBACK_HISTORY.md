@@ -2,6 +2,14 @@
 
 Initial review on 2026-12-29 used Nano revision `27a2d77` on macOS.
 
+## Inspect the latest upload
+
+With **Sync playback history** enabled, play a NetEase song while signed in. Return to the NetEase menu and look directly below the switch. The read-only row appears after the first outcome and shows the latest phase, result, failure category if applicable, and numeric code when supplied. It clears on sign-out, account change, disabling sync or quitting the app.
+
+For example, `start · accepted · 200` means the upload endpoint accepted the start event. On macOS this also requires a matching file receipt. A missing receipt can produce `start · failed · receipt · 200` even with a successful service code.
+
+Open **Recently Played** and return to the menu to check **History pending** or **History matched**. A match requires a fresh server timestamp for the same song and play. Pending means no match has been observed yet. The row adds no network requests and cannot confirm ranking or listening-minute changes.
+
 ## Verified on macOS on 2026-12-30
 
 The installed Release build at `eaaf3d6` resumed one queued song after restoring the account. The desktop upload returned a matching file receipt for the start event. About eight seconds after playback began, a fresh Recently Played response placed the song first, up from position 14 in the pre-play account read. The server's `playTime` for the same song ID was at least as recent as the session start. Nano recorded `matched=1` and `pending=0`.

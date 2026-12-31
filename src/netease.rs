@@ -247,6 +247,7 @@ pub enum Reply {
     },
     Reported {
         reported: bool,
+        code: Option<i32>,
     },
     Ranking {
         ranking: Vec<RankedSong>,

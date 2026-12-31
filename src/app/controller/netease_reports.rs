@@ -1,6 +1,7 @@
 //! Keep cloud listens out of the local library database. Each load owns a
 //! snapshot, since the reducer may replace the queue before releasing the sink.
 use super::*;
+use crate::app::netease_state::{UploadHistory, UploadOutcome};
 use crate::{library::statistics::ListeningSession, netease::SongSource};
 
 #[derive(Default)]
@@ -137,7 +138,7 @@ impl Reports {
     }
 }
 
-impl NetEase {
+impl Controller {
     fn send_report(&mut self, request: Request) {
         let Request::Report {
             uid,
@@ -149,8 +150,8 @@ impl NetEase {
         else {
             unreachable!()
         };
-        if let Ok(token) = self.send(request) {
-            self.reports.in_flight.insert(
+        if let Ok(token) = self.netease.send(request) {
+            self.netease.reports.in_flight.insert(
                 token,
                 Receipt {
                     uid,
@@ -160,10 +161,12 @@ impl NetEase {
                 },
             );
         } else {
-            record_report(phase, "unavailable");
+            self.record_report(phase, "unavailable", None, None);
         }
     }
+}
 
+impl NetEase {
     pub(in crate::app::controller) fn report_clock(&mut self) -> Option<&mut ListeningSession> {
         self.reports
             .current
@@ -172,14 +175,53 @@ impl NetEase {
     }
 }
 
-fn record_report(phase: &str, result: &str) {
-    crate::shared::diagnostics::record(
-        "netease_report",
-        serde_json::json!({"phase": phase, "result": result}),
-    );
-}
-
 impl Controller {
+    fn record_report(
+        &mut self,
+        phase: &'static str,
+        result: &'static str,
+        reason: Option<&crate::netease::ReportFailure>,
+        code: Option<i32>,
+    ) {
+        let mut fields = serde_json::json!({"phase": phase, "result": result});
+        let mut details = format!("{phase} · {result}");
+        if let Some(reason) = reason {
+            fields["reason"] = serde_json::json!(reason);
+            if let Some(label) = fields["reason"].as_str() {
+                details.push_str(&format!(" · {label}"));
+            }
+        }
+        if let Some(code) = code {
+            fields["code"] = code.into();
+            details.push_str(&format!(" · {code}"));
+        }
+        crate::shared::diagnostics::record("netease_report", fields);
+        self.state.netease.latest_upload = Some(UploadOutcome {
+            details,
+            history: UploadHistory::Unavailable,
+        });
+        self.rows_dirty |= self.state.navigation.current().screen == Screen::NetEase(Page::Home);
+    }
+
+    fn refresh_upload_history(&mut self) {
+        let Some(upload) = &mut self.state.netease.latest_upload else {
+            return;
+        };
+        if let UploadHistory::Pending { song, start } = upload.history
+            && self
+                .netease
+                .reports
+                .history
+                .checks
+                .iter()
+                .any(|check| check.matched && check.id == song && check.start == start)
+        {
+            upload.history = UploadHistory::Matched;
+            self.rows_dirty |=
+                self.state.navigation.current().screen == Screen::NetEase(Page::Home);
+        }
+    }
+
     pub(super) fn handle_report(&mut self, token: u64, event: &Event) -> bool {
         let Some(Receipt {
             uid,
@@ -190,30 +232,37 @@ impl Controller {
         else {
             return false;
         };
-        let result = match event {
-            Event::Result(Reply::Reported { reported: true }) => "accepted",
+        if self.reporting_uid() != Some(uid) {
+            return true;
+        }
+        let (result, reason, code) = match event {
+            Event::Result(Reply::Reported {
+                reported: true,
+                code,
+            }) => ("accepted", None, *code),
             Event::Result(Reply::ReportFailed {
                 report_failure,
                 code,
-            }) => {
-                crate::shared::diagnostics::record(
-                    "netease_report",
-                    serde_json::json!({"phase":phase,"result":"failed","reason":report_failure,"code":code}),
-                );
-                return true;
-            }
-            Event::Failed("Sign in again") => "login",
-            Event::Failed(_) => "failed",
-            _ => "unexpected",
+            }) => ("failed", Some(report_failure), *code),
+            Event::Failed("Sign in again") => ("login", None, None),
+            Event::Failed(_) => ("failed", None, None),
+            _ => ("unexpected", None, None),
         };
-        record_report(phase, result);
-        if result == "accepted" && self.reporting_uid() == Some(uid) {
+        self.record_report(phase, result, reason, code);
+        if result == "accepted" {
             self.state.navigation.invalidate_cloud_page(Page::Recent);
             self.netease
                 .reports
                 .history
                 .for_account(uid)
                 .expect_play(id, started_ms);
+            if let Some(upload) = &mut self.state.netease.latest_upload {
+                upload.history = UploadHistory::Pending {
+                    song: id,
+                    start: started_ms,
+                };
+                self.refresh_upload_history();
+            }
             if phase != "start" {
                 for weekly in [true, false] {
                     self.state
@@ -228,6 +277,7 @@ impl Controller {
     pub(super) fn observe_recent(&mut self, times: &[(u64, i64)]) {
         if let Some(uid) = self.reporting_uid() {
             let (matched, pending) = self.netease.reports.history.for_account(uid).observe(times);
+            self.refresh_upload_history();
             if matched + pending > 0 {
                 crate::shared::diagnostics::record(
                     "netease_history_check",
@@ -297,7 +347,7 @@ impl Controller {
                     - observed_at.elapsed().as_millis() as i64,
             );
             let request = listen.request("start", 0);
-            self.netease.send_report(request);
+            self.send_report(request);
         }
     }
 
@@ -316,7 +366,7 @@ impl Controller {
         if let Some(request @ Request::Report { uid, .. }) = self.netease.reports.pending.take()
             && self.reporting_uid() == Some(uid)
         {
-            self.netease.send_report(request);
+            self.send_report(request);
         }
     }
 
