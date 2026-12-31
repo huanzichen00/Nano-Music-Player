@@ -318,6 +318,7 @@ fn games_keyboard_workflow() {
     assert_eq!(games.get_rider_progress(), 4);
     assert_eq!(games.get_rider_rounds(), 1);
     assert_eq!(games.get_score(), 650);
+    tick(21.52);
     snapshot(&ui, "rider-relay-win");
     tap(&ui, Key::Escape);
     tap(&ui, Key::Escape);

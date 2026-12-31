@@ -855,6 +855,39 @@ mod tests {
     }
 
     #[test]
+    fn relay_effects_freeze_on_pause_and_leave_the_timing_rail_clear() {
+        let mut r = course();
+        r.set_relay(true);
+        for b in r.beats.clone().into_iter().take(4) {
+            until(&mut r, b.time);
+            r.jump();
+            until(&mut r, b.time + if b.long() { 0.20 } else { 0.04 });
+            r.release();
+        }
+        until(&mut r, 6.54);
+        assert_eq!(r.feedback, "Perfect relay!");
+        r.paused = true;
+        for theme in 0..4 {
+            r.theme = theme;
+            r.feedback = "Perfect relay!";
+            let win = r.render();
+            assert!(win == r.render());
+            r.feedback = "Perfect";
+            let normal = r.render();
+            assert!(win != normal);
+            let rail = 232 * 240 * 3;
+            assert!(win.as_raw()[rail..] == normal.as_raw()[rail..]);
+            if let Some(directory) = std::env::var_os("NANO_GAMES_SNAPSHOTS") {
+                win.save(
+                    std::path::PathBuf::from(directory)
+                        .join(format!("nano-games-rider-theme-{theme}.png")),
+                )
+                .unwrap();
+            }
+        }
+    }
+
+    #[test]
     fn timed_release_rewards_only_a_real_key_up_on_a_successful_hold() {
         for (press, release, bonus) in [
             (12., Some(12.24), true),

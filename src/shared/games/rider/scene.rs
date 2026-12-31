@@ -19,8 +19,149 @@ fn sky(theme: usize) -> (Color, Color, Color) {
     }
 }
 
-fn landscape(img: &mut RgbImage, theme: usize, t: f32, accent: Color) {
+// Integer blending keeps glows cheap on the 240 px software canvas.
+fn mix(a: Color, b: Color, amount: u16) -> Color {
+    Rgb(std::array::from_fn(|i| {
+        ((a[i] as u16 * (256 - amount) + b[i] as u16 * amount) >> 8) as u8
+    }))
+}
+
+fn glow(img: &mut RgbImage, x: i32, y: i32, radius: i32, color: Color, strength: u16) {
+    let rr = radius * radius;
+    for py in (y - radius).max(0)..=(y + radius).min(228) {
+        for px in (x - radius).max(0)..=(x + radius).min(239) {
+            let d = (py - y).pow(2) + (px - x).pow(2);
+            if d < rr {
+                let f = (rr - d) * 256 / rr;
+                let pixel = img.get_pixel_mut(px as u32, py as u32);
+                *pixel = mix(*pixel, color, (strength as i32 * f * f >> 16) as u16);
+            }
+        }
+    }
+}
+
+fn burst(img: &mut RgbImage, x: i32, y: i32, age: f32, tint: Color) {
+    if !(0.0..0.46).contains(&age) {
+        return;
+    }
+    let p = age / 0.46;
+    for k in 0..12 {
+        let (dy, dx) = (k as f32 * std::f32::consts::TAU / 12. + 0.18).sin_cos();
+        let speed = if k % 2 == 0 { 43. } else { 29. };
+        for j in 0..3 {
+            let u = (p - j as f32 * 0.046).max(0.);
+            let r = 3. + speed * (2. * u - u * u);
+            let xx = x + (dx * r) as i32;
+            let yy = y + (dy * r + 19. * u * u) as i32;
+            let size = if j == 0 && p < 0.72 { 3 } else { 1 };
+            if yy < 216 && xx > 4 && xx < 235 {
+                rect(
+                    img,
+                    xx,
+                    yy,
+                    size,
+                    size,
+                    if j == 0 && k % 2 == 0 { WHITE } else { tint },
+                );
+            }
+        }
+    }
+}
+
+impl Rider {
+    // Reconstruct the recent arc behind the scarf from vertical velocity.
+    // Absolute song time also freezes the trail when playback is paused.
+    fn trail(&self, img: &mut RgbImage, boosted: bool) {
+        let tint = if boosted {
+            GOLD
+        } else if self.held {
+            Rgb([97, 245, 255])
+        } else {
+            PINK
+        };
+        let feet = 228 - self.y as i32;
+        let shadow = 11 - (self.y / 12.) as i32;
+        rect(img, HERO as i32 - shadow, 226, shadow * 2, 2, DARK);
+        if self.y < 2. {
+            return;
+        }
+        let gravity = if self.held && self.vy > 0. {
+            980.
+        } else {
+            1590.
+        };
+        for step in (0..17).rev() {
+            let dt = step as f32 * 2. / SPEED;
+            let height = self.y - self.vy * dt - gravity * dt * dt * 0.5;
+            if height < 0. {
+                continue;
+            }
+            let x = HERO as i32 - 8 - step * 2;
+            let y = 212 - height as i32;
+            let w = 1 + (17 - step) / 5;
+            let c = mix(DARK, tint, (255 - step * 11) as u16);
+            rect(img, x, y - w, 2, w * 2, c);
+            if step < 12 {
+                rect(img, x, y - 1, 2, 2, mix(c, WHITE, 120));
+            }
+            if step % 4 == 0 {
+                rect(img, x, y + 6 + step / 2, 2, 2, tint);
+            }
+        }
+        glow(img, HERO as i32, feet - 16, 24, tint, 86);
+    }
+}
+
+fn landscape(img: &mut RgbImage, theme: usize, t: f32, accent: Color, beat: f32) {
     let slow = (t * 7.) as i32;
+    let sun = if theme == 1 { GOLD } else { accent };
+    let y = if theme == 1 { 127 } else { 66 };
+    glow(img, 164, y, 84, sun, 108 + (beat * 52.) as u16);
+    // Long, low contrast ribbons in the snow sky and high clouds at dusk.
+    if theme == 2 {
+        for x in (0..240).step_by(2) {
+            let wave = (x as f32 * 0.034 + t * 0.45).sin();
+            let py = 56 + (wave * 13. + (x as f32 * 0.079 - t * 0.6).cos() * 6.) as i32;
+            for j in 0..8 {
+                let tint = mix(accent, Rgb([63, 255, 194]), (128. + 100. * wave) as u16);
+                let bg = *img.get_pixel(x, (py + j * 4) as u32);
+                rect(
+                    img,
+                    x as i32,
+                    py + j * 4,
+                    2,
+                    4,
+                    mix(bg, tint, (j * 11) as u16),
+                );
+            }
+        }
+    } else if theme == 1 {
+        for i in 0..12 {
+            let x = (i * 61 - slow / 2).rem_euclid(310) - 62;
+            let y = 45 + (37 * i) % 94;
+            rect(img, x, y, 17 + i * 3, 2, Rgb([250, 154, 126]));
+            rect(img, x + 10, y - 3, 7 + i, 3, Rgb([250, 154, 126]));
+        }
+    } else {
+        // Occasional diagonal shooting stars in the night themes.
+        for (start, speed) in [(0., 1.0), (3.7, 1.3)] {
+            let age = (t * speed + start).rem_euclid(8.);
+            if age < 1.4 {
+                for k in 0..18 {
+                    let x = 258 - (age * 210.) as i32 + k * 3;
+                    let y = 35 + (age * 70.) as i32 - k;
+                    rect(
+                        img,
+                        x,
+                        y,
+                        3,
+                        if k < 2 { 2 } else { 1 },
+                        mix(WHITE, accent, (k * 14) as u16),
+                    );
+                }
+            }
+        }
+    }
     for i in 0..60 {
         let x = (i * 83 - slow).rem_euclid(240);
         let y = (i * 47 + i * i * 17 + if theme == 2 { (t * 27.) as i32 } else { 0 }) % 222;
@@ -30,8 +171,6 @@ fn landscape(img: &mut RgbImage, theme: usize, t: f32, accent: Color) {
             rect(img, x, y - 2, 1, 6, WHITE);
         }
     }
-    let sun = if theme == 1 { GOLD } else { accent };
-    let y = if theme == 1 { 127 } else { 66 };
     disc(img, 164, y, 31, sun);
     match theme {
         0 => {
@@ -217,9 +356,7 @@ impl Rider {
                 *p = color;
             }
         }
-        landscape(&mut img, theme, t, accent);
-        rect(&mut img, 0, 230, 240, 76, DARK);
-        rect(&mut img, 0, 228, 240, 4, accent);
+
         let ms = self.timing.ms;
         let from = self
             .beats
@@ -228,6 +365,14 @@ impl Rider {
             .iter()
             .map(|&b| self.cue(b))
             .take_while(|b| b.time < t + 1.65);
+        let pulse = visible
+            .clone()
+            .filter(|b| b.height > 0 && b.time >= self.start && t >= b.time)
+            .map(|b| 1. - (t - b.time) * 6.)
+            .fold(0., f32::max);
+        landscape(&mut img, theme, t, accent, pulse);
+        rect(&mut img, 0, 230, 240, 76, DARK);
+        rect(&mut img, 0, 228, 240, 4, accent);
         let cyan = Rgb([84, 238, 255]);
         let boosted = self.double_left > 0;
         let rail = if boosted { STAR } else { Rgb([86, 75, 129]) };
@@ -245,14 +390,9 @@ impl Rider {
                 );
             }
         }
-        let mut pulse = 0.;
+
         for beat in visible.clone() {
             let x = (HERO + (beat.time - t) * SPEED).round() as i32;
-            // Only a jump flashes the white ring. Optional stars and
-            // releases keep their own colors without signalling a new jump.
-            if beat.height > 0 && beat.time >= self.start && t >= beat.time {
-                pulse = f32::max(pulse, 1. - (t - beat.time) * 6.);
-            }
             let wave = (beat.power * 14.) as i32;
             for i in -4i32..=4 {
                 let h = (wave - i.abs() * 3).max(1);
@@ -271,9 +411,36 @@ impl Rider {
             let x = (HERO + (beat.time - t) * SPEED).round() as i32;
             let wall = (HERO + (beat.contact() - t) * SPEED).round() as i32;
             let y = 228 - beat.height;
+            glow(&mut img, wall, y + 2, 19, color, 75);
             rect(&mut img, wall - 11, y - 2, 22, beat.height + 2, DARK);
             rect(&mut img, wall - 9, y, 18, beat.height, color);
             rect(&mut img, wall - 9, y, 18, 3, WHITE);
+            rect(
+                &mut img,
+                wall - 9,
+                y + 3,
+                2,
+                beat.height - 3,
+                mix(WHITE, color, 98),
+            );
+            rect(
+                &mut img,
+                wall + 6,
+                y + 3,
+                3,
+                beat.height - 3,
+                mix(color, DARK, 90),
+            );
+            for k in 0..(beat.height - 12) / 6 {
+                rect(
+                    &mut img,
+                    wall - 7,
+                    225 - 6 * k,
+                    13,
+                    2,
+                    mix(color, DARK, (98 - k * 9) as u16),
+                );
+            }
             for j in 0..if beat.long() { 2 } else { 1 } {
                 for i in -5i32..=5 {
                     rect(&mut img, wall + i, y + 6 + i.abs() + j * 10, 1, 3, DARK);
@@ -310,7 +477,16 @@ impl Rider {
                 disc(&mut img, x, 251, 3, DARK);
             }
         }
+        self.trail(&mut img, boosted);
         if self.points > 0 && self.flash > t {
+            if matches!(self.feedback, "Perfect relay!" | "Relay!") {
+                let age = 0.48 - (self.flash - t);
+                burst(&mut img, 112, 111, age, GOLD);
+                burst(&mut img, 189, 94, age - 0.065, cyan);
+                if self.feedback == "Perfect relay!" {
+                    burst(&mut img, 154, 137, age - 0.115, STAR);
+                }
+            }
             let radius = 9. + 60. * (0.48 - (self.flash - t));
             for i in 0..8 {
                 let (dy, dx) = (std::f32::consts::FRAC_PI_4 * i as f32).sin_cos();
