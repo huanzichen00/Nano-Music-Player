@@ -231,7 +231,7 @@ impl State {
     }
 
     pub fn netease_lyrics_active(&self) -> bool {
-        self.netease_active() && !self.video_active && self.podcasts.active.is_none()
+        matches!(self.playback_owner(), super::state::PlaybackOwner::NetEase(_))
     }
 
     pub(super) fn toggle_netease_lyrics(&mut self, mode: LyricMode) {

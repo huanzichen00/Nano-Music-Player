@@ -2,40 +2,17 @@ use super::*;
 use crate::platform::macos_media::RemoteCommand;
 
 impl Controller {
-    fn active_transport(&self) -> (bool, bool, PlaybackStatus) {
-        if self.state.podcasts.active.is_some() {
-            (true, self.state.podcasts.paused, self.state.podcasts.status)
-        } else if self.state.video_active {
-            (
-                true,
-                self.state.video_paused,
-                match self.state.video_status {
-                    crate::video::Status::Playing => PlaybackStatus::Playing,
-                    crate::video::Status::Loading => PlaybackStatus::Loading,
-                    crate::video::Status::Paused => PlaybackStatus::Paused,
-                    crate::video::Status::Error => PlaybackStatus::Error,
-                    _ => PlaybackStatus::Stopped,
-                },
-            )
-        } else {
-            (
-                self.state.current.is_some(),
-                self.state.paused,
-                self.state.status,
-            )
-        }
-    }
-
     pub(super) fn pause_for_output_change(&mut self, ui: &AppWindow) {
         self.games
             .interrupt_preview(ui.global::<crate::ui::Games>());
         self.practice.cancel();
-        let (has_item, paused, status) = self.active_transport();
+        let transport = self.state.transport();
+        let (paused, status) = (transport.paused, transport.status);
         crate::shared::diagnostics::record(
             "desktop_output_changed",
             serde_json::json!({"paused": paused, "status": format!("{status:?}")}),
         );
-        if has_item
+        if transport.owner != crate::app::state::PlaybackOwner::Idle
             && !paused
             && matches!(status, PlaybackStatus::Playing | PlaybackStatus::Loading)
         {
@@ -68,8 +45,9 @@ impl Controller {
             )
             .into(),
         );
-        let (has_item, paused, status) = self.active_transport();
-        if !has_item {
+        let transport = self.state.transport();
+        let (paused, status) = (transport.paused, transport.status);
+        if transport.owner == crate::app::state::PlaybackOwner::Idle {
             return;
         }
         match command {

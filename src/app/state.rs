@@ -1,5 +1,7 @@
 mod activation;
 mod rows;
+mod transport;
+pub(crate) use transport::PlaybackOwner;
 
 use super::{
     action::Action,
@@ -420,28 +422,17 @@ impl State {
     pub fn effective_volume(&self) -> f32 {
         if self.muted { 0.0 } else { self.volume }
     }
-    pub fn duration(&self) -> f64 {
-        if let Some(e) = self.podcasts.current() {
-            return e.duration;
-        }
-        if self.video_active {
-            return self
-                .video_current
-                .and_then(|id| self.videos.get(id))
-                .map_or(0.0, |v| v.duration);
-        }
-        self.playing_track().map_or(0.0, |t| t.duration)
-    }
-
     pub fn seek(&mut self, seconds: f64) -> Effect {
-        if self.podcasts.active.is_some() {
+        let owner = self.playback_owner();
+        if matches!(owner, PlaybackOwner::Podcast(_)) {
             let seconds = if seconds.is_finite() {
                 seconds.max(0.0)
             } else {
                 0.0
             };
-            self.podcasts.position = if self.duration() > 0.0 {
-                seconds.min(self.duration())
+            let duration = self.duration();
+            self.podcasts.position = if duration > 0.0 {
+                seconds.min(duration)
             } else {
                 seconds
             };
@@ -463,7 +454,7 @@ impl State {
             }
             return Effect::Audio(AudioCommand::Seek(self.podcasts.position));
         }
-        if self.video_active {
+        if matches!(owner, PlaybackOwner::Video { .. }) {
             let seconds = if seconds.is_finite() { seconds } else { 0.0 };
             if matches!(
                 self.video_status,
@@ -601,17 +592,6 @@ impl State {
             volume: self.effective_volume(),
             paused: false,
         })]
-    }
-
-    pub fn active_position(&self) -> f64 {
-        if self.podcasts.active.is_some() {
-            return self.podcasts.position;
-        }
-        if self.video_active {
-            self.video_position
-        } else {
-            self.position
-        }
     }
 
     pub fn landscape_video(&self) -> bool {

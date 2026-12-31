@@ -461,13 +461,7 @@ impl Controller {
         self.sync_device_status(ui);
         // Publish only the active owner's state. Transient music/podcast flips
         // rebuild the transport buttons and discard an in-progress mouse click.
-        ui.set_playing(if self.state.podcasts.active.is_some() {
-            self.state.podcasts.status == PlaybackStatus::Playing
-        } else if self.state.video_active {
-            self.state.video_status == crate::video::Status::Playing
-        } else {
-            self.state.status == PlaybackStatus::Playing
-        });
+        ui.set_playing(self.state.transport().status == PlaybackStatus::Playing);
         ui.set_has_track(self.state.current.is_some());
         ui.set_track_path(
             self.state
