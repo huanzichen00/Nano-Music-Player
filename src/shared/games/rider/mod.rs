@@ -19,7 +19,42 @@ enum Phase {
 const HERO: f32 = 48.;
 const SPEED: f32 = 136.;
 
+#[derive(Default)]
+struct Relay {
+    active: bool,
+    hits: i32,
+    perfect: i32,
+    rounds: i32,
+}
+
+impl Relay {
+    fn reset(&mut self) {
+        self.hits = 0;
+        self.perfect = 0;
+    }
+
+    fn hit(&mut self, perfect: bool) -> Option<(&'static str, i32)> {
+        if !self.active {
+            return None;
+        }
+        self.hits += 1;
+        self.perfect += i32::from(perfect);
+        if self.hits < 4 {
+            return None;
+        }
+        self.rounds += 1;
+        let reward = if self.perfect == 4 {
+            ("Perfect relay!", 200)
+        } else {
+            ("Relay!", 100)
+        };
+        self.reset();
+        Some(reward)
+    }
+}
+
 pub(super) struct Rider {
+    relay: Relay,
     path: Option<PathBuf>,
     pending: Option<Receiver<chart::Section>>,
     covered: f32,
@@ -78,8 +113,12 @@ fn theme(track: &Track) -> usize {
 }
 
 impl Rider {
-    pub fn new(ctx: &Context, offset_ms: i32) -> Self {
+    pub fn new(ctx: &Context, offset_ms: i32, relay: bool) -> Self {
         let mut game = Self {
+            relay: Relay {
+                active: relay,
+                ..Default::default()
+            },
             path: None,
             pending: None,
             beats: vec![],
@@ -263,6 +302,26 @@ impl Rider {
             self.held = false;
         }
     }
+    // Rendering and scoring use the same playable cues. Mode changes leave
+    // the chart and the next wall time intact.
+    fn cue(&self, beat: Beat) -> Beat {
+        let mut beat = beat.delayed(self.timing.ms);
+        if self.relay.active {
+            beat.star = None;
+            beat.release = None;
+        }
+        beat
+    }
+
+    fn set_relay(&mut self, active: bool) {
+        if self.relay.active != active {
+            self.relay.active = active;
+            self.relay.reset();
+            self.star_at = None;
+            self.flash = 0.;
+        }
+    }
+
     fn judge(&mut self, beat: Beat) {
         self.attempts += 1;
         let doubled = self.double_left > 0;
@@ -283,6 +342,7 @@ impl Rider {
         self.flash = self.time + 0.48;
         if let Some(reason) = miss {
             self.combo = 0;
+            self.relay.reset();
             self.feedback = reason;
             self.points = 0;
         } else {
@@ -302,6 +362,10 @@ impl Rider {
                 self.points += 50;
                 self.feedback = "Clean release";
             }
+            if let Some((message, bonus)) = self.relay.hit(perfect) {
+                self.feedback = message;
+                self.points += bonus;
+            }
             if doubled {
                 self.points *= 2;
             } else if perfect {
@@ -313,6 +377,7 @@ impl Rider {
     fn advance(&mut self, target: f32) {
         if target - self.time > 0.5 {
             self.combo = 0;
+            self.relay.reset();
             self.time = target;
             self.y = 0.;
             self.vy = 0.;
@@ -344,7 +409,7 @@ impl Rider {
                 .beats
                 .partition_point(|b| b.time < previous - delay - 0.37);
             for i in first..self.beats.len() {
-                let beat = self.beats[i].delayed(self.timing.ms);
+                let beat = self.cue(self.beats[i]);
                 if beat.time > self.time {
                     break;
                 }
@@ -393,13 +458,13 @@ impl Rider {
                     .ended_at
                     .is_some_and(|t| t.elapsed().as_secs_f32() >= 2.)
             {
-                *self = Self::new(ctx, self.timing.ms);
+                *self = Self::new(ctx, self.timing.ms, self.relay.active);
             }
             return;
         }
         let Some(path) = self.path.as_ref() else {
             if active.is_some() {
-                *self = Self::new(ctx, self.timing.ms);
+                *self = Self::new(ctx, self.timing.ms, self.relay.active);
             } else if self.phase == Phase::Running && !self.paused {
                 self.advance((self.time + dt).min(self.duration));
                 if self.time >= self.duration {
@@ -426,7 +491,7 @@ impl Rider {
         }
         if ctx.position + 0.5 < self.sample || ctx.position > self.sample + 1. {
             // Seeking starts a new attempt at the new location, with a fresh lead-in.
-            *self = Self::new(ctx, self.timing.ms);
+            *self = Self::new(ctx, self.timing.ms, self.relay.active);
             return;
         }
         if self.phase == Phase::Loading || self.pending.is_some() {
@@ -483,6 +548,14 @@ impl Rider {
                     return None;
                 }
             }
+            "relay" | "freestyle" | "switch-mode"
+                if self.paused && self.phase == Phase::Running =>
+            {
+                self.set_relay(match key {
+                    "switch-mode" => !self.relay.active,
+                    _ => key == "relay",
+                });
+            }
             "earlier" | "later" | "reset-sync" | "apply-sync"
                 if self.paused && self.phase == Phase::Running =>
             {
@@ -495,13 +568,13 @@ impl Rider {
                 self.calibrate(ms);
             }
             "go" if self.finished() && self.path.is_none() => {
-                *self = Self::new(ctx, self.timing.ms);
+                *self = Self::new(ctx, self.timing.ms, self.relay.active);
                 if self.phase == Phase::Idle {
                     self.practice();
                 }
             }
             "go" if self.finished() || self.phase == Phase::Failed => {
-                *self = Self::new(ctx, self.timing.ms)
+                *self = Self::new(ctx, self.timing.ms, self.relay.active)
             }
             "go" if self.phase == Phase::Idle => self.practice(),
             "go" | "pause" if self.paused || key == "pause" => {
@@ -576,7 +649,12 @@ impl Rider {
         });
         g.set_rider_points(self.points);
         g.set_rider_releases(self.releases);
-        g.set_rider_tail_ahead(self.next_bonus_is_release());
+        g.set_rider_relay(self.relay.active);
+        g.set_rider_rounds(self.relay.rounds);
+        let celebrated =
+            matches!(self.feedback, "Perfect relay!" | "Relay!") && self.time < self.flash;
+        g.set_rider_progress(if celebrated { 4 } else { self.relay.hits });
+        g.set_rider_tail_ahead(!self.relay.active && self.next_bonus_is_release());
         g.set_rider_stars(self.stars);
         g.set_rider_charge(self.charge);
         g.set_rider_double(self.double_left);
@@ -657,7 +735,7 @@ mod tests {
             missing: None,
             position: 0.,
         };
-        let mut run = Rider::new(&ctx, 0);
+        let mut run = Rider::new(&ctx, 0, false);
         run.practice();
         run
     }
@@ -735,6 +813,45 @@ mod tests {
             run.theme = theme;
             assert_eq!(run.render().dimensions(), (240, 306));
         }
+    }
+
+    #[test]
+    fn relay_requires_four_consecutive_jumps_and_cannot_be_farmed_by_switching() {
+        let mut r = course();
+        r.set_relay(true);
+        for at in [1.5, 3.] {
+            until(&mut r, at);
+            r.jump();
+            r.release();
+        }
+        until(&mut r, 3.5);
+        assert_eq!(r.relay.hits, 2);
+        until(&mut r, 5.);
+        assert_eq!(r.relay.hits, 0);
+        for at in [6., 7.59, 9., 10.5] {
+            until(&mut r, at);
+            r.jump();
+            until(&mut r, at + if at == 6. || at == 9. { 0.22 } else { 0.04 });
+            r.release();
+        }
+        until(&mut r, 11.);
+        assert_eq!((r.feedback, r.points), ("Relay!", 220));
+        assert_eq!((r.relay.rounds, r.relay.hits), (1, 0));
+        until(&mut r, 12.);
+        r.jump();
+        until(&mut r, 12.24);
+        r.release();
+        until(&mut r, 12.4);
+        assert_eq!((r.relay.hits, r.releases), (1, 0));
+        r.set_relay(false);
+        assert_eq!(r.relay.hits, 0);
+        assert!(r.star_at.is_none());
+        let score = r.score;
+        r.set_relay(true);
+        until(&mut r, 12.6);
+        r.jump();
+        assert_eq!(r.score, score);
+        assert_eq!(r.relay.rounds, 1);
     }
 
     #[test]

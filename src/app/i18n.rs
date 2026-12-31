@@ -41,6 +41,22 @@ impl Language {
 // Keep English source strings as stable catalog keys so call sites can pass the
 // existing UI text directly. Runtime metadata and user-provided text stay untouched.
 const CATALOG: &[(&str, &str, &str)] = &[
+    ("Beat relay", "主拍连奏", "ビートリレー"),
+    ("Freestyle", "花式摘星", "フリー"),
+    ("Relay", "连奏", "リレー"),
+    ("Relays", "四连奏次数", "リレー回数"),
+    ("Perfect relay!", "完美四连！", "完全リレー！"),
+    ("Relay!", "四连奏！", "リレー成功！"),
+    (
+        "4 hits +100 · All perfect +200",
+        "连续命中四次 +100 · 全完美 +200",
+        "4連続 +100 · 全パーフェクト +200",
+    ),
+    (
+        "Release ◇ and catch stars ★",
+        "菱形松手 ◇ · 空中摘星 ★",
+        "◇ で離して ★ をタップ",
+    ),
     ("Release", "松手", "離す"),
     ("Releases", "精准松手", "リリース成功"),
     ("Clean release", "精准松手！", "リリース成功！"),

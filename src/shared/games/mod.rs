@@ -137,7 +137,7 @@ impl Arcade {
             if index == 2 {
                 g.set_selected(index);
                 g.set_page("rider".into());
-                let run = rider::Rider::new(&ctx, g.get_rider_offset());
+                let run = rider::Rider::new(&ctx, g.get_rider_offset(), g.get_rider_relay());
                 run.present(&g);
                 self.rider = Some(run);
                 self.last = Instant::now();

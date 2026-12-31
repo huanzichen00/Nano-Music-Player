@@ -14,6 +14,9 @@ export global Games {
     in-out property <float> rider-char-progress;
     in-out property <int> rider-stars;
     in-out property <int> rider-releases;
+    in-out property <bool> rider-relay: true;
+    in-out property <int> rider-progress;
+    in-out property <int> rider-rounds;
     in-out property <bool> rider-tail-ahead;
     in-out property <int> rider-charge;
     in-out property <int> rider-double;
@@ -118,6 +121,7 @@ export component GamesView inherits Rectangle {
         if e.text == Key.Escape || e.text == "h" { Games.input("back",0); }
         else if Games.page == "rider" && Games.paused && e.text == Key.LeftArrow { Games.input("earlier",1); }
         else if Games.page == "rider" && Games.paused && e.text == Key.RightArrow { Games.input("later",1); }
+        else if Games.page == "rider" && Games.paused && e.text == "m" { Games.input("switch-mode",1); }
         else if e.text == Key.LeftArrow { Games.input("left",1); }
         else if e.text == Key.RightArrow { Games.input("right",1); }
         else if e.text == "j" || e.text == Key.DownArrow { Games.input("down",0); }
@@ -207,19 +211,29 @@ export component GamesView inherits Rectangle {
             border-radius: 8px * root.s; background: #101225cf;
             Label { x: 4px * root.s; width: 60px * root.s; color: #ffd050; font-size: 12px * root.s; text: "●  " + I18n.tr("Tap"); }
             Label { x: 63px * root.s; width: 69px * root.s; color: #54eeff; font-size: 12px * root.s; text: "●━  " + I18n.tr("Hold"); }
-            Label { x: 131px * root.s; width: 87px * root.s; color: Games.rider-tail-ahead ? #72ffcb : #ff93d7;
+            if Games.rider-relay: Rectangle {
+                x: 133px * root.s; width: 84px * root.s;
+                Label { x: 0px; width: 39px * root.s; font-size: 11px * root.s; color: #fce1ac; text: I18n.tr("Relay"); }
+                for n in 4: Rectangle {
+                    x: (42px + 10px * n) * root.s; y: 8px * root.s;
+                    width: 7px * root.s; height: 9px * root.s; border-radius: 2px * root.s;
+                    background: n < Games.rider-progress ? (Games.rider-progress == 4 ? #fff8cf : #ffd050) : #514864;
+                    border-color: n == Games.rider-progress ? #ffe393 : transparent; border-width: 1px * root.s;
+                }
+            }
+            if !Games.rider-relay: Label { x: 131px * root.s; width: 87px * root.s; color: Games.rider-tail-ahead ? #72ffcb : #ff93d7;
                 font-size: 12px * root.s; text: Games.rider-tail-ahead ? "◇ " + I18n.tr("Release") : "★ " + I18n.tr("Tap again"); }
         }
         if Games.page == "rider" && Games.rider-phase == "finished": Rectangle {
-            x: 14px * root.s; y: 53px * root.s; width: 212px * root.s; height: 191px * root.s;
+            x: 14px * root.s; y: 49px * root.s; width: 212px * root.s; height: 216px * root.s;
             background: #101225ee; border-radius: 10px * root.s; border-color: #ffffff55; border-width: 1px * root.s;
-            for name[i] in ["Accuracy","Hits","Perfect","Best combo","Stars","Releases"]: Rectangle {
+            for name[i] in ["Accuracy","Hits","Perfect","Best combo","Stars","Releases","Relays"]: Rectangle {
                 y: (6px + 25px * i) * root.s; height: 25px * root.s;
                 Label { x: 14px * root.s; width: 112px * root.s; font-size: 13px * root.s; horizontal-alignment: left; text: I18n.tr(name); }
                 Label { x: 115px * root.s; width: 83px * root.s; font-size: 14px * root.s; horizontal-alignment: right; color: #54eeff;
-                    text: [Games.rider-accuracy,Games.rider-hits,Games.rider-perfect + "",Games.rider-combo + "",Games.rider-stars + "",Games.rider-releases + ""][i]; }
+                    text: [Games.rider-accuracy,Games.rider-hits,Games.rider-perfect + "",Games.rider-combo + "",Games.rider-stars + "",Games.rider-releases + "", Games.rider-rounds + ""][i]; }
             }
-            Label { y: 156px * root.s; height: 30px * root.s; font-size: 12px * root.s; color: #ffd050; text: I18n.tr(Games.prompt); }
+            Label { y: 181px * root.s; height: 30px * root.s; font-size: 12px * root.s; color: #ffd050; text: I18n.tr(Games.prompt); }
         }
         if Games.prompt != "" && (Games.page != "rider" || (Games.rider-phase != "finished" && !(Games.paused && Games.rider-phase == "running"))): Rectangle {
             private property <bool> feedback: Games.page == "rider" && Games.rider-phase == "running" && !Games.paused;
@@ -240,7 +254,7 @@ export component GamesView inherits Rectangle {
             }
         }
         if Games.page == "rider" && Games.rider-phase == "running" && Games.paused: Rectangle {
-            x: 10px * root.s; y: 49px * root.s; width: 220px * root.s; height: 158px * root.s;
+            x: 10px * root.s; y: 37px * root.s; width: 220px * root.s; height: 221px * root.s;
             background: #13142bf6; border-radius: 13px * root.s; border-color: #ffffff44; border-width: 1px * root.s;
             TouchArea {}
             Label { y: 6px * root.s; height: 24px * root.s; font-size: 14px * root.s; text: I18n.tr("Note timing"); }
@@ -259,8 +273,18 @@ export component GamesView inherits Rectangle {
                     text: parent.suggest ? I18n.tr("Use suggestion") + "  " + (Games.rider-suggestion > 0 ? "+" : "") + Games.rider-suggestion + " ms" : I18n.tr("Reset timing"); }
                 TouchArea { clicked => { Games.input(parent.suggest ? "apply-sync" : "reset-sync",1); } }
             }
+            for mode[i] in ["Beat relay", "Freestyle"]: Rectangle {
+                x: (10px + i * 102px) * root.s; y: 111px * root.s; width: 98px * root.s; height: 33px * root.s;
+                private property <bool> chosen: Games.rider-relay == (i == 0);
+                background: self.chosen ? #2c5055 : #34334d; border-color: self.chosen ? #72ffcb : transparent;
+                border-width: 1px * root.s; border-radius: 7px * root.s;
+                Label { text: I18n.tr(mode); font-size: 12px * root.s; color: parent.chosen ? #72ffcb : #deddf7; }
+                TouchArea { clicked => { Games.input(i == 0 ? "relay" : "freestyle",1); } }
+            }
+            Label { y: 146px * root.s; height: 26px * root.s; font-size: 11px * root.s; color: #ffdf96;
+                text: I18n.tr(Games.rider-relay ? "4 hits +100 · All perfect +200" : "Release ◇ and catch stars ★"); }
             Rectangle {
-                x: 10px * root.s; y: 111px * root.s; width: 200px * root.s; height: 36px * root.s;
+                x: 10px * root.s; y: 174px * root.s; width: 200px * root.s; height: 36px * root.s;
                 background: resume.pressed ? #634d87 : #483663; border-radius: 8px * root.s;
                 Label { text: I18n.tr("Resume"); font-size: 14px * root.s; }
                 resume := TouchArea { clicked => { Games.input("go",1); } }

@@ -149,7 +149,10 @@ fn games_keyboard_workflow() {
     assert!(games.get_paused());
     tap(&ui, Key::RightArrow);
     assert_eq!(games.get_rider_offset(), 10);
+    assert!(games.get_rider_relay());
     snapshot(&ui, "rider-paused");
+    tap(&ui, "m");
+    assert!(!games.get_rider_relay());
     tap(&ui, Key::LeftArrow);
     assert_eq!(games.get_rider_offset(), 0);
     tap(&ui, "p");
@@ -199,6 +202,7 @@ fn games_keyboard_workflow() {
         tick(16.4);
     }
     assert_eq!(games.get_rider_phase(), "running");
+    assert!(!games.get_rider_relay());
     assert_eq!(games.get_rider_lyric(), "");
     for t in [16.8, 17.2, 17.6] {
         tick(t);
@@ -268,6 +272,54 @@ fn games_keyboard_workflow() {
     let best: [i32; 3] =
         serde_json::from_slice(&fs::read(dir.path().join("game-scores.json")).unwrap()).unwrap();
     assert_eq!(best[2], 770);
+
+    // Replay the same chart with only main jumps and a four-hit reward.
+    {
+        let mut c = controller.borrow_mut();
+        c.state.current = Some(2);
+        c.state.position = 16.4;
+    }
+    tap(&ui, Key::Return);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    while games.get_rider_phase() == "loading" && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        tick(16.4);
+    }
+    tap(&ui, "p");
+    games.invoke_input("relay".into(), 1.);
+    tap(&ui, "p");
+    assert!(games.get_rider_relay());
+    for t in [16.8, 17.2, 17.6, 18.] {
+        tick(t);
+    }
+    tap(&ui, " ");
+    tick(18.32);
+    assert_eq!(games.get_rider_progress(), 1);
+    snapshot(&ui, "rider-relay");
+    tick(18.7);
+    tick(19.);
+    ui.window()
+        .dispatch_event(WindowEvent::KeyPressed { text: " ".into() });
+    tick(19.26);
+    ui.window()
+        .dispatch_event(WindowEvent::KeyReleased { text: " ".into() });
+    tick(19.4);
+    assert_eq!(games.get_rider_releases(), 0);
+    tick(19.5);
+    tap(&ui, " ");
+    assert_eq!(games.get_rider_stars(), 0);
+    for t in [20., 21.] {
+        tick(t - 0.2);
+        tick(t);
+        tap(&ui, " ");
+        tick(t + 0.38);
+    }
+    assert_eq!(games.get_prompt(), "Perfect relay!");
+    assert_eq!(games.get_rider_progress(), 4);
+    assert_eq!(games.get_rider_rounds(), 1);
+    assert_eq!(games.get_score(), 650);
+    snapshot(&ui, "rider-relay-win");
+    tap(&ui, Key::Escape);
     tap(&ui, Key::Escape);
     assert!(!games.get_active());
     assert_eq!(ui.get_selected(), 5);

@@ -226,7 +226,7 @@ impl Rider {
             .partition_point(|b| b.time < t - ms as f32 / 1000. - 0.74);
         let visible = self.beats[from..]
             .iter()
-            .map(|b| b.delayed(ms))
+            .map(|&b| self.cue(b))
             .take_while(|b| b.time < t + 1.65);
         let cyan = Rgb([84, 238, 255]);
         let boosted = self.double_left > 0;
@@ -248,17 +248,10 @@ impl Rider {
         let mut pulse = 0.;
         for beat in visible.clone() {
             let x = (HERO + (beat.time - t) * SPEED).round() as i32;
-            // Only playable cues should pulse the timing ring. Background
-            // transients still appear in the waveform beneath the rail.
-            if beat.height > 0 && beat.time >= self.start {
-                for cue in [Some(beat.time), beat.release, beat.star]
-                    .into_iter()
-                    .flatten()
-                {
-                    if t >= cue {
-                        pulse = f32::max(pulse, 1. - (t - cue) * 6.);
-                    }
-                }
+            // Only a jump flashes the white ring. Optional stars and
+            // releases keep their own colors without signalling a new jump.
+            if beat.height > 0 && beat.time >= self.start && t >= beat.time {
+                pulse = f32::max(pulse, 1. - (t - beat.time) * 6.);
             }
             let wave = (beat.power * 14.) as i32;
             for i in -4i32..=4 {
