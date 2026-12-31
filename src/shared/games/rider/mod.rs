@@ -262,7 +262,8 @@ impl Rider {
                     ),
                     height,
                     period: None,
-                    extra: [None; 5],
+                    surge: bar == 5 || bar == 8,
+                    extra: [None; 8],
                     power: if height == 65 { 1. } else { 0.7 },
                 })
             })
@@ -290,7 +291,8 @@ impl Rider {
         if let Some(head) = self.active_head
             && let Some(at) = head
                 .stars(self.dense)
-                .find(|at| (self.time - at).abs() <= STAR_WINDOW)
+                .filter(|at| (self.time - at).abs() <= STAR_WINDOW)
+                .min_by(|a, b| (self.time - a).abs().total_cmp(&(self.time - b).abs()))
         {
             if self.collected.is_none_or(|last| at > last) {
                 self.collected = Some(at);

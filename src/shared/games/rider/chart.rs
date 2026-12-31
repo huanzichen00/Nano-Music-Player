@@ -13,7 +13,8 @@ pub(super) struct Beat {
     // Optional second input on an actual offbeat during this jump.
     pub star: Option<f32>,
     pub period: Option<f32>,
-    pub extra: [Option<f32>; 5],
+    pub surge: bool,
+    pub extra: [Option<f32>; 8],
 }
 impl Beat {
     pub fn delayed(mut self, ms: i32) -> Self {
@@ -31,7 +32,11 @@ impl Beat {
             self.extra
                 .iter()
                 .copied()
-                .take(if dense { 5 } else { 0 })
+                .take(if dense || self.surge {
+                    self.extra.len()
+                } else {
+                    0
+                })
                 .flatten(),
         )
     }
@@ -265,6 +270,51 @@ fn pulse_support(peaks: &[f32], i: usize) -> f32 {
         .fold(0., f32::max)
 }
 
+// Estimate chorus-like passages, not song labels. Compare sustained
+// broadband levels with the quieter, non-silent seconds nearby. Require
+// recurring beats plus a sustained lift, so a single crash cannot trigger it.
+fn high_energy(energy: &[Energy], peaks: &[f32], pulses: &[Option<Pulse>]) -> Vec<bool> {
+    let levels: Vec<_> = energy
+        .chunks(HZ)
+        .map(|second| second.iter().map(|e| e.low + e.mid + e.high).sum::<f32>() / HZ as f32)
+        .collect();
+    let mut reference: Vec<_> = levels.iter().copied().filter(|&v| v > 0.00025).collect();
+    if reference.len() < 6 {
+        return vec![false; levels.len()];
+    }
+    reference.sort_unstable_by(f32::total_cmp);
+    let floor = reference[reference.len() / 4];
+    let loud = |i: usize| {
+        let Some(pulse) = pulses[i] else {
+            return false;
+        };
+        let attacks = peaks
+            .iter()
+            .enumerate()
+            .skip(i * HZ)
+            .take(HZ)
+            .filter(|&(j, &v)| v > 0. && pulse.distance(j) <= 2.5)
+            .count();
+        let repeats = [i.checked_sub(1), Some(i + 1)]
+            .into_iter()
+            .flatten()
+            .any(|n| {
+                pulses
+                    .get(n)
+                    .is_some_and(|p| p.is_some_and(|p| pulse.agrees(p)))
+            });
+        repeats && attacks > 0 && levels[i] > floor * if attacks >= 2 { 1.25 } else { 1.45 }
+    };
+    let strong: Vec<_> = (0..levels.len()).map(loud).collect();
+    let mut result = vec![false; strong.len()];
+    for (i, run) in strong.windows(3).enumerate() {
+        if run.iter().all(|&v| v) {
+            result[i..i + 3].fill(true);
+        }
+    }
+    result
+}
+
 fn segment(
     energy: &[Energy],
     origin: usize,
@@ -313,6 +363,7 @@ fn segment(
         weights[i] *= 0.44 + (bass * 1.05 + mid * 0.70) / rise;
     }
     let pulses = Pulse::track(&weights);
+    let surge = high_energy(energy, &peaks, &pulses);
     let mut scores = vec![0.; energy.len()];
     for &(i, _, _) in &candidates {
         if peaks[i] > 0. {
@@ -367,7 +418,8 @@ fn segment(
             power,
             star: None,
             period: pulses[i / HZ].map(|p| p.period / HZ as f32),
-            extra: [None; 5],
+            surge: surge[i / HZ],
+            extra: [None; 8],
         });
     }
     // Select a secondary attack after wall contact and before landing.
@@ -473,27 +525,47 @@ pub(super) fn link(beats: &mut [Beat], appended_at: usize) {
             })
             .unwrap_or_else(|| (gap / 0.25).round())
             .clamp(2., 6.) as usize;
-        let mut last = if head.long() {
-            head.release.unwrap_or(head.time + 0.19)
-        } else {
-            head.time
-        };
-        let mut count = 0;
-        for n in 1..divisions {
-            let grid = head.time + gap * n as f32 / divisions as f32;
-            let fits = |at: f32| {
-                at - last >= 0.18
-                    && head.time + gap - at >= 0.19
-                    && head.star.is_none_or(|star| (star - at).abs() >= 0.18)
-                    && (!head.long() || at >= head.contact() + 0.04)
+        // Keep the denser variant only when all fixed cues still fit.
+        let fill = |parts: usize, spacing: f32| {
+            let mut notes = [None; 8];
+            let mut last = if head.long() {
+                head.release.unwrap_or(head.time + 0.19)
+            } else {
+                head.time
             };
-            let at = accent(grid).filter(|&at| fits(at)).unwrap_or(grid);
-            if fits(at) {
-                head.extra[count] = Some(at);
-                count += 1;
-                last = at;
+            let mut count = 0;
+            for n in 1..parts {
+                let grid = head.time + gap * n as f32 / parts as f32;
+                let fits = |at: f32| {
+                    at - last >= spacing
+                        && head.time + gap - at >= spacing
+                        && head.star.is_none_or(|star| (star - at).abs() >= spacing)
+                        && (!head.long() || at >= head.contact() + 0.04)
+                };
+                let at = accent(grid).filter(|&at| fits(at)).unwrap_or(grid);
+                if fits(at) {
+                    notes[count] = Some(at);
+                    count += 1;
+                    last = at;
+                }
+            }
+            (notes, count)
+        };
+        let (normal, count) = fill(divisions, 0.18);
+        let mut selected = normal;
+        if head.surge {
+            let cycles = head
+                .period
+                .map_or(1, |p| (gap / p).round().max(1.) as usize);
+            let parts = ((gap / 0.155) as usize / cycles * cycles).min(9);
+            if parts > divisions {
+                let (fast, added) = fill(parts, 0.15);
+                if added > count {
+                    selected = fast;
+                }
             }
         }
+        head.extra = selected;
     }
 }
 
@@ -613,6 +685,40 @@ mod tests {
                 assert_eq!((r.hits, r.stars, r.releases), (16, 41, 4));
             }
         }
+    }
+
+    #[test]
+    fn sustained_lifts_add_taps_but_not_jumps_or_notes_in_rests() {
+        let mut e = vec![Energy::default(); SEGMENT];
+        for i in (25..775).step_by(25) {
+            e[i].mid = 0.4;
+        }
+        assert!(jumps(&e, 0).iter().all(|b| !b.surge));
+        for i in (250..500).step_by(25) {
+            e[i].mid = 0.9;
+        }
+        e[650].mid = 1.;
+        let mut run = jumps(&e, 0);
+        let times = |notes: &[Beat]| notes.iter().map(|b| b.time).collect::<Vec<_>>();
+        // Compare the same onsets: changing the sound level can itself
+        // legitimately move a jump to a stronger neighbouring accent.
+        let mut plain = run.clone();
+        for b in &mut plain {
+            b.surge = false;
+        }
+        link(&mut run, 0);
+        link(&mut plain, 0);
+        assert_eq!(times(&run), times(&plain));
+        let taps = |notes: &[Beat]| notes.iter().map(|b| b.stars(true).count()).sum::<usize>();
+        assert!(taps(&run) > taps(&plain));
+        assert!(run.iter().any(|b| b.surge));
+        assert!(
+            run.iter()
+                .filter(|b| b.surge)
+                .all(|b| (5.0..10.0).contains(&b.time))
+        );
+        assert!(plain.iter().all(|b| !b.surge));
+        assert!(jumps(&vec![Energy::default(); SEGMENT], 0).is_empty());
     }
 
     #[test]
