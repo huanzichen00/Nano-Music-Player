@@ -8,7 +8,22 @@ use crate::{
     audio::{PlaybackStatus, engine::AudioCommand},
     podcast::{self, Episode, Library},
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+
+pub(super) fn download_status(bytes: u64, total: Option<u64>) -> String {
+    total.filter(|t| *t > 0).map_or_else(
+        || format!("{} KB", bytes / 1024),
+        |t| format!("{}%", bytes.saturating_mul(100) / t),
+    )
+}
+
+pub(super) fn episode_subtitle(published: Option<i64>, status: &str) -> String {
+    let date = published
+        .and_then(|v| chrono::DateTime::from_timestamp(v, 0))
+        .map(|v| v.format("%Y-%m-%d").to_string())
+        .unwrap_or_default();
+    format!("{date} · {status}")
+}
 
 pub struct PodcastState {
     pub library: Library,
@@ -69,19 +84,16 @@ impl State {
                     .filter(|f| f.subscribed)
                     .collect();
                 feeds.sort_by_key(|f| f.title.to_lowercase());
+                let mut counts = HashMap::new();
+                for episode in &self.podcasts.library.episodes {
+                    *counts.entry(episode.feed_id).or_insert(0usize) += 1;
+                }
                 for f in feeds {
                     rows.push(Row {
                         title: f.title.clone(),
                         subtitle: translate(self.language, "{0} Episodes").replace(
                             "{0}",
-                            &self
-                                .podcasts
-                                .library
-                                .episodes
-                                .iter()
-                                .filter(|e| e.feed_id == f.id)
-                                .count()
-                                .to_string(),
+                            &counts.get(&f.id).copied().unwrap_or_default().to_string(),
                         ),
                         artwork_id: None,
                         target: Target::Screen(Screen::Podcasts(PodcastPage::Feed(f.id))),
@@ -130,6 +142,14 @@ impl State {
             }
             PodcastPage::Playing => {}
             _ => {
+                let subscribed: HashSet<_> = self
+                    .podcasts
+                    .library
+                    .feeds
+                    .iter()
+                    .filter(|f| *page == PodcastPage::Latest && f.subscribed)
+                    .map(|f| f.id)
+                    .collect();
                 let mut episodes: Vec<_> = self
                     .podcasts
                     .library
@@ -139,12 +159,7 @@ impl State {
                         PodcastPage::Feed(id) => e.feed_id == *id,
                         PodcastPage::Downloads => e.local_path.is_some(),
                         PodcastPage::Continue => e.position > 0.0 && !e.completed,
-                        PodcastPage::Latest => self
-                            .podcasts
-                            .library
-                            .feeds
-                            .iter()
-                            .any(|f| f.id == e.feed_id && f.subscribed),
+                        PodcastPage::Latest => subscribed.contains(&e.feed_id),
                         _ => false,
                     })
                     .collect();
@@ -159,10 +174,7 @@ impl State {
                 });
                 for e in episodes {
                     let status = if let Some((bytes, total)) = self.podcasts.downloads.get(&e.id) {
-                        total.filter(|t| *t > 0).map_or_else(
-                            || format!("{} KB", bytes / 1024),
-                            |t| format!("{}%", bytes.saturating_mul(100) / t),
-                        )
+                        download_status(*bytes, *total)
                     } else {
                         translate(
                             self.language,
@@ -175,14 +187,9 @@ impl State {
                             },
                         )
                     };
-                    let date = e
-                        .published
-                        .and_then(|v| chrono::DateTime::from_timestamp(v, 0))
-                        .map(|v| v.format("%Y-%m-%d").to_string())
-                        .unwrap_or_default();
                     rows.push(Row {
                         title: e.title.clone(),
-                        subtitle: format!("{date} · {status}"),
+                        subtitle: episode_subtitle(e.published, &status),
                         artwork_id: None,
                         target: Target::Podcast(P::Play(e.id, false)),
                     });

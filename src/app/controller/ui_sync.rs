@@ -603,9 +603,11 @@ impl Controller {
             };
             self.row_artwork = source_rows.iter().map(|row| row.artwork_id).collect();
             self.thumbnails.bind_rows(self.row_artwork.iter().copied());
+            let podcast_styles = self.podcast_row_styles(&source_rows);
             let rows = source_rows
                 .into_iter()
-                .map(|row| LibraryRow {
+                .enumerate()
+                .map(|(index, row)| LibraryRow {
                     setting: self.state.is_settings_list()
                         || matches!(row.target, Target::NetEase(Cloud::ToggleReporting)),
                     toggle: matches!(row.target, Target::NetEase(Cloud::ToggleReporting))
@@ -614,7 +616,7 @@ impl Controller {
                     checked: self.state.setting_selected(&row.target)
                         || self.state.setting_toggle(&row.target).unwrap_or(false),
                     value: self.text(&self.state.setting_value(&row.target)),
-                    icon: self.podcast_row_icon(&row.target).unwrap_or({
+                    icon: podcast_styles.get(&index).map(|style| style.0).unwrap_or_else(|| {
                         match (&row.target, screen) {
                             (Target::SearchHistory(_), _) => 24,
                             (Target::PlayVideo(_), _) => 9,
@@ -782,7 +784,7 @@ impl Controller {
                             self.text(&row.subtitle)
                         }
                     },
-                    artwork: if let Some(image) = self.podcast_row_artwork(&row.target) {
+                    artwork: if let Some(image) = podcast_styles.get(&index).and_then(|style| style.1.clone()) {
                         image
                     } else if let Target::PlayVideo(id) = row.target {
                         self.state
