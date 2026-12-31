@@ -7,6 +7,8 @@ export global Games {
     in-out property <string> rider-phase;
     in-out property <int> rider-offset;
     in-out property <int> rider-suggestion;
+    in-out property <int> rider-samples;
+    in-out property <int> rider-median;
     in-out property <string> rider-error;
     in-out property <string> rider-accuracy;
     in-out property <string> rider-lyric;
@@ -126,6 +128,8 @@ export component GamesView inherits Rectangle {
         else if Games.page == "rider" && (e.text == "a" || e.text == "A") { Games.input("demo",1); }
         else if Games.page == "rider" && Games.paused && e.text == Key.LeftArrow { Games.input("earlier",1); }
         else if Games.page == "rider" && Games.paused && e.text == Key.RightArrow { Games.input("later",1); }
+        else if Games.page == "rider" && Games.paused && e.text == "r" { Games.input("reset-sync",1); }
+        else if Games.page == "rider" && Games.paused && e.text == "s" { Games.input("apply-sync",1); }
         else if Games.page == "rider" && Games.paused && e.text == "m" { Games.input("switch-mode",1); }
         else if e.text == Key.LeftArrow { Games.input("left",1); }
         else if e.text == Key.RightArrow { Games.input("right",1); }
@@ -282,7 +286,7 @@ export component GamesView inherits Rectangle {
             }
         }
         if Games.page == "rider" && Games.rider-phase == "running" && Games.paused: Rectangle {
-            x: 10px * root.s; y: 37px * root.s; width: 220px * root.s; height: 221px * root.s;
+            x: 10px * root.s; y: 37px * root.s; width: 220px * root.s; height: 256px * root.s;
             background: #13142bf6; border-radius: 13px * root.s; border-color: #ffffff44; border-width: 1px * root.s;
             TouchArea {}
             Label { y: 6px * root.s; height: 24px * root.s; font-size: 14px * root.s; text: I18n.tr("Note timing"); }
@@ -294,25 +298,36 @@ export component GamesView inherits Rectangle {
             }
             Label { x: 72px * root.s; y: 34px * root.s; width: 76px * root.s; height: 38px * root.s;
                 font-size: 14px * root.s; color: #65edda; text: (Games.rider-offset > 0 ? "+" : "") + Games.rider-offset + " ms"; }
-            Rectangle {
-                y: 75px * root.s; height: 34px * root.s;
-                private property <bool> suggest: Games.rider-suggestion != Games.rider-offset;
-                Label { font-size: 12px * root.s; color: parent.suggest ? #ffd050 : #c2c7e8;
-                    text: parent.suggest ? I18n.tr("Use suggestion") + "  " + (Games.rider-suggestion > 0 ? "+" : "") + Games.rider-suggestion + " ms" : I18n.tr("Reset timing"); }
-                TouchArea { clicked => { Games.input(parent.suggest ? "apply-sync" : "reset-sync",1); } }
+            Label {
+                y: 74px * root.s; height: 24px * root.s; font-size: 12px * root.s;
+                color: #d5dafa;
+                text: I18n.tr("Recent hits") + " " + Games.rider-samples
+                    + (Games.rider-samples == 0 ? "" : "   ·   " + (Games.rider-median == 0 ? I18n.tr("On time")
+                        : I18n.tr(Games.rider-median < 0 ? "Early" : "Late") + " " + abs(Games.rider-median) + " ms"));
+            }
+            for action[i] in ["Reset timing", "Use suggestion"]: Rectangle {
+                x: (10px + i * 91px) * root.s; y: 101px * root.s;
+                width: (i == 0 ? 87px : 109px) * root.s; height: 39px * root.s;
+                private property <bool> available: i == 0 ? Games.rider-offset != 0 : Games.rider-suggestion != Games.rider-offset;
+                background: adjust.pressed ? #584b75 : #34334d; border-radius: 7px * root.s;
+                opacity: self.available ? 1 : 0.55;
+                Label { font-size: 11px * root.s; color: i == 0 ? #e1ccff : #ffd050;
+                    text: I18n.tr(action) + (i == 0 ? "  R" : "  S")
+                        + (i == 1 && parent.available ? "\n" + (Games.rider-suggestion > 0 ? "+" : "") + Games.rider-suggestion + " ms" : ""); }
+                adjust := TouchArea { enabled: parent.available; clicked => { Games.input(i == 0 ? "reset-sync" : "apply-sync",1); } }
             }
             for mode[i] in ["Standard", "Dense"]: Rectangle {
-                x: (10px + i * 102px) * root.s; y: 111px * root.s; width: 98px * root.s; height: 33px * root.s;
+                x: (10px + i * 102px) * root.s; y: 146px * root.s; width: 98px * root.s; height: 33px * root.s;
                 private property <bool> chosen: Games.rider-dense == (i == 1);
                 background: self.chosen ? #2c5055 : #34334d; border-color: self.chosen ? #72ffcb : transparent;
                 border-width: 1px * root.s; border-radius: 7px * root.s;
                 Label { text: I18n.tr(mode); font-size: 12px * root.s; color: parent.chosen ? #72ffcb : #deddf7; }
                 TouchArea { clicked => { Games.input(i == 0 ? "standard" : "dense",1); } }
             }
-            Label { y: 146px * root.s; height: 26px * root.s; font-size: 11px * root.s; color: #ffdf96;
+            Label { y: 181px * root.s; height: 26px * root.s; font-size: 11px * root.s; color: #ffdf96;
                 text: I18n.tr(Games.rider-dense ? "Tap every star between jumps" : "Jump, release and catch stars"); }
             Rectangle {
-                x: 10px * root.s; y: 174px * root.s; width: 200px * root.s; height: 36px * root.s;
+                x: 10px * root.s; y: 209px * root.s; width: 200px * root.s; height: 36px * root.s;
                 background: resume.pressed ? #634d87 : #483663; border-radius: 8px * root.s;
                 Label { text: I18n.tr("Resume"); font-size: 14px * root.s; }
                 resume := TouchArea { clicked => { Games.input("go",1); } }

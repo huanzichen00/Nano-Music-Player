@@ -722,6 +722,8 @@ impl Rider {
         );
         g.set_rider_offset(self.timing.ms);
         if self.paused {
+            g.set_rider_samples(self.timing.sample_count() as i32);
+            g.set_rider_median(self.timing.median().unwrap_or_default());
             g.set_rider_suggestion(self.timing.suggestion().unwrap_or(self.timing.ms));
         }
         g.set_rider_error(if self.feedback == "Perfect" || self.feedback == "Good" {

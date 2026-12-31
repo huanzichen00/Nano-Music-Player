@@ -171,7 +171,13 @@ fn games_keyboard_workflow() {
     tap(&ui, Key::RightArrow);
     assert_eq!(games.get_rider_offset(), 10);
     assert!(games.get_rider_dense());
+    assert_eq!(games.get_rider_samples(), 0);
+    tap(&ui, "s");
+    assert_eq!(games.get_rider_offset(), 10);
     snapshot(&ui, "rider-paused");
+    tap(&ui, "r");
+    assert_eq!(games.get_rider_offset(), 0);
+    tap(&ui, Key::RightArrow);
     tap(&ui, "m");
     assert!(!games.get_rider_dense());
     tap(&ui, Key::LeftArrow);
