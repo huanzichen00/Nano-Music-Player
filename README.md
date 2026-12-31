@@ -158,6 +158,7 @@ Open **Games** on the second Home page. Tap a game or use Up / Down and Return. 
   Some blue holds end in a green diamond. Release as it reaches the ring to earn 50 extra points, doubled during a streak bonus. The diamond follows an accent or a stable half-beat. Missing it costs no combo if you clear the wall. You can still tap the next pink star.
   A sustained increase in energy and repeated beats over at least three seconds can trigger denser star runs, including on Standard. This estimates energetic passages such as choruses. Jump times and playback speed stay fixed.
   Tap again on purple rings to double jump across steps and floating platforms. Tap the red down arrow, swipe down or press ↓ to dive. These aerial cues count as stars. Skipping them preserves your combo.
+  Five filled segments trigger FEVER. Look for a rainbow trail and faster runs between the next five walls. Only runs still offscreen can change. A firework burst marks the end.
 
 ## Notes (desktop)
 

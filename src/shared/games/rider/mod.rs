@@ -98,6 +98,7 @@ pub(super) struct Rider {
     stars: i32,
     charge: i32,
     double_left: i32,
+    fever_end: Option<f32>,
 }
 
 fn theme(track: &Track) -> usize {
@@ -155,6 +156,7 @@ impl Rider {
             stars: 0,
             charge: 0,
             double_left: 0,
+            fever_end: None,
             phase: Phase::Idle,
             scroll: Default::default(),
             timing: timing::Timing::new(offset_ms),
@@ -283,6 +285,8 @@ impl Rider {
         self.charge += 1;
         if self.charge == 5 {
             self.double_left = 5;
+            let now = self.time - self.timing.ms as f32 / 1000.;
+            chart::fever(&mut self.beats, now, self.double_left);
             self.charge = 0;
         }
     }
@@ -324,13 +328,14 @@ impl Rider {
                 .find(|b| b.height > 0 && b.time >= self.start);
             // A mistimed tap on a run after landing should not launch a
             // stray jump. Always give an actual head in range priority.
-            if self.dense && head.is_none() {
+            if head.is_none() {
                 let now = self.time - ms as f32 / 1000.;
                 let first = self.beats.partition_point(|b| b.time < now - 1.6);
-                if self.beats[first..from]
-                    .iter()
-                    .any(|b| b.height > 0 && b.stars(true).any(|at| (at - now).abs() <= HIT_WINDOW))
-                {
+                if self.beats[first..from].iter().any(|b| {
+                    b.height > 0
+                        && (self.dense || b.surge)
+                        && b.stars(true).any(|at| (at - now).abs() <= HIT_WINDOW)
+                }) {
                     return;
                 }
             }
@@ -356,6 +361,9 @@ impl Rider {
         let doubled = self.double_left > 0;
         if doubled {
             self.double_left -= 1;
+            if self.double_left == 0 {
+                self.fever_end = Some(self.time);
+            }
         }
         self.active_head = None;
         let offset = self.jump_at.take().map(|t| t - beat.time);
@@ -1079,6 +1087,48 @@ mod tests {
         assert_eq!((run.combo, skip.combo), (1, 1));
         skip.jump();
         assert_eq!(skip.stars, 0);
+    }
+
+    #[test]
+    fn fever_adds_unseen_runs_and_finishes_with_a_frozen_burst_above_the_rail() {
+        let mut r = course();
+        until(&mut r, 1.20);
+        let before = r.beats.clone();
+        for _ in 0..5 {
+            r.energize();
+        }
+        assert_eq!(r.beats[0], before[0]);
+        assert_eq!(&r.beats[4..], &before[4..]);
+        for (old, new) in before[1..4].iter().zip(&r.beats[1..4]) {
+            assert_eq!(
+                (old.time, old.release, old.height),
+                (new.time, new.release, new.height)
+            );
+            assert!(new.stars(false).count() > old.stars(true).count());
+        }
+        until(&mut r, 3.);
+        r.jump();
+        r.release();
+        until(&mut r, 3.17);
+        r.jump();
+        r.release();
+        until(&mut r, 3.30);
+        assert_eq!(r.flight.jumps, 1);
+        if let Some(dir) = std::env::var_os("NANO_GAMES_SNAPSHOTS") {
+            r.render()
+                .save(std::path::PathBuf::from(dir).join("nano-games-rider-fever.png"))
+                .unwrap();
+        }
+        until(&mut r, 7.95);
+        assert_eq!(r.double_left, 0);
+        r.paused = true;
+        let finale = r.render();
+        assert!(finale == r.render());
+        r.fever_end = None;
+        let base = r.render();
+        assert!(finale != base);
+        let rail = 232 * 240 * 3;
+        assert!(finale.as_raw()[rail..] == base.as_raw()[rail..]);
     }
 
     #[test]

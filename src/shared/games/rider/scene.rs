@@ -8,6 +8,38 @@ const VIOLET: Color = Rgb([202, 128, 255]);
 const CORAL: Color = Rgb([255, 86, 102]);
 const PINK: Color = Rgb([255, 70, 116]);
 
+const SPECTRUM: [Color; 6] = [
+    CORAL,
+    GOLD,
+    Rgb([94, 255, 170]),
+    Rgb([70, 227, 255]),
+    VIOLET,
+    STAR,
+];
+
+fn fever_lights(img: &mut RgbImage, t: f32, pulse: f32) {
+    let offset = (t * SPEED * 1.8) as i32;
+    for x in 0..240 {
+        let phase = (x + offset).rem_euclid(144) as usize;
+        let a = SPECTRUM[phase / 24];
+        let b = SPECTRUM[(phase / 24 + 1) % SPECTRUM.len()];
+        let c = mix(a, b, (phase as u16 % 24) * 10);
+        rect(img, x, 228, 1, 4, c);
+        rect(img, x, 228, 1, 1, mix(c, WHITE, 155));
+        if phase % 24 < 14 {
+            rect(img, x, 224, 1, 2, c);
+        }
+    }
+    for j in 0..14 {
+        let x = (j * 67 - offset - offset * (j % 3) / 4).rem_euclid(300) - 60;
+        let y = 215 - j * 10;
+        let width = 10 + j % 5 * 4 + (pulse * 12.) as i32;
+        let color = SPECTRUM[j as usize % SPECTRUM.len()];
+        rect(img, x, y, width, 1, color);
+        rect(img, x, y, 4, 1, WHITE);
+    }
+}
+
 fn sky(theme: usize) -> (Color, Color, Color) {
     match theme {
         0 => (Rgb([25, 22, 75]), Rgb([173, 59, 167]), Rgb([76, 249, 255])),
@@ -95,18 +127,35 @@ impl Rider {
             2,
             DARK,
         );
-        if self.y < 2. {
+        if boosted {
+            glow(img, HERO as i32, feet - 16, 32, GOLD, 115);
+        }
+        if self.y < 2. && !boosted {
             return;
         }
         let gravity = self.gravity();
         for step in (0..17).rev() {
             let dt = step as f32 * 2. / SPEED;
             let height = self.y - self.vy * dt - gravity * dt * dt * 0.5;
-            if height < 0. {
+            if height < 0. && self.y >= 2. {
                 continue;
             }
             let x = HERO as i32 - 8 - step * 2;
-            let y = 212 - self.flight.ground - height.min(133.) as i32;
+            let y = 212 - self.flight.ground - height.clamp(0., 133.) as i32;
+            if boosted {
+                let wave = ((self.time * 15. - step as f32 * 0.4).sin() * 2.) as i32;
+                for (row, color) in SPECTRUM.iter().enumerate() {
+                    rect(
+                        img,
+                        x,
+                        y + wave + row as i32 * 2 - 6,
+                        2,
+                        2,
+                        mix(DARK, *color, (255 - step * 9) as u16),
+                    );
+                }
+                continue;
+            }
             let w = 1 + (17 - step) / 5;
             let c = mix(DARK, tint, (255 - step * 11) as u16);
             rect(img, x, y - w, 2, w * 2, c);
@@ -386,16 +435,16 @@ impl Rider {
         let boosted = self.double_left > 0;
         let rail = if boosted { STAR } else { Rgb([86, 75, 129]) };
         if boosted {
-            rect(&mut img, 0, 228, 240, 4, GOLD);
-            for j in 0..10 {
-                let x = (j * 29 - (t * SPEED * 1.7) as i32).rem_euclid(270) - 30;
-                rect(
+            fever_lights(&mut img, t, pulse);
+        }
+        if let Some(end) = self.fever_end {
+            for (i, x) in [54, 189, 122].into_iter().enumerate() {
+                burst(
                     &mut img,
                     x,
-                    211 - j * 9,
-                    8 + j,
-                    1,
-                    if j % 2 == 0 { GOLD } else { WHITE },
+                    95 + 19 * i as i32,
+                    t - end - i as f32 * 0.085,
+                    SPECTRUM[i * 2],
                 );
             }
         }

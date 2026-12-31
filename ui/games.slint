@@ -185,7 +185,8 @@ export component GamesView inherits Rectangle {
                 border-radius: 2px * root.s;
                 background: parent.boosted ? (n < Games.rider-double ? #ffd050 : #47445f) : (n < Games.rider-charge ? #ff79cf : #47445f);
             }
-            Label { x: 45px * root.s; width: 26px * root.s; font-size: 12px * root.s; color: parent.boosted ? #ffd050 : #a79dbc; text: "×2"; }
+            Label { x: 45px * root.s; width: 40px * root.s; font-size: 11px * root.s;
+                color: parent.boosted ? #ffd050 : #a79dbc; text: parent.boosted ? "FEVER" : "×2"; }
         }
         // Keep the active glyph just below the hit ring. The measured widths
         // let Chinese, Latin characters and emoji pass at their own speed.

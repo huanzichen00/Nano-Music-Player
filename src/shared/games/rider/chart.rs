@@ -459,6 +459,103 @@ fn segment(
     beats
 }
 
+fn accent(accents: &[Beat], at: f32) -> Option<f32> {
+    accents
+        .iter()
+        .filter(|b| (b.time - at).abs() <= 0.045 && b.power >= 0.58)
+        .max_by(|a, b| a.power.total_cmp(&b.power))
+        .map(|b| b.time)
+}
+
+fn plan_run(head: &mut Beat, accents: &[Beat]) {
+    let gap = head.terrain.gap;
+    // Aim for 3–5 inputs/sec. Use the local pulse when it fits this
+    // interval, otherwise subdivide only the gap between actual heads.
+    let divisions = head
+        .period
+        .and_then(|period| {
+            let pulses = (gap / period).round();
+            let split = if period >= 0.76 {
+                4.
+            } else if period >= 0.38 {
+                2.
+            } else {
+                1.
+            };
+            ((pulses * period - gap).abs() < 0.07).then_some(pulses * split)
+        })
+        .unwrap_or_else(|| (gap / 0.25).round())
+        .clamp(2., 6.) as usize;
+    // Keep the denser variant only when all fixed cues still fit.
+    let fill = |parts: usize, spacing: f32| {
+        let mut notes = [None; 8];
+        let mut last = if head.long() {
+            head.release.unwrap_or(head.time + 0.19)
+        } else {
+            head.time
+        };
+        let mut count = 0;
+        for n in 1..parts {
+            let grid = head.time + gap * n as f32 / parts as f32;
+            let fits = |at: f32| {
+                at - last >= spacing
+                    && head.time + gap - at >= spacing
+                    && head.star.is_none_or(|star| (star - at).abs() >= spacing)
+                    && (!head.long() || at >= head.contact() + 0.04)
+            };
+            let at = accent(accents, grid).filter(|&at| fits(at)).unwrap_or(grid);
+            if fits(at) {
+                notes[count] = Some(at);
+                count += 1;
+                last = at;
+            }
+        }
+        (notes, count)
+    };
+    let (normal, count) = fill(divisions, 0.18);
+    let mut selected = normal;
+    if head.surge {
+        let cycles = head
+            .period
+            .map_or(1, |p| (gap / p).round().max(1.) as usize);
+        let parts = ((gap / 0.155) as usize / cycles * cycles).min(9);
+        if parts > divisions {
+            let (fast, added) = fill(parts, 0.15);
+            if added > count {
+                selected = fast;
+            }
+        }
+    }
+    head.extra = selected;
+}
+
+// Only intensify unseen runs between the next five walls. Count a
+// pre-contact star's own wall, but never change the player's active run.
+pub(super) fn fever(beats: &mut [Beat], now: f32, mut walls: i32) {
+    let from = beats.partition_point(|b| b.time < now - 0.37);
+    for i in from..beats.len() {
+        let (before, after) = beats.split_at_mut(i + 1);
+        let head = &mut before[i];
+        if head.height == 0 || head.contact() <= now {
+            continue;
+        }
+        walls -= 1;
+        if walls == 0 {
+            break;
+        }
+        if head.time < now + 1.5 || head.surge || head.terrain.gap == 0. {
+            continue;
+        }
+        head.surge = true;
+        head.terrain.air = head.terrain.gap >= 0.76;
+        let end = after
+            .iter()
+            .position(|b| b.height > 0)
+            .unwrap_or(after.len());
+        plan_run(head, &after[..end]);
+    }
+}
+
 // Plan between confirmed jumps, including the pair across each section seam.
 // Never move either head or add inputs across a long rest.
 pub(super) fn link(beats: &mut [Beat], appended_at: usize) {
@@ -489,14 +586,6 @@ pub(super) fn link(beats: &mut [Beat], appended_at: usize) {
         let (before, after) = beats.split_at_mut(i + 1);
         let head = &mut before[i];
         let accents = &after[..next - i - 1];
-        let accent = |at: f32| {
-            accents
-                .iter()
-                .filter(|b| (b.time - at).abs() <= 0.045 && b.power >= 0.58)
-                .max_by(|a, b| a.power.total_cmp(&b.power))
-                .map(|b| b.time)
-        };
-
         // Midrange-only grooves can otherwise generate nothing but taps.
         // Occasionally use an existing beat for a hold/release/star phrase,
         // only if there is enough time to land before the next jump.
@@ -505,77 +594,20 @@ pub(super) fn link(beats: &mut [Beat], appended_at: usize) {
             && gap >= 0.92
             && head.time.rem_euclid(4.) < 1.
             && let Some(period) = head.period.filter(|p| (0.45..=0.60).contains(p))
-            && let Some(star) = accent(head.time + period)
+            && let Some(star) = accent(accents, head.time + period)
             && (0.45..=0.61).contains(&(star - head.time))
         {
             head.height = 65;
             head.star = Some(star);
             let half = head.time + period * 0.5;
             head.release = Some(
-                accent(half)
+                accent(accents, half)
                     .filter(|at| (0.20..=0.30).contains(&(at - head.time)))
                     .unwrap_or(half),
             );
         }
 
-        // Aim for 3–5 inputs/sec. Use the local pulse when it fits this
-        // interval, otherwise subdivide only the gap between actual heads.
-        let divisions = head
-            .period
-            .and_then(|period| {
-                let pulses = (gap / period).round();
-                let split = if period >= 0.76 {
-                    4.
-                } else if period >= 0.38 {
-                    2.
-                } else {
-                    1.
-                };
-                ((pulses * period - gap).abs() < 0.07).then_some(pulses * split)
-            })
-            .unwrap_or_else(|| (gap / 0.25).round())
-            .clamp(2., 6.) as usize;
-        // Keep the denser variant only when all fixed cues still fit.
-        let fill = |parts: usize, spacing: f32| {
-            let mut notes = [None; 8];
-            let mut last = if head.long() {
-                head.release.unwrap_or(head.time + 0.19)
-            } else {
-                head.time
-            };
-            let mut count = 0;
-            for n in 1..parts {
-                let grid = head.time + gap * n as f32 / parts as f32;
-                let fits = |at: f32| {
-                    at - last >= spacing
-                        && head.time + gap - at >= spacing
-                        && head.star.is_none_or(|star| (star - at).abs() >= spacing)
-                        && (!head.long() || at >= head.contact() + 0.04)
-                };
-                let at = accent(grid).filter(|&at| fits(at)).unwrap_or(grid);
-                if fits(at) {
-                    notes[count] = Some(at);
-                    count += 1;
-                    last = at;
-                }
-            }
-            (notes, count)
-        };
-        let (normal, count) = fill(divisions, 0.18);
-        let mut selected = normal;
-        if head.surge {
-            let cycles = head
-                .period
-                .map_or(1, |p| (gap / p).round().max(1.) as usize);
-            let parts = ((gap / 0.155) as usize / cycles * cycles).min(9);
-            if parts > divisions {
-                let (fast, added) = fill(parts, 0.15);
-                if added > count {
-                    selected = fast;
-                }
-            }
-        }
-        head.extra = selected;
+        plan_run(head, accents);
     }
     // A promoted hold shifts contact by 100 ms. Rejoin the preceding
     // platform as well when the last head in a section becomes a hold.
@@ -686,7 +718,15 @@ mod tests {
             assert_eq!(times, heads(&r.beats));
             let mut stars = 0;
             let mut releases = 0;
-            for b in r.beats.clone().into_iter().filter(|b| b.height > 0) {
+            let mut jumps = 0;
+            let mut dives = 0;
+            let base_stars = r.beats.iter().map(|b| b.stars(true).count()).sum::<usize>();
+            for i in 0..r.beats.len() {
+                // FEVER can change unseen runs as the player earns stars.
+                let b = r.beats[i];
+                if b.height == 0 {
+                    continue;
+                }
                 until(&mut r, b.time);
                 r.jump();
                 if let Some(at) = b.release {
@@ -701,6 +741,13 @@ mod tests {
                     r.jump();
                     r.release();
                     stars += 1;
+                    match b.action(at, true) {
+                        super::super::aerial::Action::Jump => jumps += 1,
+                        super::super::aerial::Action::Dive => dives += 1,
+                        _ => {}
+                    }
+                    assert_eq!(r.flight.jumps, jumps, "double jump at {at}, {bpm} BPM");
+                    assert_eq!(r.flight.dives, dives, "dive at {at}, {bpm} BPM");
                     assert_eq!(r.stars, stars, "{bpm} BPM at {at}");
                 }
             }
@@ -709,7 +756,8 @@ mod tests {
             assert_eq!(r.releases, releases);
             assert!(stars >= r.hits - 1);
             if bpm == 120 {
-                assert_eq!((r.hits, r.stars, r.releases), (16, 41, 4));
+                assert_eq!((r.hits, base_stars, r.releases), (16, 41, 4));
+                assert!(r.stars > 41);
             }
         }
     }
