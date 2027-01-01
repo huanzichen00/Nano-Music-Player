@@ -59,7 +59,7 @@ impl Controller {
     }
 
     pub(super) fn text(&self, key: &str) -> slint::SharedString {
-        translate(self.state.language, key).into()
+        i18n::translated_text(self.state.language, key).into()
     }
 
     pub(super) fn close_track_details(&mut self, ui: &AppWindow) {

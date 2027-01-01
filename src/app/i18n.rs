@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::{collections::HashMap, sync::LazyLock};
 
 /// Interface language. English is the default for existing and older settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -3020,25 +3021,30 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ("Rate Current Song", "为当前歌曲评分", "再生中の曲を評価"),
 ];
 
+// Index the static strings once. Runtime metadata never enters this table.
+static TRANSLATIONS: LazyLock<HashMap<&str, [&str; 2]>> =
+    LazyLock::new(|| CATALOG.iter().map(|&(en, zh, ja)| (en, [zh, ja])).collect());
+
+pub(crate) fn translated_text(language: Language, english: &str) -> &str {
+    if language == Language::English || english.is_empty() {
+        return english;
+    }
+    TRANSLATIONS
+        .get(english)
+        .map_or(english, |[zh, ja]| match language {
+            Language::SimplifiedChinese => *zh,
+            Language::Japanese => *ja,
+            Language::English => english,
+        })
+}
+
 /// Translate a catalog key. Unknown text is returned unchanged for forward compatibility.
 pub fn translate(language: Language, english: &str) -> String {
-    if language == Language::English {
-        return english.to_owned();
-    }
-    CATALOG
-        .iter()
-        .find(|entry| entry.0 == english)
-        .map(|entry| match language {
-            Language::English => entry.0,
-            Language::SimplifiedChinese => entry.1,
-            Language::Japanese => entry.2,
-        })
-        .unwrap_or(english)
-        .to_owned()
+    translated_text(language, english).to_owned()
 }
 
 pub fn has_translation(english: &str) -> bool {
-    CATALOG.iter().any(|entry| entry.0 == english)
+    TRANSLATIONS.contains_key(english)
 }
 
 /// Translate app notices, including common formatted notices whose values are runtime data.
@@ -3210,6 +3216,10 @@ mod tests {
     fn catalog_keys_are_unique_and_translations_are_present() {
         let mut keys = HashSet::new();
         for (en, zh, ja) in CATALOG {
+            assert_eq!(translated_text(Language::English, en), *en);
+            assert_eq!(translated_text(Language::SimplifiedChinese, en), *zh);
+            assert_eq!(translated_text(Language::Japanese, en), *ja);
+            assert!(has_translation(en));
             assert!(keys.insert(en), "duplicate catalog key: {en}");
             assert!(!en.is_empty() && !zh.is_empty() && !ja.is_empty());
         }
