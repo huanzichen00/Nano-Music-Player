@@ -12,7 +12,8 @@ use crate::{
 };
 
 impl Controller {
-    pub(super) fn refresh_shortcuts(&self, ui: &AppWindow) {
+    pub(super) fn refresh_shortcuts(&mut self, ui: &AppWindow) {
+        self.messages.shortcuts_changed();
         self.refresh_manual(ui);
         let mut reference = Vec::new();
         for category in [
@@ -485,64 +486,16 @@ impl Controller {
         ui.set_muted(self.state.muted);
         ui.set_shuffle(self.state.shuffle);
         ui.set_repeat_mode(self.state.repeat.label().into());
-        if self.last_notice != self.state.notice {
-            self.last_notice.clone_from(&self.state.notice);
-            self.notice_since = std::time::Instant::now();
-        }
-        ui.set_notice(
-            if self.notice_since.elapsed().as_secs() < 3
-                || self.netease.buffering() && self.state.notice == "Loading NetEase audio…"
-                || self.state.importing
-                || self.state.video_importing
-                || self.state.romaji_generating.is_some()
-            {
-                i18n::notice(self.state.language, &self.state.notice).into()
-            } else {
-                "".into()
-            },
+        self.messages.sync(
+            ui,
+            &self.state,
+            &self.dispatcher.keymap,
+            self.netease.buffering(),
+            std::time::Instant::now(),
         );
         ui.set_reference_open(self.state.reference_open);
         ui.set_lyrics_visible(self.state.lyrics_visible);
-        let lookup_status = self
-            .state
-            .current
-            .and_then(|id| self.state.tracks.get(id))
-            .and_then(|track| self.state.lyrics_lookup_status.get(&track.path));
         let online = self.state.netease_lyrics_active();
-        let mut empty_lyrics_message = i18n::notice(
-            self.state.language,
-            if online
-                && self.state.netease.annotations.is_none()
-                && self.state.status != PlaybackStatus::Error
-            {
-                "Loading lyrics…"
-            } else {
-                lookup_status.map_or("No lyrics available", String::as_str)
-            },
-        );
-        let lookup_pending = matches!(
-            lookup_status.map(String::as_str),
-            Some("Searching online lyrics…" | "Saving online lyrics…")
-        );
-        if self.state.current.is_some()
-            && !self.state.netease_active()
-            && !lookup_pending
-            && self.dispatcher.keymap.bindings.iter().any(|binding| {
-                binding.matches(&Key::Letter('f'), Modifiers::default())
-                    && matches!(
-                        binding.action,
-                        Action::JumpToLetter | Action::FindOnlineLyrics
-                    )
-            })
-        {
-            empty_lyrics_message.push_str("\n\n");
-            empty_lyrics_message.push_str(&self.text(if lookup_status.is_some() {
-                "Press F to try again"
-            } else {
-                "Press F to find lyrics"
-            }));
-        }
-        ui.set_empty_lyrics_message(empty_lyrics_message.into());
         let (translated, romaji) = if online {
             let mode = self.state.netease.lyric_mode();
             (mode == LyricMode::Translation, mode == LyricMode::Romaji)

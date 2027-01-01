@@ -10,6 +10,7 @@ mod list_view;
 mod lyrics_ui;
 mod media_events;
 mod media_publisher;
+mod messages;
 mod native_status;
 mod netease;
 mod notes_ui;
@@ -135,8 +136,7 @@ pub struct Controller {
     window_menu_height: Option<f32>,
     menu_measurement: Option<(u64, f32)>,
     resize_clock: std::time::Instant,
-    last_notice: String,
-    notice_since: std::time::Instant,
+    messages: messages::Messages,
     letter_jump: Option<(std::time::Instant, Screen)>,
     thumbnails: Thumbnails,
     library_rows: Rc<VecModel<LibraryRow>>,
@@ -399,8 +399,7 @@ impl Controller {
             window_menu_height: None,
             menu_measurement: None,
             resize_clock: std::time::Instant::now(),
-            last_notice: String::new(),
-            notice_since: std::time::Instant::now(),
+            messages: Default::default(),
             letter_jump: None,
             thumbnails: Thumbnails::default(),
             library_rows: Rc::new(VecModel::default()),
