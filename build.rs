@@ -1,11 +1,18 @@
 fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         println!("cargo:rerun-if-changed=src/platform/desktop_status.m");
+        println!("cargo:rerun-if-changed=src/platform/macos_termination.m");
         cc::Build::new()
+            .file("src/platform/macos_termination.m")
             .file("src/platform/desktop_status.m")
             .flag("-fobjc-arc")
             .flag("-fblocks")
             .compile("nano_desktop_status");
+        println!("cargo:rerun-if-changed=src/platform/wallpaper.m");
+        cc::Build::new()
+            .file("src/platform/wallpaper.m")
+            .flag("-fobjc-arc")
+            .compile("nano_wallpaper");
         for framework in ["Foundation", "AppKit", "CoreAudio", "IOKit"] {
             println!("cargo:rustc-link-lib=framework={framework}");
         }

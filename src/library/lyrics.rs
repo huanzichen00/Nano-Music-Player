@@ -5,6 +5,34 @@ use std::path::Path;
 pub struct Line {
     pub at_ms: i64,
     pub text: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub words: Vec<WordCue>,
+}
+
+/// A boundary in the original UTF-8 text. Two successive boundaries at the
+/// same byte mark a rest, and a boundary at text.len() ends the final word.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WordCue {
+    pub at_ms: i64,
+    pub byte: usize,
+}
+
+impl Line {
+    pub fn active_word(&self, position: f64) -> Option<std::ops::Range<usize>> {
+        let now = milliseconds(position);
+        let next = self.words.partition_point(|cue| cue.at_ms <= now);
+        let start = self.words.get(next.checked_sub(1)?)?.byte;
+        let end = self.words.get(next).map_or(self.text.len(), |cue| cue.byte);
+        let range = start..end;
+        self.text
+            .get(range.clone())
+            .filter(|s| !s.trim().is_empty())
+            .map(|_| range)
+    }
+}
+
+fn milliseconds(position: f64) -> i64 {
+    (position.max(0.0) * 1000.0).round() as i64
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -27,9 +55,10 @@ impl Lyrics {
     }
     pub fn parse(text: &str) -> Self {
         let text = text.trim_start_matches('\u{feff}');
-        // Reuse lrc's metadata handling and ordered timestamp collection. Normalize decimal
-        // fractions here because its textual parser only supports hundredths, not millisecond LRC.
+        // Keep metadata and plain text handling in lrc. Parse timed lines here
+        // so repeated timestamps can shift a shared set of absolute word cues.
         let mut parsed = lrc::Lyrics::new();
+        let mut timed = Vec::new();
         for line in text.lines().map(str::trim).filter(|line| !line.is_empty()) {
             let mut rest = line;
             let mut timestamps = Vec::new();
@@ -50,8 +79,18 @@ impl Lyrics {
                     }
                 }
             } else {
-                for time in timestamps {
-                    let _ = parsed.add_timed_line(lrc::TimeTag::new(time), rest.trim());
+                let first = timestamps[0];
+                let (text, words) = parse_words(rest.trim(), first);
+                for at_ms in timestamps {
+                    let mut words = words.clone();
+                    for cue in &mut words {
+                        cue.at_ms = cue.at_ms.saturating_add(at_ms - first);
+                    }
+                    timed.push(Line {
+                        at_ms,
+                        text: text.clone(),
+                        words,
+                    });
                 }
             }
         }
@@ -61,14 +100,13 @@ impl Lyrics {
             .get_text("offset")
             .and_then(|v| v.trim().parse::<i64>().ok())
             .unwrap_or(0);
-        let timed = parsed
-            .get_timed_lines()
-            .iter()
-            .map(|(time, text)| Line {
-                at_ms: time.get_timestamp().saturating_sub(offset).max(0),
-                text: strip_word_tags(text),
-            })
-            .collect();
+        timed.sort_by_key(|line| line.at_ms);
+        for line in &mut timed {
+            line.at_ms = line.at_ms.saturating_sub(offset).max(0);
+            for cue in &mut line.words {
+                cue.at_ms = cue.at_ms.saturating_sub(offset).max(0);
+            }
+        }
         Self {
             timed,
             plain: parsed.get_lines().to_vec(),
@@ -76,7 +114,7 @@ impl Lyrics {
     }
 
     pub fn active(&self, position: f64) -> Option<usize> {
-        let milliseconds = (position.max(0.0) * 1000.0).round() as i64;
+        let milliseconds = milliseconds(position);
         self.timed
             .partition_point(|line| line.at_ms <= milliseconds)
             .checked_sub(1)
@@ -94,23 +132,36 @@ impl Lyrics {
     }
 }
 
-fn strip_word_tags(text: &str) -> String {
-    let mut result = String::new();
-    let mut rest = text;
-    while let Some(start) = rest.find('<') {
-        result.push_str(&rest[..start]);
-        let tail = &rest[start + 1..];
-        if let Some(end) = tail.find('>')
-            && parse_time(&tail[..end]).is_some()
+fn parse_words(text: &str, line_start: i64) -> (String, Vec<WordCue>) {
+    let mut result = String::with_capacity(text.len());
+    let mut words = Vec::new();
+    for (index, part) in text.split('<').enumerate() {
+        if index == 0 {
+            result.push_str(part);
+        } else if let Some((tag, tail)) = part.split_once('>')
+            && let Some(at_ms) = parse_time(tag)
         {
-            rest = &tail[end + 1..];
-            continue;
+            if words.is_empty() && !result.trim().is_empty() {
+                words.push(WordCue {
+                    at_ms: line_start,
+                    byte: 0,
+                });
+            }
+            words.push(WordCue {
+                at_ms,
+                byte: result.len(),
+            });
+            result.push_str(tail);
+        } else {
+            result.push('<');
+            result.push_str(part);
         }
-        result.push('<');
-        rest = tail;
     }
-    result.push_str(rest);
-    result
+    // Don't reorder the text to accommodate malformed timing.
+    if words.windows(2).any(|pair| pair[0].at_ms > pair[1].at_ms) {
+        words.clear();
+    }
+    (result, words)
 }
 
 fn parse_time(tag: &str) -> Option<i64> {
@@ -254,6 +305,7 @@ pub fn embedded_sylt(path: &Path) -> Option<Lyrics> {
         .map(|(at, text)| Line {
             at_ms: i64::from(at),
             text: text.trim().to_owned(),
+            words: Vec::new(),
         })
         .collect();
     timed.sort_by_key(|line| line.at_ms);
@@ -261,4 +313,54 @@ pub fn embedded_sylt(path: &Path) -> Option<Lyrics> {
         timed,
         plain: Vec::new(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn word_at(lyrics: &Lyrics, time: f64) -> Option<&str> {
+        let line = &lyrics.timed[lyrics.active(time)?];
+        line.text.get(line.active_word(time)?)
+    }
+
+    #[test]
+    fn enhanced_lrc_repeats_and_offsets_follow_seeks_and_rests() {
+        let lyrics = Lyrics::parse(
+            "[00:08][00:02]<00:08.25>夜<00:08.5>空 <00:09><00:10>⭐<00:11>\n[00:12]next\n[offset:100]",
+        );
+        assert_eq!(lyrics.lines(), ["夜空 ⭐", "夜空 ⭐", "next"]);
+        for (time, expected) in [
+            (1.9, None),
+            (2.149, None),
+            (2.15, Some("夜")),
+            (2.4, Some("空 ")),
+            (2.9, None),
+            (3.9, Some("⭐")),
+            (4.9, None),
+            (8.15, Some("夜")),
+            (8.4, Some("空 ")),
+            (12.0, None),
+            (2.15, Some("夜")),
+        ] {
+            assert_eq!(word_at(&lyrics, time), expected, "{time}");
+        }
+        let saved = serde_json::to_vec(&lyrics).unwrap();
+        assert_eq!(serde_json::from_slice::<Lyrics>(&saved).unwrap(), lyrics);
+    }
+
+    #[test]
+    fn unmarked_prefix_and_bad_cues_leave_lyrics_readable() {
+        let lyrics = Lyrics::parse(
+            "[offset:-250]\n[00:01]one <00:01.5>two <stage>\n[00:02]<00:03>A<00:02>B",
+        );
+        assert_eq!(word_at(&lyrics, 1.25), Some("one "));
+        assert_eq!(word_at(&lyrics, 1.75), Some("two <stage>"));
+        assert_eq!(word_at(&lyrics, 3.25), None);
+        assert_eq!(lyrics.lines(), ["one two <stage>", "AB"]);
+        let mut old: Line = serde_json::from_str(r#"{"at_ms":0,"text":"字"}"#).unwrap();
+        assert!(old.words.is_empty());
+        old.words.push(WordCue { byte: 1, at_ms: 0 });
+        assert!(old.active_word(0.0).is_none());
+    }
 }

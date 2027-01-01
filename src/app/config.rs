@@ -4,30 +4,27 @@ use std::path::{Path, PathBuf};
 #[derive(Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Settings {
+    pub home_order: Vec<usize>,
     pub language: super::i18n::Language,
     pub font: super::typography::Font,
     pub always_on_top: bool,
-    #[serde(default = "smooth_slides_default")]
+    pub black_mode: bool,
+    pub cover_wallpaper: bool,
     pub smooth_slides: bool,
     pub romaji_visible: bool,
-    #[serde(default = "lyrics_default")]
     pub lyrics_visible: bool,
-    #[serde(default)]
     pub translation_target: crate::translation::TargetLanguage,
+    pub netease_reporting: bool,
     pub translation_visible: bool,
     pub zoom: f32,
     pub device_mode: bool,
-    #[serde(default, skip_serializing, rename = "monitor_deleted_files")]
+    #[serde(skip_serializing, rename = "monitor_deleted_files")]
     pub legacy_monitor_setting: Option<serde::de::IgnoredAny>,
-    #[serde(default, alias = "monitor_roots")]
+    #[serde(alias = "monitor_roots")]
     pub library_roots: Vec<PathBuf>,
-    #[serde(default = "gapless_default")]
     pub gapless_playback: bool,
-    #[serde(default)]
     pub replay_gain_mode: crate::audio::gain::GainMode,
-    #[serde(default)]
     pub replay_gain_preamp_db: f32,
-    #[serde(default = "clipping_default")]
     pub replay_gain_prevent_clipping: bool,
     pub window_width: Option<f32>,
     pub window_height: Option<f32>,
@@ -36,13 +33,17 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
+            home_order: (0..12).collect(),
             language: super::i18n::Language::English,
             font: super::typography::Font::Classic,
             always_on_top: true,
+            black_mode: false,
+            cover_wallpaper: false,
             smooth_slides: true,
             romaji_visible: true,
             lyrics_visible: true,
             translation_target: crate::translation::TargetLanguage::English,
+            netease_reporting: true,
             translation_visible: false,
             zoom: 1.25,
             device_mode: true,
@@ -56,22 +57,6 @@ impl Default for Settings {
             window_height: None,
         }
     }
-}
-
-fn smooth_slides_default() -> bool {
-    true
-}
-
-fn lyrics_default() -> bool {
-    true
-}
-
-fn gapless_default() -> bool {
-    true
-}
-
-fn clipping_default() -> bool {
-    true
 }
 
 impl Settings {

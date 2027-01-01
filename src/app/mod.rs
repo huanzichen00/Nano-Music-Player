@@ -3,12 +3,17 @@ mod artwork;
 pub mod controller;
 pub mod geometry;
 mod iphone_sync;
+#[cfg(target_os = "macos")]
+mod macos_termination;
+pub mod netease_state;
+mod notes;
 mod podcast_state;
+pub mod practice;
+mod search_history;
 mod settings;
 pub mod state;
 pub mod statistics_projection;
 pub mod statistics_state;
-mod thumbnails;
 mod video_thumbnails;
 mod window_events;
 
@@ -46,6 +51,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             None
         }
     };
+    controller.borrow_mut().start_wallpaper();
     controller.borrow_mut().initialize(&ui);
     let timer = Timer::default();
     let weak = ui.as_weak();
@@ -87,7 +93,32 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
     ui.invoke_focus_screen();
-    ui.run()?;
+    let saved = Rc::new(std::cell::Cell::new(false));
+    let save_session = {
+        let controller = controller.clone();
+        let saved = saved.clone();
+        let games_ui = ui.as_weak();
+        move || {
+            if !saved.get()
+                && let Ok(mut controller) = controller.try_borrow_mut()
+            {
+                saved.set(true);
+                if let Some(ui) = games_ui.upgrade() {
+                    controller.save_game_score(&ui);
+                }
+                controller.save_netease_queue();
+                controller.shutdown_netease_reports();
+            }
+        }
+    };
+    #[cfg(target_os = "macos")]
+    let _observer = macos_termination::Observer::install(save_session.clone());
+    let result = ui.run();
+    timer.stop();
+    video_timer.stop();
+    controller.borrow_mut().stop_wallpaper();
+    save_session();
     controller.borrow_mut().save_settings(&ui);
+    result?;
     Ok(())
 }

@@ -256,7 +256,7 @@ mod tests {
     #[test]
     fn natural_transition_advances_the_selected_run_once_without_load() {
         let mut playback = Playback::default();
-        let first = playback.select(3, vec![3, 8, 11]);
+        let first = playback.select_at(0, vec![3, 8, 11]);
         let mut gapless = Gapless::default();
         let next = prepare(&mut gapless, &mut playback);
         assert_eq!(next.request.next.track, 8);
@@ -286,7 +286,7 @@ mod tests {
     #[test]
     fn manual_load_cannot_accept_an_old_prefetch_token() {
         let mut playback = Playback::default();
-        let first = playback.select(0, vec![0, 1, 2]);
+        let first = playback.select_at(0, vec![0, 1, 2]);
         let mut gapless = Gapless::default();
         let next = prepare(&mut gapless, &mut playback);
         assert!(
@@ -308,7 +308,7 @@ mod tests {
     #[test]
     fn disabling_cancels_unstarted_prefetch_but_keeps_an_already_started_acknowledgement() {
         let mut playback = Playback::default();
-        let first = playback.select(0, vec![0, 1]);
+        let first = playback.select_at(0, vec![0, 1]);
         let mut gapless = Gapless::default();
         let next = prepare(&mut gapless, &mut playback);
         assert_eq!(
@@ -328,7 +328,7 @@ mod tests {
     #[test]
     fn canceled_repeat_or_shuffle_tokens_cannot_revive_pause_or_interruption() {
         let mut playback = Playback::default();
-        let first = playback.select(0, vec![0, 1, 2]);
+        let first = playback.select_at(0, vec![0, 1, 2]);
         let mut gapless = Gapless::default();
         let next = prepare(&mut gapless, &mut playback);
         playback.repeat = Repeat::One;
@@ -350,7 +350,7 @@ mod tests {
     #[test]
     fn failed_prefetch_is_not_retried_each_tick_and_user_change_can_retry() {
         let mut playback = Playback::default();
-        playback.select(0, vec![0, 1]);
+        playback.select_at(0, vec![0, 1]);
         let mut gapless = Gapless::default();
         let next = prepare(&mut gapless, &mut playback);
         assert!(!gapless.prefetch_failed(&playback, next.session, next.token + 1));
@@ -369,7 +369,7 @@ mod tests {
     #[test]
     fn scoped_shuffle_and_repeat_all_prepare_only_their_queue_successor() {
         let mut playback = Playback::default();
-        playback.select(9, vec![9, 3, 7]);
+        playback.select_at(0, vec![9, 3, 7]);
         playback.toggle_shuffle();
         let expected = playback.queue.order[1];
         let mut gapless = Gapless::default();
@@ -389,7 +389,7 @@ mod tests {
     #[test]
     fn seek_or_reenable_uses_new_ids_and_ignores_the_old_failure() {
         let mut playback = Playback::default();
-        playback.select(0, vec![0, 1]);
+        playback.select_at(0, vec![0, 1]);
         let mut gapless = Gapless::default();
         let old = prepare(&mut gapless, &mut playback);
         // Controller sends CancelPrefetch before Seek (which also invalidates
@@ -418,7 +418,7 @@ mod tests {
     #[test]
     fn short_sources_acknowledge_in_order_even_after_prefetch_was_replaced() {
         let mut playback = Playback::default();
-        let first = playback.select(0, vec![0, 1, 2]);
+        let first = playback.select_at(0, vec![0, 1, 2]);
         let mut gapless = Gapless::default();
         let started = prepare(&mut gapless, &mut playback);
         gapless.cancel();

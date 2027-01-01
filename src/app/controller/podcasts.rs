@@ -13,9 +13,10 @@ pub(super) struct Podcasts {
     autoplay: Option<(i64, bool)>,
     deleting: Option<(u64, i64)>,
     saved: Instant,
-    artwork: Option<PathBuf>,
+    displayed_episode: Option<i64>,
     seek_to_end: bool,
     advance: Option<(i64, bool)>,
+    episode_rows: HashMap<i64, (usize, Option<i64>)>,
     covers: HashMap<PathBuf, slint::Image>,
 }
 impl Podcasts {
@@ -27,9 +28,10 @@ impl Podcasts {
             autoplay: None,
             deleting: None,
             saved: Instant::now(),
-            artwork: None,
+            displayed_episode: None,
             seek_to_end: false,
             advance: None,
+            episode_rows: HashMap::new(),
             covers: HashMap::new(),
         }
     }
@@ -67,8 +69,19 @@ impl Controller {
                 self.rows_dirty = true;
             }
             P::Download(id) => {
-                self.state.podcasts.downloads.entry(id).or_insert((0, None));
-                self.podcast_send(Command::Download(id));
+                if let Err(message) = self.podcasts.service.send(Command::Download(id)) {
+                    self.state.podcasts.downloads.remove(&id);
+                    if self
+                        .podcasts
+                        .autoplay
+                        .is_some_and(|(pending, _)| pending == id)
+                    {
+                        self.podcasts.autoplay = None;
+                    }
+                    self.state.notice = message;
+                } else {
+                    self.state.podcasts.downloads.entry(id).or_insert((0, None));
+                }
             }
             P::CancelDownload(id) => {
                 if self
@@ -87,7 +100,6 @@ impl Controller {
                 if self.state.podcasts.active == Some(id) {
                     self.leave_podcast();
                     self.pending_media = None;
-                    self.pending_seek = None;
                     self.handoff += 1;
                     self.podcasts.deleting = Some((self.handoff, id));
                     if let Err(e) = self.engine.send(AudioCommand::Stop {
@@ -136,15 +148,15 @@ impl Controller {
                 };
                 let Some(path) = episode.local_path.filter(|p| p.is_file()) else {
                     self.podcasts.autoplay = Some((id, restart));
-                    self.podcast_action(ui, P::Download(id));
                     self.state.notice = self.text("Downloading before playback…").to_string();
+                    self.podcast_action(ui, P::Download(id));
                     self.rows_dirty = true;
                     return;
                 };
                 self.save_podcast_progress();
                 self.cancel_gapless_prefetch();
                 self.playback_session = None;
-                self.media_marker = None;
+                self.media.invalidate();
                 self.save_video_progress(true);
                 self.state.video_active = false;
                 self.state.paused = true;
@@ -257,6 +269,9 @@ impl Controller {
                             e.completed = current.completed;
                         }
                     }
+                    if self.state.podcasts.active.is_some() {
+                        self.media.invalidate();
+                    }
                     self.state.podcasts.library = library;
                     self.rows_dirty = true;
                 }
@@ -298,8 +313,7 @@ impl Controller {
                 }
                 Event::Preview { .. } => {}
                 Event::DownloadProgress { id, bytes, total } => {
-                    self.state.podcasts.downloads.insert(id, (bytes, total));
-                    self.rows_dirty = true;
+                    self.update_download_progress(id, bytes, total);
                 }
                 Event::DownloadFinished { id, result } => {
                     self.state.podcasts.downloads.remove(&id);
@@ -377,7 +391,7 @@ impl Controller {
         self.state.podcasts.active = None;
         self.podcasts.autoplay = None;
         self.podcasts.advance = None;
-        self.media_marker = None;
+        self.media.invalidate();
     }
     pub(super) fn podcast_deletion_pending(&self) -> bool {
         self.podcasts.deleting.is_some()
@@ -416,9 +430,10 @@ impl Controller {
             }
             return false;
         }
-        if self.state.podcasts.active.is_none() {
+        let crate::app::state::PlaybackOwner::Podcast(episode_id) = self.state.playback_owner()
+        else {
             return false;
-        }
+        };
         if self.pending_media.is_some() {
             return true;
         }
@@ -439,7 +454,7 @@ impl Controller {
             AudioEvent::Finished(id) if *id == AUDIO_ID => {
                 self.state.podcasts.status = PlaybackStatus::Stopped;
                 self.state.podcasts.paused = true;
-                let id = self.state.podcasts.active.unwrap();
+                let id = episode_id;
                 let natural = !self.podcasts.seek_to_end;
                 let completed =
                     natural || self.state.podcasts.current().is_some_and(|e| e.completed);
@@ -513,45 +528,97 @@ impl Controller {
             }
         }
     }
-    pub(super) fn podcast_row_icon(&self, target: &Target) -> Option<i32> {
-        let unplayed = match target {
-            Target::Screen(Screen::Podcasts(PodcastPage::Feed(id))) => self
-                .state
-                .podcasts
-                .library
-                .episodes
-                .iter()
-                .any(|e| e.feed_id == *id && !e.completed),
-            Target::Podcast(podcast::Action::Play(id, _)) => self
-                .state
-                .podcasts
-                .library
-                .episodes
-                .iter()
-                .any(|e| e.id == *id && !e.completed),
-            _ => return None,
+    fn update_download_progress(&mut self, id: i64, bytes: u64, total: Option<u64>) {
+        // Ignore progress already in flight when the user canceled.
+        let Some(progress) = self.state.podcasts.downloads.get_mut(&id) else {
+            return;
         };
-        Some(if unplayed { 11 } else { 10 })
+        *progress = (bytes, total);
+        if self.rows_dirty
+            || self.last_screen.as_ref() != Some(&self.state.navigation.current().screen)
+        {
+            return;
+        }
+        let Some(&(index, published)) = self.podcasts.episode_rows.get(&id) else {
+            return;
+        };
+        let Some(mut row) = self.library_rows.row_data(index) else {
+            return;
+        };
+        let status = crate::app::podcast_state::download_status(bytes, total);
+        let subtitle = crate::app::podcast_state::episode_subtitle(published, &status);
+        if row.subtitle.as_str() != subtitle {
+            row.subtitle = subtitle.into();
+            self.library_rows.set_row_data(index, row);
+        }
     }
-    pub(super) fn podcast_row_artwork(&self, target: &Target) -> Option<slint::Image> {
-        let Target::Screen(Screen::Podcasts(PodcastPage::Feed(id))) = target else {
-            return None;
+
+    pub(super) fn podcast_row_styles(
+        &mut self,
+        rows: &[crate::app::state::Row],
+    ) -> HashMap<usize, (i32, Option<slint::Image>)> {
+        self.podcasts.episode_rows.clear();
+        let Screen::Podcasts(page) = &self.state.navigation.current().screen else {
+            return HashMap::new();
         };
-        let feed = self
-            .state
-            .podcasts
-            .library
-            .feeds
-            .iter()
-            .find(|f| f.id == *id)?;
-        feed.artwork_path
-            .as_ref()
-            .and_then(|path| self.podcasts.covers.get(path))
-            .cloned()
+        let library = &self.state.podcasts.library;
+        let home = *page == PodcastPage::Home;
+        let mut unplayed_feeds = HashSet::new();
+        let mut episodes = HashMap::new();
+        for episode in &library.episodes {
+            if home {
+                if !episode.completed {
+                    unplayed_feeds.insert(episode.feed_id);
+                }
+            } else {
+                episodes.insert(episode.id, episode);
+            }
+        }
+        let mut covers = HashMap::new();
+        if home {
+            for feed in &library.feeds {
+                if let Some(image) = feed
+                    .artwork_path
+                    .as_ref()
+                    .and_then(|p| self.podcasts.covers.get(p))
+                {
+                    covers.insert(feed.id, image.clone());
+                }
+            }
+        }
+        let mut styles = HashMap::new();
+        for (index, row) in rows.iter().enumerate() {
+            let (unplayed, cover) = match row.target {
+                Target::Screen(Screen::Podcasts(PodcastPage::Feed(id))) => {
+                    (unplayed_feeds.contains(&id), covers.remove(&id))
+                }
+                Target::Podcast(podcast::Action::Play(id, _)) => {
+                    let Some(episode) = episodes.get(&id) else {
+                        continue;
+                    };
+                    if !matches!(page, PodcastPage::Episode(_)) {
+                        self.podcasts
+                            .episode_rows
+                            .insert(id, (index, episode.published));
+                    }
+                    (!episode.completed, None)
+                }
+                _ => continue,
+            };
+            styles.insert(index, (if unplayed { 11 } else { 10 }, cover));
+        }
+        styles
     }
     pub(super) fn podcast_details(&mut self, ui: &AppWindow, index: usize) {
-        if let Some(Target::Podcast(podcast::Action::Play(id, _))) =
-            self.state.rows().get(index).map(|row| row.target.clone())
+        // Open the episode the user actually clicked, even if a refresh is queued.
+        if self.last_screen.as_ref() != Some(&self.state.navigation.current().screen) {
+            return;
+        }
+        if let Some(id) = self
+            .podcasts
+            .episode_rows
+            .iter()
+            .find_map(|(&id, &(row, _))| (row == index).then_some(id))
         {
             self.state.navigation.select(index);
             self.state
@@ -561,7 +628,24 @@ impl Controller {
             self.sync(ui);
         }
     }
-    pub(super) fn sync_podcasts(&mut self, ui: &AppWindow) {
+
+    pub(super) fn sync_podcasts(&mut self, ui: &AppWindow, refresh_metadata: bool) {
+        ui.set_podcast_overlay(self.state.podcasts.overlay);
+        ui.set_podcast_repeat(self.state.podcasts.repeat_episode);
+        ui.set_podcast_speed(
+            if self.state.podcasts.speed == 0.5 {
+                "½X"
+            } else if self.state.podcasts.speed == 2.0 {
+                "2X"
+            } else {
+                "1X"
+            }
+            .into(),
+        );
+        if !refresh_metadata && self.podcasts.displayed_episode == self.state.podcasts.active {
+            return;
+        }
+        self.podcasts.displayed_episode = self.state.podcasts.active;
         let page = match &self.state.navigation.current().screen {
             Screen::Podcasts(page) => Some(page),
             _ => None,
@@ -596,18 +680,6 @@ impl Controller {
                     | PodcastPage::Continue
             )
         ));
-        ui.set_podcast_overlay(self.state.podcasts.overlay);
-        ui.set_podcast_repeat(self.state.podcasts.repeat_episode);
-        ui.set_podcast_speed(
-            if self.state.podcasts.speed == 0.5 {
-                "½X"
-            } else if self.state.podcasts.speed == 2.0 {
-                "2X"
-            } else {
-                "1X"
-            }
-            .into(),
-        );
         ui.set_podcast_author(feed.map_or("", |f| f.author.as_str()).into());
         ui.set_podcast_date(
             current
@@ -636,54 +708,17 @@ impl Controller {
         {
             ui.set_screen_title(f.title.clone().into());
         }
-        let artwork = feed.and_then(|f| f.artwork_path.clone());
-        if artwork != self.podcasts.artwork {
-            ui.set_podcast_artwork(
-                artwork
-                    .as_ref()
-                    .and_then(|p| slint::Image::load_from_path(p).ok())
-                    .unwrap_or_default(),
-            );
-            self.podcasts.artwork = artwork;
-        }
-    }
-    pub(super) fn publish_podcast_snapshot(&mut self) -> bool {
-        let Some(e) = self.state.podcasts.current() else {
-            return false;
-        };
-        let marker = (
-            Some(AUDIO_ID),
-            self.state.podcasts.status,
-            self.state.podcasts.position.floor() as i64,
+        ui.set_podcast_artwork(
+            feed.and_then(|f| f.artwork_path.as_ref())
+                .and_then(|path| {
+                    self.podcasts
+                        .covers
+                        .get(path)
+                        .cloned()
+                        .or_else(|| slint::Image::load_from_path(path).ok())
+                })
+                .unwrap_or_default(),
         );
-        if self.media_marker == Some(marker) {
-            return true;
-        }
-        self.media_marker = Some(marker);
-        let feed = self
-            .state
-            .podcasts
-            .library
-            .feeds
-            .iter()
-            .find(|f| f.id == e.feed_id);
-        self.media_bridge
-            .publish(Some(crate::platform::macos_media::MediaSnapshot {
-                title: e.title.clone(),
-                artist: feed.map_or("", |f| f.author.as_str()).into(),
-                album: feed.map_or("", |f| f.title.as_str()).into(),
-                artwork: feed
-                    .and_then(|f| f.artwork_path.as_ref())
-                    .and_then(|p| std::fs::read(p).ok()),
-                duration_seconds: (e.duration > 0.0).then_some(e.duration),
-                elapsed_seconds: self.state.podcasts.position,
-                playback_state: if self.state.podcasts.status == PlaybackStatus::Playing {
-                    crate::platform::macos_media::PlaybackState::Playing
-                } else {
-                    crate::platform::macos_media::PlaybackState::Paused
-                },
-            }));
-        true
     }
 }
 
@@ -691,6 +726,88 @@ impl Controller {
 mod tests {
     use super::*;
     use crate::podcast::{Episode, Feed, Library};
+
+    #[test]
+    fn podcast_metadata_tracks_the_page_and_episode_while_controls_stay_live() {
+        i_slint_backend_testing::init_no_event_loop();
+        let dir = tempfile::tempdir().unwrap();
+        let mut c = Controller::new(dir.path().into());
+        let ui = AppWindow::new().unwrap();
+        c.state.podcasts.library = Library {
+            feeds: vec![Feed {
+                id: 7,
+                title: "Show".into(),
+                ..Default::default()
+            }],
+            episodes: (1..=2)
+                .map(|id| Episode {
+                    id,
+                    feed_id: 7,
+                    title: format!("Episode {id}"),
+                    published: Some(3 - id),
+                    description: "Notes".into(),
+                    ..Default::default()
+                })
+                .collect(),
+        };
+        c.state
+            .navigation
+            .open(Screen::Podcasts(PodcastPage::Feed(7)));
+        c.sync(&ui);
+        c.sync(&ui);
+        assert_eq!(ui.get_screen_title(), "Show");
+        c.podcast_details(&ui, 0);
+        assert_eq!(ui.get_podcast_description(), "Episode 2\n\nNotes");
+        c.state.podcasts.active = Some(1);
+        c.state
+            .navigation
+            .open(Screen::Podcasts(PodcastPage::Playing));
+        c.sync(&ui);
+        assert_eq!(ui.get_podcast_title(), "Episode 1");
+        assert_eq!(ui.get_podcast_description(), "");
+        c.state.podcasts.speed = 2.0;
+        c.state.podcasts.repeat_episode = true;
+        c.sync(&ui);
+        assert_eq!(ui.get_podcast_speed(), "2X");
+        assert!(ui.get_podcast_repeat());
+        c.state.podcasts.active = Some(2);
+        c.sync(&ui);
+        assert_eq!(ui.get_podcast_title(), "Episode 2");
+        c.state.podcasts.library.episodes[1].title = "Updated".into();
+        c.rows_dirty = true;
+        c.sync(&ui);
+        assert_eq!(ui.get_podcast_title(), "Updated");
+    }
+
+    #[test]
+    fn podcast_progress_only_updates_the_visible_episode() {
+        i_slint_backend_testing::init_no_event_loop();
+        let dir = tempfile::tempdir().unwrap();
+        let mut c = Controller::new(dir.path().into());
+        let ui = AppWindow::new().unwrap();
+        c.state.podcasts.library.episodes = vec![Episode {
+            id: 2,
+            feed_id: 7,
+            ..Default::default()
+        }];
+        c.state.podcasts.downloads.insert(2, (0, None));
+        c.state
+            .navigation
+            .open(Screen::Podcasts(PodcastPage::Feed(7)));
+        c.sync(&ui);
+        let rows = c.library_rows.clone();
+        c.update_download_progress(2, 1, Some(4));
+        assert!(rows.row_data(0).unwrap().subtitle.ends_with("25%"));
+        assert!(!c.rows_dirty);
+        c.state.navigation.open(Screen::Songs(Filter::All));
+        c.sync(&ui);
+        c.update_download_progress(2, 2, Some(4));
+        assert!(!c.rows_dirty);
+        assert!(rows.row_data(0).unwrap().subtitle.ends_with("25%"));
+        c.state.podcasts.downloads.remove(&2);
+        c.update_download_progress(2, 3, Some(4));
+        assert!(c.state.podcasts.downloads.is_empty());
+    }
 
     #[test]
     fn podcast_events_do_not_update_music_or_cross_pending_handoffs() {
@@ -725,6 +842,7 @@ mod tests {
         assert_eq!(c.state.position, 42.0);
         c.pending_media = Some(PendingMedia::Music {
             handoff: 9,
+            seek: None,
             command: AudioCommand::Pause(false),
         });
         c.podcast_audio_event(&progress(AUDIO_ID, 200.0));
@@ -819,7 +937,11 @@ mod tests {
         assert!(c.podcast_deletion_pending());
         assert!(matches!(
             c.pending_media,
-            Some(PendingMedia::Music { handoff: 8, .. })
+            Some(PendingMedia::Music {
+                handoff: 8,
+                seek: None,
+                ..
+            })
         ));
         c.podcast_audio_event(&AudioEvent::Stopped { handoff: 6 });
         assert!(c.podcast_deletion_pending());

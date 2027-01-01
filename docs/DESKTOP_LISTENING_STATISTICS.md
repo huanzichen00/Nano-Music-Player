@@ -1,11 +1,15 @@
 # Desktop listening statistics
 
-Open **Statistics** on the second Home page. The visual refresh follows the
-provided Statistics reference while retaining the existing Home icon grid; it
-does not recreate the reference's Home list. The first-page icons and
-Clock/Settings positions remain unchanged. The Statistics landing page has a blue
-Total Plays landscape card and entries for Overview, Top Artists, Top Albums,
-Top Tracks, Recently Played, Daily Plays, Time Range, Refresh and Artist Images.
+Open **Statistics** on the second Home page. The dashboard shows local play
+counts for the selected period. Tap the count for Overview, a group counter for
+its ranking, or the 30-day trend for Daily Plays. The trend always covers the
+last 30 local calendar days. The list previews the leader in each category.
+
+**NetEase Music** opens the current account’s weekly and all-time listening
+rankings and Recently Played. Sign in when prompted. Rankings come from the
+SDK’s UserRecord service. The app displays play counts only when supplied and
+keeps the provider’s order. It neither adds these figures to local play counts
+nor uploads local listening history.
 
 **Overview** shows the selected range's Total Plays, Artists, Albums and Tracks
 in four compact counters, followed by a native 30-day bar chart and a Top Artists

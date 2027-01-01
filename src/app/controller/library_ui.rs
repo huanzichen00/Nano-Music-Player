@@ -1,0 +1,215 @@
+//! Apply background library results to stable state slots and presentation caches.
+//!
+//! LibraryTasks remains the sole task/channel owner. The poll loop retains its
+//! one-startup-event budget, import draining, and existing ordering with lyrics,
+//! statistics, and playback; no scanning or new I/O is added to UI projection.
+use super::*;
+
+impl Controller {
+    pub(super) fn poll_library_loading(&mut self) {
+        if let Some(event) = self.library_tasks.poll_load() {
+            match event {
+                LibraryLoadEvent::Cached(mut prepared) => {
+                    // An import can finish before startup publication. Keep its
+                    // newer tracks instead of replacing them with cached rows.
+                    if !self.state.tracks.is_empty() {
+                        let imported: HashSet<_> =
+                            self.state.tracks.iter().map(|track| &track.path).collect();
+                        prepared
+                            .value
+                            .retain(|track| !imported.contains(&track.path));
+                    }
+                    prepared.previews.retain_tracks(&prepared.value);
+                    self.state.merge_library(prepared.value);
+                    self.start_library_refresh();
+                    self.publish_library_changes(prepared.previews, true);
+                }
+                LibraryLoadEvent::Error(message) => {
+                    self.state.notice = message;
+                }
+                LibraryLoadEvent::Complete { missing_cached } => {
+                    self.enqueue_library_artist_images();
+                    if missing_cached {
+                        self.state.notice =
+                            "Library loading stopped before cached tracks arrived".into();
+                    }
+                }
+            }
+        }
+    }
+
+    pub(super) fn poll_library_imports(&mut self, ui: &AppWindow) {
+        while let Some(update) = self.library_tasks.poll_import() {
+            if update.picker_closed {
+                self.dialog_open = false;
+                ui.invoke_focus_screen();
+            }
+            let thumbnails::ImportEvent::Completed(result) = update.event else {
+                self.state.notice = "Scanning music folders…".to_owned();
+                continue;
+            };
+            self.state.importing = false;
+            match result {
+                Ok(Some(prepared)) => {
+                    let result = prepared.value;
+                    for root in result.roots {
+                        if !self.settings.library_roots.contains(&root) {
+                            self.settings.library_roots.push(root);
+                        }
+                    }
+                    let _ = self.settings.save(&self.directory.join("settings.json"));
+                    self.state.merge_library(result.tracks);
+                    self.publish_library_changes(prepared.previews, true);
+                    self.state.notice = self.library_summary(result.warnings.len());
+                }
+                Ok(None) => self.state.notice = "Import cancelled".to_owned(),
+                Err(message) => self.state.notice = format!("Import failed: {message}"),
+            }
+        }
+    }
+
+    pub(super) fn update_smart_playlist_library(&self) {
+        let paths = self
+            .state
+            .tracks
+            .iter()
+            .filter(|track| self.state.track_available(track))
+            .map(|track| track.path.clone())
+            .collect();
+        self.statistics.set_library(paths);
+        self.enqueue_library_artist_images();
+    }
+
+    pub(super) fn start_library_refresh(&mut self) {
+        self.library_tasks
+            .start_refresh(self.settings.library_roots.clone());
+        self.state.library_refreshing = true;
+        if self.state.notice == "Import a music folder to begin" {
+            self.state.notice = "Refreshing library…".into();
+        }
+    }
+
+    pub(super) fn poll_library_refresh(&mut self) {
+        let Some(result) = self.library_tasks.poll_refresh() else {
+            return;
+        };
+        self.state.library_refreshing = false;
+        match result {
+            Ok(prepared) => self.apply_library_refresh(prepared),
+            Err(error) => self.state.notice = format!("Library refresh failed: {error}"),
+        }
+    }
+
+    pub(super) fn apply_library_refresh(
+        &mut self,
+        mut prepared: Prepared<crate::library::refresh::Snapshot>,
+    ) {
+        let snapshot = &mut prepared.value;
+        // User lyric edits may finish during a refresh. Preserve newer values;
+        // stable vector slots keep queued and currently playing IDs unchanged.
+        let current: HashMap<_, _> = self
+            .state
+            .tracks
+            .iter()
+            .map(|track| (&track.path, track))
+            .collect();
+        let original: HashMap<_, _> = snapshot
+            .original
+            .iter()
+            .map(|track| (&track.path, track))
+            .collect();
+        snapshot.tracks.retain(|track| {
+            let previous = current.get(&track.path).copied();
+            let was_missing = self.state.unavailable_tracks.contains(&track.path);
+            if previous == Some(track) && !was_missing {
+                return false;
+            }
+            previous.is_none()
+                || previous == original.get(&track.path).copied()
+                || (!original.contains_key(&track.path) && was_missing)
+        });
+        prepared.previews.retain_tracks(&snapshot.tracks);
+        snapshot.missing.retain(|path| {
+            current
+                .get(path)
+                .is_some_and(|track| self.state.track_available(track))
+        });
+        if !snapshot.tracks.is_empty() || !snapshot.missing.is_empty() {
+            let artwork_changed = snapshot.tracks.iter().any(|track| {
+                current
+                    .get(&track.path)
+                    .is_none_or(|old| old.artwork != track.artwork)
+            });
+            let missing_current = self
+                .state
+                .current
+                .and_then(|id| self.state.tracks.get(id))
+                .is_some_and(|track| snapshot.missing.contains(&track.path));
+            let has_missing = !snapshot.missing.is_empty();
+            self.state.merge_library_changes(
+                std::mem::take(&mut snapshot.tracks),
+                std::mem::take(&mut snapshot.missing),
+            );
+            if has_missing {
+                self.cancel_gapless_prefetch();
+            }
+            if missing_current {
+                self.stop_missing_music();
+            }
+            self.publish_library_changes(prepared.previews, artwork_changed);
+        }
+        if self.state.notice == "Refreshing library…" {
+            self.state.notice = self.library_summary(snapshot.warnings.len());
+        }
+    }
+
+    fn publish_library_changes(&mut self, previews: thumbnails::Previews, artwork_changed: bool) {
+        if artwork_changed {
+            self.thumbnails.clear();
+            self.artwork.clear();
+            self.last_track = None;
+        }
+        self.thumbnails.seed(&self.state.tracks, previews);
+        self.update_smart_playlist_library();
+        self.lyrics_dirty = true;
+        self.media.invalidate();
+        self.rows_dirty = true;
+        self.playlist_candidates_dirty = true;
+    }
+
+    fn library_summary(&self, skipped: usize) -> String {
+        let count = self
+            .state
+            .tracks
+            .iter()
+            .filter(|track| self.state.track_available(track))
+            .count();
+        let mut summary = match count {
+            1 => "1 song in library".to_owned(),
+            _ => format!("{count} songs in library"),
+        };
+        match skipped {
+            0 => {}
+            1 => summary.push_str(" · 1 file skipped"),
+            _ => summary.push_str(&format!(" · {skipped} files skipped")),
+        }
+        summary
+    }
+
+    fn stop_missing_music(&mut self) {
+        if !self.state.video_active && self.state.podcasts.active.is_none() {
+            self.handoff += 1;
+            if matches!(self.pending_media, Some(PendingMedia::Music { .. })) {
+                self.pending_media = None;
+            }
+            let _ = self.engine.send(AudioCommand::Stop {
+                handoff: self.handoff,
+            });
+        }
+        self.state.current = None;
+        self.state.status = PlaybackStatus::Stopped;
+        self.state.position = 0.0;
+        self.playback_session = None;
+        self.last_track = None;
+    }
+}

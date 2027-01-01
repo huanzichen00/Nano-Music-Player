@@ -278,8 +278,8 @@ fn statistics_drilldown_preserves_identity_album_order_and_existing_playback_flo
     );
     activate_title(&mut state, "See All Tracks");
     assert!(
-        !state.supports_list_shuffle(),
-        "album keeps the existing album browsing behavior"
+        state.supports_list_shuffle(),
+        "statistics album browsing offers the album shuffle control"
     );
     assert_eq!(
         state
@@ -287,7 +287,7 @@ fn statistics_drilldown_preserves_identity_album_order_and_existing_playback_flo
             .iter()
             .map(|r| r.title.as_str())
             .collect::<Vec<_>>(),
-        ["Z first", "A second"]
+        ["Shuffle", "Z first", "A second"]
     );
 
     state
@@ -337,7 +337,7 @@ fn home_statistics_entry_and_copy_follow_existing_navigation_and_localization() 
     state.apply(Action::Right);
     state.apply(Action::Right);
     assert_eq!(state.home_page, 1);
-    assert_eq!(state.selection_count(), 3);
+    assert_eq!(state.selection_count(), 5); // The second page also includes Notes.
     state.apply(Action::SelectNext);
     assert_eq!(state.navigation.selected(), 2);
     state.apply(Action::Activate);
@@ -411,10 +411,10 @@ fn desktop_statistics_load_refresh_navigate_and_render_in_both_modes() {
     ui.show().unwrap();
     open(&c, &ui, StatisticsPage::Home);
     ready(&c, &ui);
-    assert_eq!(ui.get_statistics_items().row_count(), 9);
+    assert_eq!(ui.get_statistics_items().row_count(), 10);
     assert_eq!(ui.get_statistics_summary().total, "0");
     snapshot(&ui, "empty-home");
-    click(&ui, 80.0, 120.0); // The illustrated total-play banner opens Overview.
+    click(&ui, 80.0, 120.0); // Local play count opens Overview.
     assert_eq!(
         c.borrow().state.navigation.current().screen,
         Screen::Statistics(StatisticsPage::Overview)
@@ -499,6 +499,18 @@ fn desktop_statistics_load_refresh_navigate_and_render_in_both_modes() {
         8
     );
     snapshot(&ui, "overview");
+    open(&c, &ui, StatisticsPage::Home);
+    ready(&c, &ui);
+    snapshot(&ui, "dashboard");
+    assert!(
+        ui.get_statistics_items()
+            .iter()
+            .any(|r| r.title == "Top Tracks" && r.subtitle.contains("8 plays"))
+    );
+    click(&ui, 40., 194.);
+    assert_eq!(ui.get_statistics_kind(), 2);
+    open(&c, &ui, StatisticsPage::Overview);
+    ready(&c, &ui);
     assert_eq!(c.borrow().state.status, PlaybackStatus::Playing);
     assert_eq!(c.borrow().state.position, 42.0);
     assert_eq!(c.borrow().state.queue.order, [0, 1]);
@@ -586,7 +598,8 @@ fn desktop_statistics_load_refresh_navigate_and_render_in_both_modes() {
             ..
         })
     ));
-    assert_eq!(ui.get_rows().row_count(), 7);
+    assert!(ui.get_shuffle_list());
+    assert_eq!(ui.get_rows().row_count(), 8);
     assert_eq!(c.borrow().state.queue.order, [0, 1]);
     c.borrow_mut().execute(&ui, Action::Back);
     assert_eq!(ui.get_statistics_kind(), 9);

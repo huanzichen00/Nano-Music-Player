@@ -1,0 +1,312 @@
+import { I18n } from "i18n.slint";
+import { DesktopStyle, SurfaceText } from "desktop-surfaces.slint";
+import { ElasticAxis } from "overscroll.slint";
+import { VimInput } from "vim-input.slint";
+
+export struct CommandChoice { label: string, text: string }
+
+export struct ManualRow { keys: string, label: string }
+
+export struct ManualSection { title: string, preview: string, rows: [ManualRow] }
+
+export component CommandLine inherits Rectangle {
+    in property <float> s;
+    in property <string> error;
+    in property <[ManualSection]> sections;
+    out property <int> selected;
+    out property <bool> detail;
+    private property <[ManualRow]> rows: root.detail ? root.sections[root.selected].rows : [];
+    out property <bool> editing;
+    out property <bool> manual;
+    out property <bool> invalid;
+    out property <length> scroll-y: scroll.bounded-position;
+    callback normal;
+    callback submit(string) -> bool;
+    visible: root.editing || root.manual;
+    clip: true;
+
+    callback completions(string) -> [CommandChoice];
+    private property <[CommandChoice]> choices;
+    private property <int> choice: -1;
+    function choose(index: int) {
+        root.invalid = false;
+        root.choice = index;
+        input.text = root.choices[index].text;
+        let end = input.text.character-count;
+        input.set-selection-offsets(end, end);
+    }
+    function complete(reverse: bool) {
+        input.flush();
+        // Keep cycling over the original prefix until the user edits it.
+        if root.choice < 0 { root.choices = root.completions(input.text); }
+        let count = root.choices.length;
+        if count > 0 {
+            let next = root.choice < 0 ? (reverse ? count - 1 : 0)
+                : Math.mod(root.choice + (reverse ? count - 1 : 1), count);
+            root.choose(next);
+        }
+    }
+    public function start() {
+        root.choice = -1;
+        root.invalid = false;
+        input.text = "";
+        root.editing = true;
+        input.focus();
+    }
+    public function cancel() {
+        root.editing = false;
+        root.invalid = false;
+        root.normal();
+    }
+    public function show-manual() {
+        root.cancel();
+        root.selected = 0;
+        root.detail = false;
+        root.manual = true;
+        scroll.reset(0px);
+    }
+    function open-section(index: int) {
+        root.selected = index;
+        root.detail = true;
+        scroll.reset(0px);
+    }
+    function back() {
+        if root.detail { root.detail = false; }
+        else { root.close(); }
+    }
+    public function close() {
+        root.detail = false;
+        root.manual = false;
+        root.cancel();
+    }
+    function execute() {
+        if !root.submit(input.text) {
+            root.invalid = true;
+            input.select-all();
+        }
+    }
+    public function handle(event: KeyEvent) -> EventResult {
+        if root.editing {
+            if event.text == Key.Escape || (event.text == Key.Backspace && input.text == "") {
+                root.cancel();
+                return accept;
+            }
+            if event.text == Key.Tab || event.text == Key.Backtab {
+                if !event.repeat { root.complete(event.modifiers.shift || event.text == Key.Backtab); }
+                return accept;
+            }
+            if event.text == Key.Return {
+                if !event.repeat { root.execute(); }
+                return accept;
+            }
+            return reject;
+        }
+        if (event.text == ":" || event.text == "：" || (event.text == ";" && event.modifiers.shift))
+            && !event.repeat && !event.modifiers.control && !event.modifiers.meta && !event.modifiers.alt { root.start(); }
+        else if event.text == "h" || event.text == Key.Escape || event.text == Key.LeftArrow {
+            if !event.repeat { root.back(); }
+        } else if !root.detail {
+            let last = max(0, root.sections.length - 1);
+            if event.text == "j" || event.text == Key.DownArrow { root.selected = min(last, root.selected + 1); }
+            else if event.text == "k" || event.text == Key.UpArrow { root.selected = max(0, root.selected - 1); }
+            else if event.text == Key.Home { root.selected = 0; }
+            else if event.text == Key.End { root.selected = last; }
+            else if event.text == "l" || event.text == Key.Return || event.text == Key.RightArrow {
+                root.open-section(root.selected);
+            }
+        } else if event.text == "j" || event.text == Key.DownArrow {
+            scroll.reset(root.scroll-y - root.line);
+        } else if event.text == "k" || event.text == Key.UpArrow {
+            scroll.reset(root.scroll-y + root.line);
+        } else if event.text == Key.Home { scroll.reset(0px); }
+        else if event.text == Key.End { scroll.reset(scroll.minimum); }
+        return accept;
+    }
+    // Keep full rows visible at both ends, including fractional window scales.
+    private property <length> line: pages.height / max(1, round(pages.height / (46px * root.s)));
+    private property <color> ink: DesktopStyle.black-mode ? DesktopStyle.accent : #0059b8;
+    private property <length> header: 44px * root.s;
+    private property <length> footer: 38px * root.s;
+    private property <length> label-x: 96px * root.s;
+    Rectangle {
+        visible: root.manual;
+        background: DesktopStyle.black-mode ? black : #edf1f6;
+        TouchArea { scroll-event(event) => { accept } }
+        if root.detail: Rectangle {
+            x: 0px; y: 0px; width: 34px * root.s; height: root.header;
+            Image {
+                width: 10px * root.s; height: 17px * root.s;
+                source: @image-url("../assets/icons/chevron-left.svg"); colorize: root.ink;
+            }
+            TouchArea { mouse-cursor: pointer; clicked => { root.back(); } }
+        }
+        SurfaceText {
+            x: (root.detail ? 33px : 12px) * root.s; y: 0px;
+            width: parent.width - self.x - 36px * root.s; height: root.header;
+            text: root.detail ? root.sections[root.selected].title : I18n.tr("User manual");
+            color: DesktopStyle.text; overflow: elide;
+            font-size: (root.detail ? 17px : 19px) * root.s; font-weight: 700; vertical-alignment: center;
+        }
+        Rectangle {
+            y: 0px; x: parent.width - 40px * root.s; width: 40px * root.s; height: root.header;
+            SurfaceText { text: "×"; color: DesktopStyle.secondary; font-size: 21px * root.s; horizontal-alignment: center; vertical-alignment: center; }
+            TouchArea { mouse-cursor: pointer; clicked => { root.close(); } }
+        }
+        if !root.detail: Rectangle {
+            y: root.header; height: parent.height - root.header - root.footer;
+            for section[index] in root.sections: Rectangle {
+                height: parent.height / max(1, root.sections.length);
+                y: index * self.height;
+                private property <bool> current: index == root.selected;
+                background: self.current ? DesktopStyle.selection : hit.has-hover ? DesktopStyle.surface : DesktopStyle.page;
+                if self.current: Rectangle { x: 0px; width: 3px * root.s; background: DesktopStyle.accent; }
+                SurfaceText {
+                    x: 14px * root.s; width: parent.width - 44px * root.s;
+                    y: parent.height / 2 - (parent.height > 48px * root.s ? 23px : 12px) * root.s;
+                    height: 24px * root.s; text: section.title;
+                    font-size: 16px * root.s; font-weight: 700; vertical-alignment: center;
+                    color: parent.current ? root.ink : DesktopStyle.text;
+                }
+                Text {
+                    visible: parent.height > 48px * root.s;
+                    x: 14px * root.s; y: parent.height / 2 + 4px * root.s;
+                    width: parent.width - 44px * root.s; height: 18px * root.s;
+                    text: section.preview; font-family: "JetBrains Mono"; font-size: 12px * root.s;
+                    color: parent.current ? root.ink : DesktopStyle.muted(#535f70); vertical-alignment: center;
+                }
+                Image {
+                    x: parent.width - 22px * root.s; width: 8px * root.s; height: 14px * root.s;
+                    source: @image-url("../assets/icons/chevron-right.svg");
+                    colorize: parent.current ? root.ink : DesktopStyle.secondary;
+                }
+                Rectangle { x: 14px * root.s; y: parent.height - 1px; height: 1px; background: DesktopStyle.separator; }
+                hit := TouchArea { mouse-cursor: pointer; clicked => { root.open-section(index); } }
+            }
+        }
+        // Drive rows and progress from one axis. Keyboard steps cancel any
+        // unfinished wheel or drag motion, including after a focus change.
+        scroll := ElasticAxis {
+            minimum: min(0px, pages.height - root.rows.length * root.line);
+            extent: pages.height;
+            enabled: root.manual && root.detail;
+        }
+        pages := Rectangle {
+            visible: root.detail; background: DesktopStyle.page;
+            y: root.header; height: parent.height - root.header - root.footer; clip: true;
+            SwipeGestureHandler {
+                handle-swipe-up: true; handle-swipe-down: true;
+                private property <length> last-y;
+                private property <bool> dragging;
+                moved => {
+                    if !self.dragging {
+                        self.last-y = self.pressed-position.y;
+                        self.dragging = true;
+                        scroll.begin();
+                    }
+                    scroll.drag(self.current-position.y - self.last-y);
+                    self.last-y = self.current-position.y;
+                }
+                swiped => { self.dragging = false; scroll.release(); }
+                cancelled => { self.dragging = false; scroll.release(); }
+                TouchArea { scroll-event(event) => { scroll.wheel(event.delta-y); accept } }
+            }
+            for row[index] in root.rows: Rectangle {
+                y: scroll.position + index * root.line; height: root.line;
+                background: DesktopStyle.page;
+                Text {
+                    x: 9px * root.s; width: root.label-x - self.x; height: parent.height;
+                    text: row.keys; font-family: "JetBrains Mono"; font-weight: 600;
+                    font-size: 14px * root.s; color: root.ink; vertical-alignment: center;
+                }
+                SurfaceText {
+                    x: root.label-x;
+                    width: parent.width - self.x - 7px * root.s; height: parent.height;
+                    text: row.label; color: DesktopStyle.text; vertical-alignment: center;
+                    font-size: 14px * root.s; font-weight: 500;
+                    wrap: word-wrap; overflow: elide;
+                }
+                Rectangle { x: 12px * root.s; y: parent.height - 1px; height: 1px; background: DesktopStyle.separator; }
+            }
+        }
+        Rectangle {
+            y: parent.height - root.footer; height: root.footer;
+            SurfaceText {
+                x: 10px * root.s; width: parent.width - 60px * root.s;
+                text: root.detail ? I18n.tr("j / k  Scroll     h  Back") : I18n.tr("j/k  Select    Enter  Open");
+                color: DesktopStyle.text; font-size: 14px * root.s; vertical-alignment: center;
+            }
+            SurfaceText {
+                x: parent.width - 50px * root.s; width: 40px * root.s;
+                text: root.detail ? (scroll.minimum == 0px ? 100 : round(100 * abs(root.scroll-y) / -scroll.minimum)) + "%"
+                    : (root.selected + 1) + " / " + root.sections.length;
+                color: DesktopStyle.text; font-size: 13px * root.s;
+                horizontal-alignment: right; vertical-alignment: center;
+            }
+        }
+    }
+    if root.editing: TouchArea { clicked => { root.cancel(); } scroll-event(event) => { accept } }
+    Rectangle {
+        visible: root.editing;
+        height: 40px * root.s; y: parent.height - self.height;
+        background: DesktopStyle.black-mode ? black : #14181e;
+        Rectangle { y: 0px; height: 2px * root.s; background: root.invalid ? #ff8579 : #73d5ca; }
+        if root.choice >= 0 && !root.invalid: Rectangle {
+            y: -30px * root.s; height: 30px * root.s; background: #202731;
+            private property <int> count: min(3, root.choices.length);
+            private property <int> first: clamp(root.choice - 1, 0, root.choices.length - self.count);
+            for slot in self.count: Rectangle {
+                private property <int> index: parent.first + slot;
+                width: parent.width / max(1, parent.count); x: slot * self.width;
+                background: root.choice == self.index ? #73d5ca : transparent;
+                Text {
+                    text: root.choices[parent.index].label; font-family: "JetBrains Mono"; font-size: 12px * root.s;
+                    color: root.choice == parent.index ? #14181e : white;
+                    horizontal-alignment: center; vertical-alignment: center;
+                }
+                TouchArea {
+                    mouse-cursor: pointer;
+                    accessible-role: button;
+                    accessible-label: root.choices[parent.index].label;
+                    accessible-action-default => { root.choose(parent.index); input.focus(); }
+                    clicked => { root.choose(parent.index); input.focus(); }
+                }
+            }
+        }
+        if root.invalid: Rectangle {
+            y: -26px * root.s; height: 26px * root.s; background: #401d20;
+            SurfaceText { x: 10px * root.s; text: root.error != "" ? root.error : I18n.tr("Unknown command. Try :help"); width: parent.width - 20px * root.s; wrap: word-wrap; color: #ffb1a9; font-size: 11px * root.s; vertical-alignment: center; }
+        }
+        Text { x: 9px * root.s; width: 12px * root.s; text: ":"; color: #73d5ca; font-family: "JetBrains Mono"; font-size: 16px * root.s; vertical-alignment: center; }
+        if input.text == "": Text {
+            x: 22px * root.s; text: "help"; color: #909aa8;
+            font-family: "JetBrains Mono"; font-size: 14px * root.s; vertical-alignment: center;
+        }
+        input := VimInput {
+            x: 21px * root.s; width: parent.width - 60px * root.s; height: parent.height;
+            enabled: root.editing; single-line: true; color: white;
+            font-family: "JetBrains Mono"; font-size: 14px * root.s; vertical-alignment: center;
+            committed => { root.choice = -1; root.invalid = false; }
+            normal => { root.cancel(); }
+        }
+        Rectangle {
+            x: parent.width - 38px * root.s; width: 38px * root.s; height: parent.height;
+            Rectangle {
+                width: 30px * root.s; height: 26px * root.s;
+                border-radius: 6px * root.s;
+                background: run.pressed ? #73d5ca : run.has-hover ? #355153 : #23383b;
+                Image {
+                    source: @image-url("../assets/icons/command-return.svg");
+                    width: 18px * root.s; height: self.width;
+                    colorize: run.pressed ? #14181e : #73d5ca;
+                }
+            }
+            run := TouchArea {
+                mouse-cursor: pointer;
+                accessible-role: button;
+                accessible-label: I18n.tr("Run command");
+                accessible-action-default => { root.execute(); }
+                clicked => { root.execute(); }
+            }
+        }
+    }
+}

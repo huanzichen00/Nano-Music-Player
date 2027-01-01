@@ -4,16 +4,16 @@ use super::{
     AudioCommand, AudioEvent, EventEnvelope,
     intent::{PlaybackIntent, QueuedCommand, SourceIdentity, SourceTicket},
     playback::{ActiveSource, PlaybackPhase, WorkerPlayback},
-    source::{EndNotifyingSource, WorkerEvent, open_decoder, open_source},
+    source::{EndNotifyingSource, TrackDecoder, WorkerEvent, open_decoder, open_source},
 };
 use crate::audio::{
     PlaybackStatus,
     gain::{GainConfig, GainSource},
+    trim::Trim,
 };
-use rodio::{Decoder, Sink, Source};
+use rodio::{Sink, Source};
 use std::collections::HashMap;
 use std::{
-    fs::File,
     path::PathBuf,
     sync::{
         Arc,
@@ -30,10 +30,11 @@ struct LoadOptions {
     speed: f32,
 }
 
-type DecodedSource = GainSource<Decoder<std::io::BufReader<File>>>;
+type DecodedSource = GainSource<TrackDecoder>;
 
 struct TrackRecord {
     path: PathBuf,
+    trim: Option<Trim>,
     gain: f32,
     prevent_clipping: bool,
     epoch: Arc<AtomicU64>,
@@ -41,6 +42,7 @@ struct TrackRecord {
 }
 
 pub(super) struct AudioWorker {
+    pub(super) preview_limit: Option<Duration>,
     pub(super) backend: RodioBackend,
     pub(super) playback: WorkerPlayback,
     tracks: HashMap<SourceIdentity, TrackRecord>,
@@ -62,6 +64,7 @@ impl AudioWorker {
         let (source_events, source_receiver) = mpsc::channel();
         let (failure_sender, failure_receiver) = mpsc::channel();
         Self {
+            preview_limit: None,
             backend: RodioBackend::new(failure_sender.clone()),
             playback: WorkerPlayback::default(),
             tracks: HashMap::new(),
@@ -138,7 +141,8 @@ impl AudioWorker {
         path: PathBuf,
         current: ActiveSource,
         token: Option<u64>,
-    ) -> EndNotifyingSource<Decoder<std::io::BufReader<File>>> {
+    ) -> EndNotifyingSource<TrackDecoder> {
+        let trim = source.inner().trim();
         let (gain, prevent_clipping) = source.processing();
         let source = EndNotifyingSource::new(
             source,
@@ -155,6 +159,7 @@ impl AudioWorker {
             current.source,
             TrackRecord {
                 path,
+                trim,
                 gain,
                 prevent_clipping,
                 epoch: Arc::clone(&source.epoch),
@@ -222,7 +227,11 @@ impl AudioWorker {
         }
         let source = self.tracked_source(source, path, current, None);
         self.playback = WorkerPlayback::loaded(current);
-        next.append(source);
+        if let Some(limit) = self.preview_limit {
+            next.append(source.take_duration(limit));
+        } else {
+            next.append(source);
+        }
         self.backend.sink = Some(next);
         Ok(())
     }
@@ -285,7 +294,8 @@ impl AudioWorker {
         let path = record.path.clone();
         let target = Duration::try_from_secs_f64(seconds.max(0.0)).map_err(|e| e.to_string())?;
         let prepared = (|| {
-            let mut source = open_decoder(&path, record.gain, record.prevent_clipping)?;
+            let mut source =
+                open_decoder(&path, record.trim, record.gain, record.prevent_clipping)?;
             let target = source
                 .total_duration()
                 .map_or(target, |duration| target.min(duration));
@@ -535,6 +545,7 @@ pub(super) fn run(
     receiver: Receiver<QueuedCommand>,
     events: Sender<EventEnvelope>,
     intent: Arc<PlaybackIntent>,
+    limit: Option<Duration>,
 ) {
     struct WorkerExit;
     impl Drop for WorkerExit {
@@ -548,6 +559,7 @@ pub(super) fn run(
     let _exit = WorkerExit;
     crate::shared::diagnostics::record("audio_worker_start", serde_json::json!({}));
     let mut worker = AudioWorker::new(events, intent);
+    worker.preview_limit = limit;
     loop {
         match receiver.recv_timeout(Duration::from_millis(50)) {
             Ok(queued) => {

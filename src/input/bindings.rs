@@ -109,6 +109,56 @@ pub struct Keymap {
 
 impl Default for Keymap {
     fn default() -> Self {
+        let mut map = Self::v9_defaults();
+        map.add_playback_keys();
+        map
+    }
+}
+
+impl Keymap {
+    fn add_playback_keys(&mut self) {
+        use Action::*;
+        use Key::*;
+        let old = Self::v9_defaults();
+        for (key, shift, action) in [
+            (Character('['), false, SkipToPrevious),
+            (Character(']'), false, NextTrack),
+            (Minus, false, VolumeDown),
+            (Equals, false, VolumeUp),
+            (Letter('x'), false, SeekBackwardOne),
+            (Letter('x'), true, SeekBackward),
+            (Letter('v'), false, SeekForward),
+            (Letter('v'), true, SeekForwardTen),
+            (Letter('r'), true, ToggleRomaji),
+        ] {
+            // Preserve custom aliases and explicit removal of existing transport bindings.
+            let same_action = |binding: &&Binding| {
+                binding.action == action
+                    || (action == SkipToPrevious && binding.action == PreviousTrack)
+            };
+            let modifiers = Modifiers {
+                shift,
+                ..Default::default()
+            };
+            if self
+                .bindings
+                .iter()
+                .filter(same_action)
+                .eq(old.bindings.iter().filter(same_action))
+                && !self.bindings.iter().any(|b| b.matches(&key, modifiers))
+            {
+                self.bindings.push(Binding {
+                    key,
+                    action,
+                    modifiers,
+                    optional_shift: false,
+                });
+            }
+        }
+        self.version = 10;
+    }
+
+    fn v9_defaults() -> Self {
         use Action::{
             Activate, Back, CycleRepeat, DeviceMode, Home, ImportFolder, JumpToLetter, NextTrack,
             NowPlaying, PreviousTrack, ScreenMode, Search, SelectNext, SelectPrevious,
@@ -154,7 +204,7 @@ impl Default for Keymap {
             (Character(','), Action::Settings),
         ];
         Self {
-            version: 7,
+            version: 9,
             bindings: plain
                 .into_iter()
                 .map(|(key, action)| Binding {
@@ -190,6 +240,36 @@ impl Default for Keymap {
                     },
                     optional_shift: false,
                 }))
+                .chain(
+                    [
+                        (Letter('p'), Action::PracticeMode),
+                        (Letter('m'), Action::PracticeAddMarker),
+                        (Left, Action::PracticePreviousMarker),
+                        (Right, Action::PracticeNextMarker),
+                        (Letter('r'), Action::PracticeRestart),
+                    ]
+                    .into_iter()
+                    .map(|(key, action)| Binding {
+                        action,
+                        key,
+                        modifiers: if action == Action::PracticeMode {
+                            Modifiers::default()
+                        } else {
+                            Modifiers {
+                                primary: true,
+                                alt: true,
+                                ..Modifiers::default()
+                            }
+                        },
+                        optional_shift: false,
+                    }),
+                )
+                .chain(std::iter::once(Binding {
+                    action: Action::PresentationMode,
+                    key: Letter('q'),
+                    modifiers: Modifiers::default(),
+                    optional_shift: false,
+                }))
                 .collect(),
         }
     }
@@ -197,7 +277,7 @@ impl Default for Keymap {
 
 impl Keymap {
     pub fn validate(&self) -> Result<(), String> {
-        if !matches!(self.version, 1..=7) {
+        if !matches!(self.version, 1..=10) {
             return Err(format!(
                 "Unsupported shortcut file version: {}",
                 self.version
@@ -242,8 +322,20 @@ impl Keymap {
                 serde_json::from_slice(&std::fs::read(path).map_err(|e| e.to_string())?)
                     .map_err(|e| format!("Invalid shortcuts.json: {e}"))?;
             map.validate()?;
+            // An explicitly empty map disables every shortcut, including in
+            // files predating per-action defaults and the v8/v9 additions.
+            if map.bindings.is_empty() {
+                if map.version < 10 {
+                    map.version = 10;
+                    map.save(path)?;
+                }
+                return Ok(map);
+            }
             // Upgrade only exact shipped defaults. User-edited maps are preserved.
-            let mut v4 = Self::default();
+            let mut v4 = Self::v9_defaults();
+            v4.bindings.retain(|b| {
+                !Action::PRACTICE.contains(&b.action) && b.action != Action::PresentationMode
+            });
             v4.bindings.retain(|b| {
                 !matches!(
                     b.action,
@@ -348,6 +440,83 @@ impl Keymap {
                 map.version = 7;
                 map.save(path)?;
             }
+            if map.version < 8 {
+                if !map.bindings.is_empty() {
+                    for mut shortcut in Self::default()
+                        .bindings
+                        .into_iter()
+                        .filter(|binding| Action::PRACTICE.contains(&binding.action))
+                    {
+                        // Reconstruct the actual v8 default before the v9
+                        // migration decides whether P is free to replace it.
+                        if shortcut.action == Action::PracticeMode {
+                            shortcut.modifiers = Modifiers {
+                                primary: true,
+                                alt: true,
+                                ..Modifiers::default()
+                            };
+                        }
+                        // Preserve custom assignments and optional-Shift chords.
+                        if !map.bindings.iter().any(|binding| {
+                            binding.action == shortcut.action
+                                || binding.matches(&shortcut.key, shortcut.modifiers)
+                                || shortcut.matches(&binding.key, binding.modifiers)
+                        }) {
+                            map.bindings.push(shortcut);
+                        }
+                    }
+                }
+                map.version = 8;
+                map.save(path)?;
+            }
+            if map.version < 9 {
+                let defaults = Self::default();
+                let practice = defaults
+                    .bindings
+                    .iter()
+                    .find(|binding| binding.action == Action::PracticeMode)
+                    .unwrap();
+                let mut previous_practice = practice.clone();
+                previous_practice.modifiers = Modifiers {
+                    primary: true,
+                    alt: true,
+                    ..Modifiers::default()
+                };
+                // Absence in v8 is an explicit unassignment. A custom alias
+                // also belongs to the user; migrate only the lone old default.
+                if let Some(index) = map
+                    .bindings
+                    .iter()
+                    .position(|binding| binding == &previous_practice)
+                    && !map.bindings.iter().any(|binding| {
+                        binding.action == Action::PracticeMode && binding != &previous_practice
+                    })
+                    && !map.bindings.iter().any(|binding| {
+                        binding.matches(&practice.key, practice.modifiers)
+                            || practice.matches(&binding.key, binding.modifiers)
+                    })
+                {
+                    map.bindings[index] = practice.clone();
+                }
+                let presentation = defaults
+                    .bindings
+                    .into_iter()
+                    .find(|binding| binding.action == Action::PresentationMode)
+                    .unwrap();
+                if !map.bindings.iter().any(|binding| {
+                    binding.action == Action::PresentationMode
+                        || binding.matches(&presentation.key, presentation.modifiers)
+                        || presentation.matches(&binding.key, binding.modifiers)
+                }) {
+                    map.bindings.push(presentation);
+                }
+                map.version = 9;
+                map.save(path)?;
+            }
+            if map.version < 10 {
+                map.add_playback_keys();
+                map.save(path)?;
+            }
             Ok(map)
         } else {
             let map = Self::default();
@@ -377,7 +546,7 @@ impl Keymap {
         replace: bool,
     ) -> Result<Self, String> {
         let mut map = self.clone();
-        map.version = 7;
+        map.version = 10;
         if replace {
             map.bindings.retain(|b| b.action != action);
         }
@@ -454,8 +623,11 @@ impl Key {
             match c {
                 ' ' => Self::Space,
                 '+' => Self::Plus,
-                '=' => Self::Equals,
-                '-' => Self::Minus,
+                '：' => Self::Character(':'),
+                '【' | '［' => Self::Character('['),
+                '】' | '］' => Self::Character(']'),
+                '=' | '＝' => Self::Equals,
+                '-' | '−' => Self::Minus,
                 c if c.is_ascii_alphabetic() => Self::Letter(c.to_ascii_lowercase()),
                 c if c.is_ascii_digit() => Self::Digit(c),
                 c if c.is_ascii_punctuation() => Self::Character(c),
@@ -499,10 +671,89 @@ mod tests {
         }
     }
 
+    #[test]
+    fn playback_migration_respects_used_keys_custom_actions_and_removals() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("shortcuts.json");
+        let mut old = Keymap::v9_defaults();
+        old.bindings.retain(|b| b.action != Action::VolumeDown);
+        old.bindings.push(binding(Action::NextTrack, 'u'));
+        let mut taken = binding(Action::RefreshLibrary, 'x');
+        taken.optional_shift = true;
+        old.bindings.push(taken);
+        old.save(&path).unwrap();
+        let map = Keymap::load_or_create(&path).unwrap();
+        assert!(map.bindings.starts_with(&old.bindings));
+        assert!(
+            !map.bindings
+                .iter()
+                .any(|b| matches!(b.key, Key::Minus | Key::Character(']')) && !b.modifiers.primary)
+        );
+        assert!(
+            !map.bindings
+                .iter()
+                .any(|b| matches!(b.action, Action::SeekBackwardOne | Action::SeekBackward))
+        );
+        assert!(map.bindings.contains(&binding(Action::SeekForward, 'v')));
+        assert_eq!(
+            Keymap::load_or_create(&path).unwrap().bindings,
+            map.bindings
+        );
+    }
+
+    fn v8_defaults() -> Keymap {
+        let mut map = Keymap {
+            version: 8,
+            ..Keymap::v9_defaults()
+        };
+        map.bindings
+            .retain(|binding| binding.action != Action::PresentationMode);
+        let practice = map
+            .bindings
+            .iter_mut()
+            .find(|binding| binding.action == Action::PracticeMode)
+            .unwrap();
+        practice.modifiers = Modifiers {
+            primary: true,
+            alt: true,
+            ..Modifiers::default()
+        };
+        map
+    }
+
+    fn v7_defaults() -> Keymap {
+        let mut map = Keymap {
+            version: 7,
+            ..v8_defaults()
+        };
+        map.bindings
+            .retain(|binding| !Action::PRACTICE.contains(&binding.action));
+        map
+    }
+
+    fn before_playback_and_practice_additions(map: &Keymap) -> Vec<Binding> {
+        map.bindings
+            .iter()
+            .filter(|binding| {
+                !Action::PRACTICE.contains(&binding.action)
+                    && binding.action != Action::PresentationMode
+                    && !matches!(
+                        binding.action,
+                        Action::SeekBackwardOne
+                            | Action::SeekBackward
+                            | Action::SeekForward
+                            | Action::SeekForwardTen
+                            | Action::ToggleRomaji
+                    )
+            })
+            .cloned()
+            .collect()
+    }
+
     fn v6_defaults() -> Keymap {
         let mut map = Keymap {
             version: 6,
-            ..Keymap::default()
+            ..v7_defaults()
         };
         map.bindings.retain(|binding| {
             !matches!(
@@ -511,6 +762,337 @@ mod tests {
             )
         });
         map
+    }
+
+    #[test]
+    fn practice_shortcuts_are_configurable_nonrepeating_playback_actions() {
+        let map = Keymap::default();
+        map.validate().unwrap();
+        let dispatcher = Dispatcher::new(map);
+        for (action, serialized) in [
+            (Action::PracticeMode, "practice_mode"),
+            (Action::PracticeAddMarker, "practice_add_marker"),
+            (Action::PracticePreviousMarker, "practice_previous_marker"),
+            (Action::PracticeNextMarker, "practice_next_marker"),
+            (Action::PracticeRestart, "practice_restart"),
+        ] {
+            assert_eq!(action.category(), Category::Playback);
+            assert!(!action.repeatable());
+            assert!(Action::CUSTOMIZABLE.contains(&action));
+            assert_eq!(Action::parse(serialized), Some(action));
+            let binding = dispatcher
+                .keymap
+                .bindings
+                .iter()
+                .find(|b| b.action == action)
+                .unwrap();
+            if action == Action::PracticeMode {
+                assert_eq!(binding.modifiers, Modifiers::default());
+            } else {
+                assert!(binding.modifiers.primary && binding.modifiers.alt);
+            }
+            let press = KeyPress {
+                key: binding.key.clone(),
+                modifiers: binding.modifiers,
+                repeat: false,
+            };
+            for surface in [Surface::Home, Surface::NowPlaying, Surface::Library] {
+                assert_eq!(
+                    dispatcher.dispatch(&press, context(surface)),
+                    Dispatch::Action(action)
+                );
+                assert_eq!(
+                    dispatcher.dispatch(
+                        &KeyPress {
+                            repeat: true,
+                            ..press.clone()
+                        },
+                        context(surface)
+                    ),
+                    Dispatch::Consumed
+                );
+                assert_eq!(
+                    dispatcher.dispatch(
+                        &press,
+                        Context {
+                            text_input: true,
+                            ..context(surface)
+                        }
+                    ),
+                    Dispatch::Ignored
+                );
+                assert_eq!(
+                    dispatcher.dispatch(
+                        &press,
+                        Context {
+                            native_dialog: true,
+                            ..context(surface)
+                        }
+                    ),
+                    Dispatch::Ignored
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn version_seven_adds_practice_defaults_once_without_replacing_the_map() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("shortcuts.json");
+        let old = v7_defaults();
+        old.save(&path).unwrap();
+        let migrated = Keymap::load_or_create(&path).unwrap();
+        assert_eq!(migrated.version, Keymap::default().version);
+        assert_eq!(&migrated.bindings[..old.bindings.len()], old.bindings);
+        assert_eq!(
+            migrated.bindings.len(),
+            old.bindings.len() + Action::PRACTICE.len() + 1 + 9
+        );
+        assert_eq!(migrated.bindings, Keymap::default().bindings);
+        assert_eq!(
+            Keymap::load_or_create(&path).unwrap().bindings,
+            migrated.bindings
+        );
+    }
+
+    #[test]
+    fn practice_migration_preserves_custom_assignments_and_optional_shift_conflicts() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("shortcuts.json");
+        let mut old = v7_defaults();
+        let mut conflict = binding(Action::NextTrack, 'p');
+        conflict.modifiers.primary = true;
+        conflict.modifiers.alt = true;
+        conflict.modifiers.shift = true;
+        conflict.optional_shift = true;
+        old.bindings.push(conflict);
+        let mut custom = binding(Action::PracticeAddMarker, 'q');
+        custom.modifiers.primary = true;
+        old.bindings.push(custom.clone());
+        old.save(&path).unwrap();
+        let migrated = Keymap::load_or_create(&path).unwrap();
+        assert_eq!(&migrated.bindings[..old.bindings.len()], old.bindings);
+        assert!(
+            !migrated
+                .bindings
+                .iter()
+                .any(|binding| binding.action == Action::PracticeMode)
+        );
+        assert_eq!(
+            migrated
+                .bindings
+                .iter()
+                .filter(|binding| binding.action == Action::PracticeAddMarker)
+                .collect::<Vec<_>>(),
+            [&custom]
+        );
+        assert_eq!(migrated.bindings.len(), old.bindings.len() + 4 + 8);
+        migrated.validate().unwrap();
+    }
+
+    #[test]
+    fn p_and_q_match_only_plain_keys_and_leave_space_unchanged() {
+        let dispatcher = Dispatcher::new(Keymap::default());
+        for (key, action) in [('p', Action::PracticeMode), ('q', Action::PresentationMode)] {
+            for mask in 0..16 {
+                let modifiers = Modifiers {
+                    primary: mask & 1 != 0,
+                    secondary: mask & 2 != 0,
+                    alt: mask & 4 != 0,
+                    shift: mask & 8 != 0,
+                };
+                assert_eq!(
+                    dispatcher.dispatch(
+                        &KeyPress {
+                            modifiers,
+                            ..press(key, false)
+                        },
+                        context(Surface::NowPlaying)
+                    ),
+                    if mask == 0 {
+                        Dispatch::Action(action)
+                    } else {
+                        Dispatch::Ignored
+                    },
+                    "{key} with {modifiers:?}",
+                );
+            }
+            assert_eq!(
+                dispatcher.dispatch(&press(key, true), context(Surface::NowPlaying)),
+                Dispatch::Consumed
+            );
+            for ctx in [
+                Context {
+                    text_input: true,
+                    ..context(Surface::NowPlaying)
+                },
+                Context {
+                    native_dialog: true,
+                    ..context(Surface::NowPlaying)
+                },
+            ] {
+                assert_eq!(
+                    dispatcher.dispatch(&press(key, false), ctx),
+                    Dispatch::Ignored
+                );
+            }
+        }
+        assert_eq!(
+            dispatcher.dispatch(
+                &KeyPress {
+                    key: Key::Space,
+                    modifiers: Modifiers::default(),
+                    repeat: false
+                },
+                context(Surface::NowPlaying)
+            ),
+            Dispatch::Action(Action::TogglePlay)
+        );
+    }
+
+    #[test]
+    fn version_eight_replaces_only_the_old_practice_default_and_adds_q_once() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("shortcuts.json");
+        let old = v8_defaults();
+        old.save(&path).unwrap();
+        let migrated = Keymap::load_or_create(&path).unwrap();
+        assert_eq!(migrated.version, 10);
+        assert_eq!(migrated.bindings, Keymap::default().bindings);
+        let bytes = std::fs::read(&path).unwrap();
+        assert_eq!(
+            Keymap::load_or_create(&path).unwrap().bindings,
+            migrated.bindings
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    }
+
+    #[test]
+    fn version_eight_preserves_custom_practice_bindings_and_explicit_unassignment() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("shortcuts.json");
+        for retain_old_default in [false, true] {
+            let mut map = v8_defaults();
+            if !retain_old_default {
+                map.bindings
+                    .retain(|binding| binding.action != Action::PracticeMode);
+            }
+            let custom = binding(Action::PracticeMode, 'u');
+            map.bindings.push(custom);
+            let previous: Vec<_> = map
+                .bindings
+                .iter()
+                .filter(|b| b.action == Action::PracticeMode)
+                .cloned()
+                .collect();
+            map.save(&path).unwrap();
+            let migrated = Keymap::load_or_create(&path).unwrap();
+            let actual: Vec<_> = migrated
+                .bindings
+                .iter()
+                .filter(|b| b.action == Action::PracticeMode)
+                .cloned()
+                .collect();
+            assert_eq!(actual, previous);
+            assert!(
+                !actual
+                    .iter()
+                    .any(|b| b.key == Key::Letter('p') && b.modifiers == Modifiers::default())
+            );
+        }
+        let mut unassigned = v8_defaults();
+        unassigned
+            .bindings
+            .retain(|binding| binding.action != Action::PracticeMode);
+        unassigned.save(&path).unwrap();
+        let migrated = Keymap::load_or_create(&path).unwrap();
+        assert!(
+            !migrated
+                .bindings
+                .iter()
+                .any(|binding| binding.action == Action::PracticeMode)
+        );
+        assert!(
+            migrated
+                .bindings
+                .contains(&binding(Action::PresentationMode, 'q'))
+        );
+    }
+
+    #[test]
+    fn p_conflicts_preserve_the_old_entry_and_distinct_shift_chords_do_not_block_migration() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("shortcuts.json");
+        for (shift, optional_shift, should_replace) in [
+            (false, false, false),
+            (true, true, false),
+            (true, false, true),
+        ] {
+            let mut map = v8_defaults();
+            let old = map
+                .bindings
+                .iter()
+                .find(|b| b.action == Action::PracticeMode)
+                .unwrap()
+                .clone();
+            let mut occupied = binding(Action::NextTrack, 'p');
+            occupied.modifiers.shift = shift;
+            occupied.optional_shift = optional_shift;
+            map.bindings.push(occupied.clone());
+            map.save(&path).unwrap();
+            let migrated = Keymap::load_or_create(&path).unwrap();
+            assert!(migrated.bindings.contains(&occupied));
+            assert_eq!(migrated.bindings.contains(&old), !should_replace);
+            assert_eq!(
+                migrated
+                    .bindings
+                    .contains(&binding(Action::PracticeMode, 'p')),
+                should_replace
+            );
+            migrated.validate().unwrap();
+        }
+    }
+
+    #[test]
+    fn q_migration_preserves_existing_actions_aliases_and_optional_shift_chords() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("shortcuts.json");
+        for existing in [
+            binding(Action::NextTrack, 'q'),
+            Binding {
+                modifiers: Modifiers {
+                    shift: true,
+                    ..Modifiers::default()
+                },
+                optional_shift: true,
+                ..binding(Action::NextTrack, 'q')
+            },
+            binding(Action::PresentationMode, 'u'),
+        ] {
+            let mut map = v8_defaults();
+            map.bindings.push(existing.clone());
+            map.save(&path).unwrap();
+            let migrated = Keymap::load_or_create(&path).unwrap();
+            assert!(migrated.bindings.contains(&existing));
+            assert!(
+                !migrated
+                    .bindings
+                    .contains(&binding(Action::PresentationMode, 'q'))
+            );
+            migrated.validate().unwrap();
+        }
+        let mut disabled = Keymap::default();
+        disabled.bindings.retain(|binding| {
+            !matches!(
+                binding.action,
+                Action::PracticeMode | Action::PresentationMode
+            )
+        });
+        disabled.save(&path).unwrap();
+        assert_eq!(
+            Keymap::load_or_create(&path).unwrap().bindings,
+            disabled.bindings
+        );
     }
 
     #[test]
@@ -636,9 +1218,9 @@ mod tests {
         let old = v6_defaults();
         old.save(&path).unwrap();
         let migrated = Keymap::load_or_create(&path).unwrap();
-        assert_eq!(migrated.version, 7);
+        assert_eq!(migrated.version, Keymap::default().version);
         assert_eq!(&migrated.bindings[..old.bindings.len()], old.bindings);
-        assert_eq!(migrated.bindings.len(), old.bindings.len() + 2);
+        assert_eq!(migrated.bindings.len(), old.bindings.len() + 8 + 9);
         for (key, action) in [
             ('b', Action::DeviceInformation),
             ('d', Action::TrackDetails),
@@ -665,8 +1247,8 @@ mod tests {
         .save(&path)
         .unwrap();
         let migrated = Keymap::load_or_create(&path).unwrap();
-        assert_eq!(migrated.version, 7);
-        assert_eq!(migrated.bindings, original);
+        assert_eq!(migrated.version, Keymap::default().version);
+        assert_eq!(before_playback_and_practice_additions(&migrated), original);
     }
 
     #[test]
@@ -694,16 +1276,16 @@ mod tests {
                 .any(|binding| binding.action == Action::DeviceInformation)
         );
         assert_eq!(
-            migrated.bindings.last(),
+            before_playback_and_practice_additions(&migrated).last(),
             Some(&binding(Action::TrackDetails, 'd'))
         );
     }
 
     #[test]
-    fn explicit_empty_maps_and_version_seven_unassigned_actions_stay_disabled() {
+    fn explicit_empty_maps_and_unassigned_actions_stay_disabled() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("shortcuts.json");
-        for version in [6, 7] {
+        for version in 1..=10 {
             Keymap {
                 version,
                 bindings: Vec::new(),
@@ -711,7 +1293,7 @@ mod tests {
             .save(&path)
             .unwrap();
             let loaded = Keymap::load_or_create(&path).unwrap();
-            assert_eq!(loaded.version, 7);
+            assert_eq!(loaded.version, Keymap::default().version);
             assert!(loaded.bindings.is_empty());
         }
         let unassigned = Keymap::default()
@@ -731,18 +1313,18 @@ mod tests {
         let remapped = Keymap::default()
             .edit(
                 Action::DeviceInformation,
-                Some(binding(Action::DeviceInformation, 'p')),
+                Some(binding(Action::DeviceInformation, 'u')),
                 true,
             )
             .unwrap();
-        assert_eq!(remapped.version, 7);
+        assert_eq!(remapped.version, Keymap::default().version);
         let dispatcher = Dispatcher::new(remapped);
         assert_eq!(
             dispatcher.dispatch(&press('b', false), context(Surface::Home)),
             Dispatch::Ignored
         );
         assert_eq!(
-            dispatcher.dispatch(&press('p', false), context(Surface::Home)),
+            dispatcher.dispatch(&press('u', false), context(Surface::Home)),
             Dispatch::Action(Action::DeviceInformation)
         );
         let restored = dispatcher
@@ -758,6 +1340,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("shortcuts.json");
         let mut legacy = v6_defaults();
+
         legacy.version = 1;
         legacy.bindings.retain(|binding| {
             !matches!(
@@ -793,18 +1376,18 @@ mod tests {
         );
         assert_eq!(
             dispatcher.dispatch(&press('r', false), context(Surface::NowPlaying)),
-            Dispatch::Action(Action::ToggleRomaji)
+            Dispatch::Action(Action::CycleRepeat)
         );
         let remapped = dispatcher
             .keymap
             .edit(
                 Action::CycleRepeat,
-                Some(binding(Action::CycleRepeat, 'p')),
+                Some(binding(Action::CycleRepeat, 'u')),
                 true,
             )
             .unwrap();
         assert_eq!(
-            Dispatcher::new(remapped).dispatch(&press('p', false), context(Surface::NowPlaying)),
+            Dispatcher::new(remapped).dispatch(&press('u', false), context(Surface::NowPlaying)),
             Dispatch::Action(Action::CycleRepeat)
         );
     }

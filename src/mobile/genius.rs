@@ -101,15 +101,13 @@ impl Controller {
                             | crate::audio::PlaybackStatus::Loading
                     )
                 {
-                    self.canonical_paths =
-                        ids.iter().map(|&id| self.tracks[id].path.clone()).collect();
                     self.playback.shuffle = false;
                     self.playback.queue.set(ids, first, false);
                     self.set_playing(ui, true);
                     self.navigation.open(Page::NowPlaying);
                 } else {
                     self.playback.shuffle = false;
-                    self.select(ui, first, ids, false);
+                    self.select_at(ui, 0, ids);
                 }
                 ui.set_genius_stage(2);
                 ui.set_genius_message(
@@ -172,13 +170,7 @@ impl Controller {
             };
             ui.set_genius_message(i18n::translate(self.settings.language, message).into());
         }
-        if let Some(result) = self
-            .playlist_jobs
-            .saving_genius
-            .as_ref()
-            .and_then(|receiver| receiver.try_recv().ok())
-        {
-            self.playlist_jobs.saving_genius = None;
+        if let Some(result) = self.playlist_jobs.poll_genius_save() {
             match result {
                 Ok(playlist) => {
                     self.saved_playlists.push(playlist);

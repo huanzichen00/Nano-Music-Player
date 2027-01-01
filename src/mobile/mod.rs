@@ -5,26 +5,11 @@ mod artwork;
 mod audit;
 mod gapless;
 mod genius;
-#[path = "../app/controller/genius.rs"]
-#[allow(dead_code)]
-mod genius_service;
-#[path = "../app/controller/lyrics.rs"]
-#[allow(dead_code)]
-mod lyrics_service;
 mod navigation;
 mod playback;
-#[path = "../app/controller/playlists.rs"]
-#[allow(dead_code)]
-mod playlist_service;
 mod playlists;
 mod statistics;
-#[path = "../app/controller/statistics.rs"]
-#[allow(dead_code)]
-mod statistics_service;
 pub mod storage;
-#[path = "../app/thumbnails.rs"]
-#[allow(dead_code)]
-mod thumbnails;
 pub mod transfer;
 
 #[cfg(test)]
@@ -48,6 +33,11 @@ use crate::{
         ios::{self, Bridge, Event},
         macos_media::{MediaSnapshot, PlaybackState, RemoteCommand},
     },
+    services::{
+        genius as genius_service, lyrics as lyrics_service, playlists as playlist_service,
+        statistics as statistics_service,
+    },
+    shared::thumbnails,
     shared::{
         action::Action,
         config::Settings,
@@ -70,6 +60,7 @@ use storage::Storage;
 use transfer::{Transfer, TransferEvent};
 
 struct Controller {
+    games: crate::shared::games::Arcade,
     storage: Storage,
     engine: Engine,
     bridge: Bridge,
@@ -77,14 +68,12 @@ struct Controller {
     tracks: Vec<Track>,
     navigation: Navigation,
     entries: Vec<navigation::Entry>,
-    visible: Vec<usize>,
     query: String,
     notice: String,
     job: Option<Receiver<Result<ScanResult, String>>>,
     picker_open: bool,
     artwork: artwork::Artwork,
     thumbnails: thumbnails::Thumbnails,
-    row_artwork: Vec<Option<usize>>,
     row_model: Rc<VecModel<LibraryRow>>,
     media_artwork: Vec<u8>,
     media_marker: Option<(usize, PlaybackStatus, i64)>,
@@ -95,7 +84,6 @@ struct Controller {
     transfer: Option<Transfer>,
     transfer_status: String,
     pending_refresh: bool,
-    canonical_paths: Vec<PathBuf>,
     published_urls: Vec<String>,
     deferred_seek: Option<f64>,
     import_notice: Option<String>,
@@ -122,6 +110,49 @@ struct Controller {
 type ControllerHandle = Rc<RefCell<Controller>>;
 
 impl Controller {
+    fn game_event(&mut self, ui: &MobileWindow, key: &str, value: f32) {
+        use crate::shared::games::Request;
+        let current = self.playback.current.and_then(|id| self.tracks.get(id));
+        let ctx = crate::shared::games::Context {
+            prepare_preview: &|| self.bridge.prepare_playback().is_ok(),
+            tracks: &self.tracks,
+            current,
+            audio_path: current.map(|t| t.path.as_path()),
+            status: self.playback.status,
+            playing: self.playback.should_play(),
+            position: self.playback.position as f32,
+            other_media: self.playback.interrupted(),
+            volume: if self.muted { 0. } else { self.volume },
+            missing: None,
+            smart: &self.smart_playlists,
+        };
+        self.games
+            .input(ui.global::<crate::ui::Games>(), key, value, ctx);
+        let Some(request) = self.games.request.take() else {
+            return;
+        };
+        match request {
+            Request::Pause => self.set_playing(ui, false),
+            Request::Resume => self.set_playing(ui, true),
+            Request::Play(path) => {
+                if let Some(id) = self.tracks.iter().position(|t| t.path == path) {
+                    self.select_at(ui, 0, vec![id]);
+                }
+            }
+            Request::Favorite(path) => {
+                let old = self.ratings.get(&path).copied().unwrap_or(0);
+                if self.ratings_ready && (old == 5 || self.statistics.rate(&path, 5, old).is_ok()) {
+                    self.ratings.insert(path, 5);
+                    ui.global::<crate::ui::Games>()
+                        .set_prompt("Rated 5 stars".into());
+                } else {
+                    ui.global::<crate::ui::Games>()
+                        .set_prompt("Could not save rating".into());
+                }
+            }
+        }
+    }
+
     fn new(storage: Storage) -> Result<Self, String> {
         let settings = Settings::load(&storage.settings_path())?;
         let (sender, loading) = mpsc::channel();
@@ -136,6 +167,7 @@ impl Controller {
         let statistics =
             statistics_service::StatisticsService::new(storage.database_path().to_owned());
         let mut controller = Self {
+            games: crate::shared::games::Arcade::new(storage.support_dir()),
             storage,
             engine: Engine::default(),
             bridge: Bridge::new(),
@@ -143,14 +175,12 @@ impl Controller {
             tracks: Vec::new(),
             navigation: Navigation::default(),
             entries: Vec::new(),
-            visible: Vec::new(),
             query: String::new(),
             notice: String::new(),
             job: None,
             picker_open: false,
             artwork: artwork::Artwork::default(),
             thumbnails: thumbnails::Thumbnails::default(),
-            row_artwork: Vec::new(),
             row_model: Rc::new(VecModel::default()),
             media_artwork: Vec::new(),
             media_marker: None,
@@ -161,7 +191,6 @@ impl Controller {
             transfer: None,
             transfer_status: String::new(),
             pending_refresh: false,
-            canonical_paths: Vec::new(),
             published_urls: Vec::new(),
             deferred_seek: None,
             import_notice: None,
@@ -302,6 +331,27 @@ impl Controller {
         self.playback.current.and_then(|id| self.tracks.get(id))
     }
 
+    fn playing_row(&self) -> Option<usize> {
+        let current = self.playback.current?;
+        let queue = &self.playback.queue;
+        let original = queue.original_slots().nth(queue.position);
+        let mut first = None;
+        for (index, entry) in self.entries.iter().enumerate() {
+            if entry.track != Some(current) {
+                continue;
+            }
+            first.get_or_insert(index);
+            if let Selection::Play { slot, order } = &entry.action
+                && Some(*slot) == original
+                && (first == Some(index) || order.as_ref() == queue.canonical().as_ref())
+            {
+                return Some(index);
+            }
+        }
+        // A different list may still contain the playing song.
+        first
+    }
+
     fn rebuild_rows(&mut self, ui: &MobileWindow) {
         let mut entries = self
             .annotation_rows()
@@ -319,44 +369,16 @@ impl Controller {
                 subtitle: String::new(),
                 icon: 0,
                 chevron: true,
-                show_artwork: false,
+                artwork_id: None,
                 track: None,
                 action: Selection::Command("song-options"),
             });
         }
+        self.thumbnails
+            .bind_rows(entries.iter().map(|entry| entry.artwork_id));
         self.entries = entries;
-        // Group covers reference a representative song without treating that
-        // menu as a playable row. Build this index once per navigation change.
-        let mut artists = std::collections::HashMap::new();
-        let mut albums = std::collections::HashMap::new();
-        for (id, track) in self.tracks.iter().enumerate() {
-            if !track.artwork.is_empty() {
-                artists.entry(track.artist.as_str()).or_insert(id);
-                albums.entry(track.album.as_str()).or_insert(id);
-            }
-        }
-        self.row_artwork = self
-            .entries
-            .iter()
-            .map(|entry| {
-                if !entry.show_artwork {
-                    return None;
-                }
-                entry.track.or_else(|| match &entry.action {
-                    Selection::Open(Page::Artist(name)) => artists.get(name.as_str()).copied(),
-                    Selection::Open(Page::Songs(navigation::Filter::Album { name, .. })) => {
-                        albums.get(name.as_str()).copied()
-                    }
-                    _ => None,
-                })
-            })
-            .collect();
+        let playing = self.playing_row();
         let settings = SettingValues::from(&self.settings);
-        self.visible = self
-            .entries
-            .iter()
-            .filter_map(|entry| entry.track)
-            .collect();
         let rows = self
             .entries
             .iter()
@@ -370,13 +392,14 @@ impl Controller {
                     title: entry.title.as_str().into(),
                     subtitle: entry.subtitle.as_str().into(),
                     chevron: entry.chevron,
-                    icon: if entry.track.is_some() && entry.track == self.playback.current {
+                    icon: if playing == Some(index) {
                         8
                     } else {
                         entry.icon
                     },
-                    show_artwork: entry.show_artwork,
-                    artwork: self.row_artwork[index]
+                    show_artwork: entry.show_artwork(),
+                    artwork: entry
+                        .artwork_id
                         .and_then(|id| self.thumbnails.cached(id))
                         .unwrap_or_default(),
                     setting: self.navigation.is_settings_list(),
@@ -401,11 +424,7 @@ impl Controller {
                 -1
             }
         } else {
-            self.entries
-                .iter()
-                .position(|entry| entry.track.is_some() && entry.track == self.playback.current)
-                .unwrap_or_else(|| self.navigation.selected().min(rows.len() - 1))
-                as i32
+            playing.unwrap_or_else(|| self.navigation.selected().min(rows.len() - 1)) as i32
         };
         ui.set_navigation_key(format!("{:?}", self.navigation.current()).into());
         self.row_model = Rc::new(VecModel::from(rows));
@@ -434,13 +453,11 @@ impl Controller {
         self.navigation.select(index);
         match selection {
             Selection::Open(page) => self.navigate(ui, page),
-            Selection::Play {
-                track,
-                order,
-                shuffle,
-            } => {
-                self.select(ui, track, order.to_vec(), shuffle);
+            Selection::Shuffle(order) => {
+                self.playback.shuffle = true;
+                self.select_at(ui, rand::random_range(0..order.len()), order.to_vec());
             }
+            Selection::Play { slot, order } => self.select_at(ui, slot, order.to_vec()),
             Selection::Command(command) => self.command(ui, command),
             Selection::Setting(setting) => self.apply_setting(ui, setting),
             Selection::EditPlaylist(id) => self.open_playlist_editor(ui, Some(id)),
@@ -452,44 +469,8 @@ impl Controller {
 
     fn library_loaded(&mut self, ui: &MobileWindow, result: ScanResult) {
         self.cancel_gapless();
-        let path = self.current().map(|track| track.path.clone());
-        let queued_paths = self
-            .playback
-            .queue
-            .order
-            .iter()
-            .filter_map(|id| self.tracks.get(*id))
-            .map(|track| track.path.clone())
-            .collect::<Vec<_>>();
-        self.thumbnails.clear();
-        self.tracks = result.tracks;
-        if ui.get_playlist_editor_open() {
-            self.refresh_playlist_candidates(ui);
-        }
-        if let Some(path) = path {
-            if let Some(id) = self.tracks.iter().position(|track| track.path == path) {
-                self.playback.current = Some(id);
-                // Title sorting may change indexes. Preserve a search-scoped
-                // run rather than unexpectedly adding every imported song.
-                let mut order = queued_paths
-                    .iter()
-                    .filter_map(|path| self.tracks.iter().position(|track| &track.path == path))
-                    .collect::<Vec<_>>();
-                if !order.contains(&id) {
-                    order.push(id);
-                }
-                let mut canonical = self
-                    .canonical_paths
-                    .iter()
-                    .filter_map(|path| self.tracks.iter().position(|track| &track.path == path))
-                    .collect::<Vec<_>>();
-                if !canonical.contains(&id) {
-                    canonical.push(id);
-                }
-                self.playback.queue.set(canonical, id, false);
-                self.playback.queue.position =
-                    order.iter().position(|queued| *queued == id).unwrap_or(0);
-                self.playback.queue.order = order;
+        if self.playback.current.is_some() {
+            if let Some(id) = self.playback.remap_library(&self.tracks, &result.tracks) {
                 if let Some(load) = self.deferred_load.as_mut() {
                     load.track = id;
                 }
@@ -501,6 +482,11 @@ impl Controller {
                 self.media_artwork.clear();
                 ui.set_artwork(slint::Image::default());
             }
+        }
+        self.thumbnails.clear();
+        self.tracks = result.tracks;
+        if ui.get_playlist_editor_open() {
+            self.refresh_playlist_candidates(ui);
         }
         self.on_stats_library_loaded();
         self.notice = if let Some(message) = self.import_notice.take() {
@@ -515,16 +501,11 @@ impl Controller {
         self.present_track(ui);
     }
 
-    fn select(&mut self, ui: &MobileWindow, id: usize, order: Vec<usize>, shuffle: bool) {
-        if id >= self.tracks.len() {
+    fn select_at(&mut self, ui: &MobileWindow, slot: usize, order: Vec<usize>) {
+        if order.get(slot).is_none_or(|&id| id >= self.tracks.len()) {
             return;
         }
-        self.playback.shuffle = shuffle || self.playback.shuffle;
-        self.canonical_paths = order
-            .iter()
-            .map(|id| self.tracks[*id].path.clone())
-            .collect();
-        let load = self.playback.select(id, order);
+        let load = self.playback.select_at(slot, order);
         self.navigation.open(Page::NowPlaying);
         self.load_user(ui, load);
     }
@@ -641,18 +622,14 @@ impl Controller {
 
     fn set_playing(&mut self, ui: &MobileWindow, playing: bool) {
         if playing && self.playback.current.is_none() {
-            if let Some(id) = self
-                .visible
-                .first()
-                .copied()
-                .or_else(|| (!self.tracks.is_empty()).then_some(0))
-            {
-                let order = if self.visible.is_empty() {
-                    (0..self.tracks.len()).collect()
-                } else {
-                    self.visible.clone()
-                };
-                self.select(ui, id, order, false);
+            let scope = self.entries.iter().find_map(|entry| match &entry.action {
+                Selection::Play { order, .. } => Some(order.as_ref()),
+                _ => None,
+            });
+            if let Some(order) = scope.filter(|order| !order.is_empty()) {
+                self.select_at(ui, 0, order.to_vec());
+            } else if !self.tracks.is_empty() {
+                self.select_at(ui, 0, (0..self.tracks.len()).collect());
             }
             return;
         }
@@ -696,6 +673,23 @@ impl Controller {
     }
 
     fn command(&mut self, ui: &MobileWindow, command: &str) {
+        if ui.global::<crate::ui::Games>().get_active()
+            && (matches!(command, "back" | "home")
+                || ui.global::<crate::ui::Games>().get_page() != "rider")
+            && matches!(
+                command,
+                "back" | "home" | "play" | "pause" | "toggle" | "next" | "previous"
+            )
+        {
+            if !matches!(command, "back" | "home") {
+                self.games
+                    .interrupt_preview(ui.global::<crate::ui::Games>());
+            }
+            self.game_event(ui, "close", 0.);
+            if matches!(command, "back" | "home") {
+                return;
+            }
+        }
         if matches!(command, "back" | "home") {
             if ui.get_api_settings_open() {
                 self.api_command(ui, "cancel");
@@ -857,6 +851,13 @@ impl Controller {
     }
 
     fn native_event(&mut self, ui: &MobileWindow, event: Event) {
+        if matches!(
+            event,
+            Event::InterruptionBegan { .. } | Event::OutputDisconnected
+        ) {
+            self.games
+                .interrupt_preview(ui.global::<crate::ui::Games>());
+        }
         match event {
             Event::FilesSelected(files) => {
                 self.picker_open = false;
@@ -890,6 +891,9 @@ impl Controller {
                 RemoteCommand::SeekTo(seconds) => self.seek(ui, seconds),
             },
             Event::InterruptionBegan { .. } => {
+                if ui.global::<crate::ui::Games>().get_active() {
+                    self.game_event(ui, "close", 0.);
+                }
                 crate::shared::diagnostics::record(
                     "interruption_began",
                     serde_json::json!({"session": self.playback.session, "position": self.playback.position}),
@@ -935,6 +939,9 @@ impl Controller {
                 let _ = self.engine.send(AudioCommand::Pause(true));
             }
             Event::EnteredBackground => {
+                if ui.global::<crate::ui::Games>().get_active() {
+                    self.game_event(ui, "close", 0.);
+                }
                 crate::shared::diagnostics::record(
                     "entered_background",
                     serde_json::json!({"session": self.playback.session, "status": format!("{:?}", self.playback.status)}),
@@ -1048,6 +1055,11 @@ impl Controller {
                     }
                     self.observe_stats(id, status, position, observed_at);
                     self.playback.progress(id, status, position);
+                    if id == self.playback.session
+                        && self.playback.status == PlaybackStatus::Playing
+                    {
+                        self.games.observe_audio(position, observed_at);
+                    }
                 }
                 AudioEvent::Finished(id) => {
                     self.complete_stats(id);
@@ -1083,25 +1095,24 @@ impl Controller {
         let first = ui.get_first_visible_row().max(0) as usize;
         let count = ui.get_visible_row_count().max(0) as usize;
         let ids = if ui.get_library_visible() {
-            self.row_artwork
+            self.entries
                 .iter()
                 .skip(first.saturating_sub(1))
                 .take(count + 2)
-                .filter_map(|id| *id)
+                .filter_map(|entry| entry.artwork_id)
                 .collect::<Vec<_>>()
         } else {
             Vec::new()
         };
         self.thumbnails.set_visible(&self.tracks, &ids, 192);
-        if self.thumbnails.poll() {
-            for (row, id) in self.row_artwork.iter().enumerate() {
-                if let Some(image) = id.and_then(|id| self.thumbnails.cached(id))
-                    && let Some(mut data) = self.row_model.row_data(row)
-                    && data.artwork != image
-                {
-                    data.artwork = image;
-                    self.row_model.set_row_data(row, data);
-                }
+        let changes = self.thumbnails.poll();
+        for (row, id) in self.thumbnails.changed_rows(&changes) {
+            let image = self.thumbnails.cached(id).unwrap_or_default();
+            if let Some(mut data) = self.row_model.row_data(row)
+                && data.artwork != image
+            {
+                data.artwork = image;
+                self.row_model.set_row_data(row, data);
             }
         }
     }
@@ -1171,12 +1182,15 @@ impl Controller {
         } else {
             0.0
         });
-        ui.set_active_lyric(
-            self.current()
-                .and_then(|track| track.lyrics.active(position))
-                .map(|id| id as i32)
-                .unwrap_or(-1),
-        );
+        let lyrics = self.current().map(|track| &track.lyrics);
+        let active = lyrics.and_then(|lyrics| lyrics.active(position));
+        ui.set_active_lyric(active.map_or(-1, |index| index as i32));
+        ui.set_lyric_highlight(crate::shared::lyric_highlight::at(
+            lyrics
+                .zip(active)
+                .map(|(lyrics, index)| &lyrics.timed[index]),
+            position,
+        ));
         ui.set_busy(self.job.is_some() || self.picker_open);
         ui.set_shuffle(self.playback.shuffle);
         ui.set_repeat_mode(self.playback.repeat.label().into());
@@ -1266,6 +1280,13 @@ fn time(seconds: f64) -> String {
 }
 
 fn connect_controller(ui: &MobileWindow, controller: ControllerHandle) {
+    let weak = ui.as_weak();
+    let state = controller.clone();
+    ui.global::<crate::ui::Games>().on_input(move |key, value| {
+        if let Some(ui) = weak.upgrade() {
+            state.borrow_mut().game_event(&ui, &key, value);
+        }
+    });
     controller.borrow_mut().sync_preferences(ui);
     {
         let weak = ui.as_weak();
@@ -1354,6 +1375,9 @@ fn connect_controller(ui: &MobileWindow, controller: ControllerHandle) {
         ui.on_home_activated(move |page, index| {
             if let Some(ui) = weak.upgrade() {
                 let mut controller = controller.borrow_mut();
+                if (page, index) == (1, 2) {
+                    return controller.game_event(&ui, "open", 0.);
+                }
                 controller.navigation.open_home(page, index);
                 controller.rebuild_rows(&ui);
                 controller.present(&ui);

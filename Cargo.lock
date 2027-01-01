@@ -3220,7 +3220,7 @@ dependencies = [
 
 [[package]]
 name = "nano-music-player"
-version = "0.1.1"
+version = "0.1.3"
 dependencies = [
  "cc",
  "chrono",
@@ -3247,6 +3247,7 @@ dependencies = [
  "slint-build",
  "tempfile",
  "unicode-normalization",
+ "unicode-segmentation",
  "walkdir",
 ]
 

@@ -90,6 +90,9 @@ fn home_pages_render_real_intermediate_frames_and_ignore_boundary_momentum() {
             .as_chunks::<4>()
             .0
             .iter()
+            // Music slides horizontally in the first row. The Notes icon in
+            // the last row also contains orange and enters from the right.
+            .take(frame.width() as usize * frame.height() as usize / 3)
             .filter(|rgba| {
                 rgba[0] > 200
                     && rgba[1] > 85
@@ -218,4 +221,196 @@ fn home_pages_render_real_intermediate_frames_and_ignore_boundary_momentum() {
     i_slint_backend_testing::mock_elapsed_time(Duration::ZERO);
     i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(200));
     assert_eq!(keyboard_ui.get_home_transition_offset(), 0.0);
+
+    use nano_music_player::app::navigation::Screen;
+    let ui = &keyboard_ui;
+    let point = |x: f32, y: f32| {
+        let size = ui.window().size().to_logical(ui.window().scale_factor());
+        let scale = ui.get_display_scale();
+        let content = ui.get_content_height();
+        let body = if ui.get_device_mode() {
+            296.0 * 76.5 / 39.6
+        } else {
+            432.0
+        };
+        let top = size.height - content + (content - body * scale) / 2.0;
+        slint::LogicalPosition::new(
+            (size.width - 240.0 * scale) / 2.0 + x * scale,
+            top + (y + if ui.get_device_mode() { 36.0 } else { 0.0 }) * scale,
+        )
+    };
+    let wait = |ms| i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(ms));
+    let press = |x| {
+        ui.window().dispatch_event(WindowEvent::PointerPressed {
+            position: point(x, 90.),
+            button: PointerEventButton::Left,
+        })
+    };
+    let drag = |x, y| {
+        ui.window().dispatch_event(WindowEvent::PointerMoved {
+            position: point(x, y),
+        })
+    };
+    let release = |x, y| {
+        ui.window().dispatch_event(WindowEvent::PointerReleased {
+            position: point(x, y),
+            button: PointerEventButton::Left,
+        })
+    };
+    let order = || controller.borrow().state.home_order;
+    press(64.);
+    wait(150);
+    wait(400);
+    drag(176., 90.);
+    save(&ui.window().take_snapshot().unwrap(), "home-drag");
+    release(176., 90.);
+    assert_eq!(order(), [1, 0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+    assert_eq!(ui.get_selected(), 1);
+
+    // Carry Music to the second page, swapping with Settings.
+    press(176.);
+    wait(150);
+    wait(400);
+    drag(233., 90.);
+    wait(0);
+    wait(500);
+    assert_eq!(ui.get_home_page(), 1);
+    wait(0);
+    wait(200);
+    drag(176., 90.);
+    release(176., 90.);
+    assert_eq!(order(), [1, 7, 2, 3, 4, 5, 6, 0, 8, 9, 10, 11]);
+    let saved = order();
+    press(176.);
+    wait(150);
+    wait(400);
+    drag(176., 395.);
+    release(176., 395.);
+    assert_eq!(order(), saved);
+    assert_eq!(ui.get_screen(), 0);
+    press(176.);
+    release(176., 90.);
+    assert_eq!(
+        controller.borrow().state.navigation.current().screen,
+        Screen::Music
+    );
+
+    let restored = std::rc::Rc::new(std::cell::RefCell::new(Controller::new(
+        dir.path().to_owned(),
+    )));
+    assert_eq!(restored.borrow().state.home_order, saved);
+    let reopened = AppWindow::new().unwrap();
+    connect(&reopened, &restored);
+    restored.borrow_mut().initialize(&reopened);
+    reopened.show().unwrap();
+    reopened.invoke_focus_screen();
+    for key in [
+        slint::platform::Key::RightArrow,
+        slint::platform::Key::Return,
+    ] {
+        reopened
+            .window()
+            .dispatch_event(WindowEvent::KeyPressed { text: key.into() });
+        reopened
+            .window()
+            .dispatch_event(WindowEvent::KeyReleased { text: key.into() });
+    }
+    assert_eq!(
+        restored.borrow().state.navigation.current().screen,
+        Screen::Settings
+    );
+}
+
+#[test]
+fn home_icon_labels_match_click_destinations_before_and_after_reordering() {
+    use nano_music_player::{
+        app::controller::{Controller, connect},
+        ui::{Games, Notes},
+    };
+    use std::{cell::RefCell, rc::Rc};
+
+    slint::platform::set_platform(Box::new(i_slint_backend_testing::TestingBackend::new(
+        i_slint_backend_testing::TestingBackendOptions {
+            renderer_name: Some("software".into()),
+            mock_time: true,
+            ..Default::default()
+        },
+    )))
+    .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let controller = Rc::new(RefCell::new(Controller::new(dir.path().to_owned())));
+    {
+        let mut app = controller.borrow_mut();
+        app.state.device_mode = false;
+        app.state.smooth_slides = false;
+        app.state.zoom = 1.;
+    }
+    let ui = AppWindow::new().unwrap();
+    connect(&ui, &controller);
+    controller.borrow_mut().initialize(&ui);
+    ui.show().unwrap();
+
+    let check = |slot: i32, expected: &str| {
+        ui.invoke_home_swipe(slot >= 6);
+        i_slint_backend_testing::mock_elapsed_time(Duration::from_millis(250));
+        let frame = ui.window().take_snapshot().unwrap();
+        if slot == 0 || slot == 6 {
+            save(
+                &frame,
+                if slot == 0 {
+                    "home-first"
+                } else {
+                    "home-second"
+                },
+            );
+        }
+        let label = ui.invoke_home_label_at(slot);
+        assert_eq!(label, expected, "icon in slot {slot}");
+        let size = ui.window().size().to_logical(ui.window().scale_factor());
+        let scale = ui.get_display_scale();
+        let position = slint::LogicalPosition::new(
+            size.width / 2. + (if slot % 2 == 0 { -56. } else { 56. }) * scale,
+            size.height - ui.get_content_height() / 2.
+                + (86. + (slot % 6 / 2) as f32 * 115. - 216.) * scale,
+        );
+        let button = PointerEventButton::Left;
+        ui.window()
+            .dispatch_event(WindowEvent::PointerPressed { position, button });
+        ui.window()
+            .dispatch_event(WindowEvent::PointerReleased { position, button });
+        let destination = if ui.global::<Games>().get_active() {
+            "Games".into()
+        } else if ui.global::<Notes>().get_active() {
+            "Notes".into()
+        } else {
+            ui.get_screen_title()
+        };
+        assert_eq!(destination, label, "click in slot {slot}");
+        ui.invoke_command("home".into());
+        assert_eq!(ui.get_screen(), 0);
+    };
+
+    for (slot, label) in [
+        "Music",
+        "Videos",
+        "NetEase Music",
+        "Podcasts",
+        "Photos",
+        "Radio",
+        "Clock",
+        "Settings",
+        "Statistics",
+        "Fitness",
+        "Notes",
+        "Games",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        check(slot as i32, label);
+    }
+    ui.invoke_home_swipe(true);
+    ui.invoke_home_swap(8, 11);
+    check(8, "Games");
+    check(11, "Statistics");
 }

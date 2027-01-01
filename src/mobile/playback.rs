@@ -1,5 +1,9 @@
 //! Playback intent separate from output acknowledgements and native interruptions.
-use crate::audio::{PlaybackStatus, Repeat, queue::Queue};
+use crate::{
+    audio::{PlaybackStatus, Repeat, queue::Queue},
+    library::Track,
+};
+use std::collections::HashMap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Load {
@@ -26,10 +30,51 @@ pub(super) struct Playback {
 }
 
 impl Playback {
-    pub fn select(&mut self, track: usize, order: Vec<usize>) -> Load {
-        self.queue.set(order, track, self.shuffle);
+    pub fn select_at(&mut self, slot: usize, order: Vec<usize>) -> Load {
+        let track = order[slot];
+        self.queue.set_at(order, slot, self.shuffle);
         self.user_intent(true);
         self.load(track)
+    }
+
+    /// Imports may reorder tracks. Map both runs by path without starting a new session.
+    pub(super) fn remap_library(&mut self, previous: &[Track], updated: &[Track]) -> Option<usize> {
+        let current = previous.get(self.current?)?;
+        let mut by_path = HashMap::with_capacity(updated.len());
+        for (id, track) in updated.iter().enumerate() {
+            by_path.entry(&track.path).or_insert(id);
+        }
+        let &id = by_path.get(&current.path)?;
+        // Compact original slots once, then apply the same removals to the
+        // playback order. Equal track IDs may have different original slots.
+        let mut canonical = Vec::with_capacity(self.queue.order.len());
+        let remapped: Vec<_> = self
+            .queue
+            .canonical()
+            .iter()
+            .map(|&old| {
+                let &track = by_path.get(&previous.get(old)?.path)?;
+                canonical.push(track);
+                Some(canonical.len() - 1)
+            })
+            .collect();
+        let mut slots = Vec::with_capacity(remapped.len());
+        let mut position = None;
+        for (index, old) in self.queue.original_slots().enumerate() {
+            let Some(new) = remapped[old] else { continue };
+            if canonical[new] == id && (position.is_none() || index == self.queue.position) {
+                position = Some(slots.len());
+            }
+            slots.push(new);
+        }
+        let position = position.unwrap_or_else(|| {
+            slots.push(canonical.len());
+            canonical.push(id);
+            slots.len() - 1
+        });
+        self.queue = Queue::from_permutation(&canonical, slots, position);
+        self.current = Some(id);
+        Some(id)
     }
 
     fn load(&mut self, track: usize) -> Load {
@@ -65,20 +110,7 @@ impl Playback {
         if self.current.is_none() || self.queue.current() != self.current {
             return None;
         }
-        let position = if self.repeat == Repeat::One {
-            self.queue.position
-        } else if self.queue.position + 1 < self.queue.order.len() {
-            self.queue.position + 1
-        } else if self.repeat == Repeat::All {
-            0
-        } else {
-            return None;
-        };
-        self.queue
-            .order
-            .get(position)
-            .copied()
-            .map(|track| (position, track))
+        self.queue.next_slot(self.repeat, false, |_| true)
     }
 
     /// Adopt an engine source that already started on the same sink. This is
@@ -248,13 +280,13 @@ mod tests {
     #[test]
     fn explicit_activation_recovers_a_missing_interruption_end_without_reviving_pause() {
         let mut p = Playback::default();
-        p.select(0, vec![0, 1]);
+        p.select_at(0, vec![0, 1]);
         p.interruption_began();
         assert!(!p.should_play());
         // Browsing, settings reloads and a failed activation cannot clear it.
         assert!(p.reload().unwrap().paused);
         assert!(p.interrupted());
-        let latest = p.select(1, vec![0, 1]);
+        let latest = p.select_at(1, vec![0, 1]);
         assert_eq!(latest.track, 1);
         assert!(p.interrupted());
         p.session_reactivated(); // Native activation succeeded for that tap.
@@ -273,7 +305,7 @@ mod tests {
     #[test]
     fn preference_reload_keeps_pause_and_interruption_intent() {
         let mut playback = Playback::default();
-        let old = playback.select(0, vec![0, 1]);
+        let old = playback.select_at(0, vec![0, 1]);
         playback.user_intent(false);
         let reloaded = playback.reload().unwrap();
         assert!(reloaded.paused);
@@ -292,7 +324,7 @@ mod tests {
     #[test]
     fn natural_finish_plays_successor_once_and_stops_at_end() {
         let mut p = Playback::default();
-        let a = p.select(0, vec![0, 1]);
+        let a = p.select_at(0, vec![0, 1]);
         let b = p.finish(a.session).unwrap();
         assert_eq!(b.track, 1);
         assert!(p.finish(a.session).is_none());
@@ -305,7 +337,7 @@ mod tests {
     fn repeat_one_uses_new_identity_and_manual_next_advances() {
         let mut p = Playback::default();
         p.repeat = Repeat::One;
-        let a = p.select(0, vec![0, 1]);
+        let a = p.select_at(0, vec![0, 1]);
         let repeat = p.finish(a.session).unwrap();
         assert_eq!(repeat.track, 0);
         assert_ne!(a.session, repeat.session);
@@ -316,7 +348,7 @@ mod tests {
     #[test]
     fn stale_progress_does_not_replace_new_track_or_pause_intent() {
         let mut p = Playback::default();
-        let a = p.select(0, vec![0, 1]);
+        let a = p.select_at(0, vec![0, 1]);
         let b = p.advance(true).unwrap();
         p.progress(a.session, PlaybackStatus::Playing, 80.0);
         assert_eq!(p.position, 0.0);
@@ -329,7 +361,7 @@ mod tests {
     #[test]
     fn interruption_respects_user_pause_and_native_resume_permission() {
         let mut p = Playback::default();
-        p.select(0, vec![0]);
+        p.select_at(0, vec![0]);
         p.interruption_began();
         p.interruption_began();
         assert!(!p.should_play());
@@ -348,7 +380,7 @@ mod tests {
     #[test]
     fn output_disconnect_during_interruption_cancels_resume() {
         let mut p = Playback::default();
-        p.select(0, vec![0]);
+        p.select_at(0, vec![0]);
         p.interruption_began();
         p.user_intent(false); // Same path used for OutputDisconnected.
         p.interruption_ended(true);
@@ -358,7 +390,7 @@ mod tests {
     #[test]
     fn prefetched_transition_has_unique_identity_and_keeps_pause_intent() {
         let mut p = Playback::default();
-        let first = p.select(2, vec![2, 7]);
+        let first = p.select_at(0, vec![2, 7]);
         let next = p.reserve_session();
         let generation = p.load_generation();
         p.user_intent(false);
@@ -375,7 +407,7 @@ mod tests {
     #[test]
     fn successor_respects_repeat_scoped_runs_and_duplicate_slots() {
         let mut p = Playback::default();
-        p.select(4, vec![4, 9, 4]);
+        p.select_at(0, vec![4, 9, 4]);
         assert_eq!(p.successor(), Some((1, 9)));
         p.queue.position = 2;
         assert_eq!(p.successor(), None);

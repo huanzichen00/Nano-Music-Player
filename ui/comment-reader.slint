@@ -1,0 +1,58 @@
+import { DesktopStyle } from "desktop-surfaces.slint";
+import { ElasticFlickable } from "overscroll.slint";
+
+export struct CommentData {
+    author: string, meta: string, text: string, quote: string, quoted-author: string,
+}
+
+export component CommentReader inherits Rectangle {
+    in property <float> s: 1;
+    in property <CommentData> data;
+    in property <bool> enabled: true;
+    in-out property <length> scroll-y;
+    callback back;
+    public function scroll(direction: int) {
+        root.scroll-y = clamp(root.scroll-y - direction * 80px * root.s, view.height - view.content-height, 0px);
+    }
+
+    background: DesktopStyle.page;
+    view := ElasticFlickable {
+        width: parent.width; height: parent.height;
+        s: root.s; enabled: root.enabled; back-enabled: true;
+        back => { root.back(); }
+        content-y <=> root.scroll-y;
+        content-height: max(self.height, quoted.y + quoted.height + 14px * root.s);
+
+        Text {
+            x: 12px * root.s; y: 12px * root.s; width: root.width - 24px * root.s; height: 20px * root.s;
+            text: root.data.author; font-size: 15px * root.s; font-weight: 700; color: DesktopStyle.ink(#234d77); overflow: elide;
+        }
+        Text {
+            x: 12px * root.s; y: 35px * root.s; width: root.width - 24px * root.s; height: 16px * root.s;
+            text: root.data.meta; font-size: 11px * root.s; color: DesktopStyle.muted(#626e7b); overflow: elide;
+        }
+        body := Text {
+            x: 12px * root.s; y: 62px * root.s; width: root.width - 24px * root.s; height: self.preferred-height;
+            text: root.data.text; wrap: word-wrap; font-size: 14px * root.s; color: DesktopStyle.ink(#222c37);
+        }
+        quoted := Rectangle {
+            x: 12px * root.s; y: body.y + body.height + 14px * root.s; width: root.width - 24px * root.s;
+            visible: root.data.quote != ""; height: self.visible ? original.y + original.height + 10px * root.s : 0px;
+            background: DesktopStyle.panel(#eef3f8); border-radius: 6px * root.s;
+            Text {
+                x: 10px * root.s; y: 8px * root.s; width: parent.width - 20px * root.s; height: 16px * root.s;
+                text: root.data.quoted-author; font-size: 12px * root.s; font-weight: 600; color: DesktopStyle.ink(#3b5772); overflow: elide;
+            }
+            original := Text {
+                x: 10px * root.s; y: 29px * root.s; width: parent.width - 20px * root.s; height: self.preferred-height;
+                text: root.data.quote; wrap: word-wrap; font-size: 12px * root.s; color: DesktopStyle.muted(#45586b);
+            }
+        }
+    }
+    if view.content-height > view.height: Rectangle {
+        x: parent.width - 4px * root.s; width: 2px * root.s;
+        height: max(12px * root.s, view.height * (view.height / view.content-height));
+        y: (parent.height - self.height) * (-root.scroll-y / (view.content-height - view.height));
+        background: #8a98a7; border-radius: self.width / 2;
+    }
+}

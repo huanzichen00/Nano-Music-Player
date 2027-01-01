@@ -23,11 +23,8 @@ const TRANSFER_PAGE: &str = "Computer Transfer";
 #[derive(Debug, Clone, PartialEq)]
 pub enum Selection {
     Open(Page),
-    Play {
-        track: usize,
-        order: Rc<[usize]>,
-        shuffle: bool,
-    },
+    Shuffle(Rc<[usize]>),
+    Play { slot: usize, order: Rc<[usize]> },
     Command(&'static str),
     Setting(Setting),
     EditPlaylist(i64),
@@ -40,10 +37,20 @@ pub struct Entry {
     pub subtitle: String,
     pub icon: i32,
     pub chevron: bool,
-    pub show_artwork: bool,
+    /// A group cover does not turn this menu item into a playable track.
+    pub artwork_id: Option<usize>,
     /// A playable song's index into the original library; menu rows use None.
     pub track: Option<usize>,
     pub action: Selection,
+}
+
+impl Entry {
+    pub fn show_artwork(&self) -> bool {
+        matches!(
+            self.action,
+            Selection::Open(Page::Artist(_) | Page::Songs(Filter::Album { .. }))
+        )
+    }
 }
 
 #[derive(Debug)]
@@ -201,7 +208,7 @@ fn row(title: &str, icon: i32, action: Selection) -> Entry {
         subtitle: String::new(),
         icon,
         chevron: matches!(action, Selection::Open(_)),
-        show_artwork: false,
+        artwork_id: None,
         track: None,
         action,
     }
@@ -302,19 +309,14 @@ fn playlist_rows(playlists: &[Playlist], editing: bool, language: Language) -> V
         ),
     ];
     let mut saved: Vec<_> = playlists.iter().collect();
-    saved.sort_by(|left, right| {
-        left.name
-            .to_lowercase()
-            .cmp(&right.name.to_lowercase())
-            .then_with(|| left.name.cmp(&right.name))
-            .then_with(|| left.id.cmp(&right.id))
-    });
+    saved
+        .sort_by_cached_key(|playlist| (playlist.name.to_lowercase(), &playlist.name, playlist.id));
     rows.extend(saved.into_iter().map(|playlist| Entry {
         title: playlist.name.clone(),
         subtitle: format!("{}{}", playlist.tracks.len(), translate(language, " songs")),
         icon: 0,
         chevron: true,
-        show_artwork: false,
+        artwork_id: None,
         track: None,
         action: if editing {
             Selection::EditPlaylist(playlist.id)
@@ -344,84 +346,65 @@ fn playlist_songs(tracks: &[Track], playlists: &[Playlist], id: i64) -> Vec<Entr
         .iter()
         .filter_map(|path| indices.get(path).copied())
         .collect();
-    let order: Rc<[usize]> = order.into();
-    let mut rows = vec![row("Edit Playlist", 0, Selection::EditPlaylist(id))];
-    rows.push(row(
-        "Shuffle",
-        0,
-        match order.first() {
-            Some(&track) => Selection::Play {
-                track,
-                order: order.clone(),
-                shuffle: true,
-            },
-            None => Selection::Command("playlist-empty"),
-        },
-    ));
-    rows.extend(order.iter().map(|&id| Entry {
-        title: tracks[id].title.clone(),
-        subtitle: tracks[id].artist.clone(),
-        icon: 0,
-        chevron: false,
-        show_artwork: false,
-        track: Some(id),
-        action: Selection::Play {
-            track: id,
-            order: order.clone(),
-            shuffle: false,
-        },
-    }));
+    let mut rows = Vec::with_capacity(order.len() + 3);
+    rows.push(row("Edit Playlist", 0, Selection::EditPlaylist(id)));
+    if order.is_empty() {
+        rows.push(row("Shuffle", 0, Selection::Command("playlist-empty")));
+    } else {
+        append_songs(&mut rows, tracks, order, "Shuffle", |track| &track.title);
+    }
     rows.push(row("Delete Playlist", 0, Selection::DeletePlaylist(id)));
     rows
 }
 
 fn song_rows(tracks: &[Track], page: &Page, query: &str) -> Vec<Entry> {
+    let matches = page.track_filter(query);
     let order: Vec<_> = tracks
         .iter()
         .enumerate()
-        .filter(|(_, track)| match page {
-            Page::Search => track.matches(query),
-            Page::Artist(name) => track.artist == *name,
-            Page::Songs(Filter::Album { name, artist }) => {
-                track.album == *name && artist.as_ref().is_none_or(|artist| track.artist == *artist)
-            }
-            Page::Songs(Filter::Genre(genre)) => track.genre == *genre,
-            _ => true,
-        })
+        .filter(|(_, track)| matches(track))
         .map(|(index, _)| index)
         .collect();
-    let Some(&first) = order.first() else {
-        return Vec::new();
-    };
-    let order: Rc<[usize]> = order.into();
     let mut rows = Vec::with_capacity(order.len() + 1);
-    rows.push(row(
-        "Shuffle",
-        0,
-        Selection::Play {
-            track: first,
-            order: order.clone(),
-            shuffle: true,
-        },
-    ));
-    rows.extend(order.iter().map(|&index| Entry {
-        title: tracks[index].title.clone(),
-        subtitle: tracks[index].artist.clone(),
-        icon: 0,
-        chevron: false,
-        show_artwork: false,
-        track: Some(index),
-        action: Selection::Play {
-            track: index,
-            order: order.clone(),
-            shuffle: false,
-        },
-    }));
+    append_songs(&mut rows, tracks, order, "Shuffle", |track| &track.title);
     rows
 }
 
+/// The shuffle control and every song share one ordered playback scope.
+pub(super) fn append_songs(
+    rows: &mut Vec<Entry>,
+    tracks: &[Track],
+    order: Vec<usize>,
+    shuffle_label: &str,
+    title: impl Fn(&Track) -> &str,
+) {
+    if order.is_empty() {
+        return;
+    }
+    let order: Rc<[usize]> = order.into();
+    rows.push(row(shuffle_label, 0, Selection::Shuffle(order.clone())));
+    rows.extend(order.iter().enumerate().map(|(slot, &index)| Entry {
+        title: title(&tracks[index]).into(),
+        subtitle: tracks[index].artist.clone(),
+        icon: 0,
+        chevron: false,
+        artwork_id: None,
+        track: Some(index),
+        action: Selection::Play {
+            slot,
+            order: order.clone(),
+        },
+    }));
+}
+
 fn group_rows(tracks: &[Track], group: &Group) -> Vec<Entry> {
-    let mut groups: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+    #[derive(Default)]
+    struct GroupInfo<'a> {
+        artists: BTreeSet<&'a str>,
+        artwork_id: Option<usize>,
+    }
+
+    let mut groups = std::collections::HashMap::<&str, GroupInfo>::new();
     for (index, track) in tracks.iter().enumerate() {
         let name = match group {
             Group::Artists => track.artist.as_str(),
@@ -429,17 +412,19 @@ fn group_rows(tracks: &[Track], group: &Group) -> Vec<Entry> {
             Group::Genres => track.genre.as_str(),
             Group::Playlists => return Vec::new(),
         };
-        groups.entry(name).or_default().push(index);
+        let info = groups.entry(name).or_default();
+        if *group == Group::Albums {
+            info.artists.insert(&track.artist);
+        }
+        if *group != Group::Genres && !track.artwork.is_empty() {
+            info.artwork_id.get_or_insert(index);
+        }
     }
     let mut groups: Vec<_> = groups.into_iter().collect();
-    groups.sort_by(|(left, _), (right, _)| {
-        left.to_lowercase()
-            .cmp(&right.to_lowercase())
-            .then_with(|| left.cmp(right))
-    });
+    groups.sort_by_cached_key(|(name, _)| (name.to_lowercase(), *name));
     groups
         .into_iter()
-        .map(|(name, indices)| {
+        .map(|(name, info)| {
             let page = match group {
                 Group::Artists => Page::Artist(name.into()),
                 Group::Albums => Page::Songs(Filter::Album {
@@ -449,24 +434,12 @@ fn group_rows(tracks: &[Track], group: &Group) -> Vec<Entry> {
                 Group::Genres => Page::Songs(Filter::Genre(name.into())),
                 Group::Playlists => unreachable!(),
             };
-            let show_artwork = matches!(group, Group::Artists | Group::Albums);
-            let subtitle = if *group == Group::Albums {
-                indices
-                    .iter()
-                    .map(|&index| tracks[index].artist.as_str())
-                    .collect::<BTreeSet<_>>()
-                    .into_iter()
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            } else {
-                String::new()
-            };
             Entry {
                 title: name.into(),
-                subtitle,
+                subtitle: info.artists.into_iter().collect::<Vec<_>>().join(", "),
                 icon: 0,
                 chevron: true,
-                show_artwork,
+                artwork_id: info.artwork_id,
                 track: None,
                 action: Selection::Open(page),
             }
@@ -500,7 +473,7 @@ mod tests {
             .map(|id| track(&format!("Song {id}"), "Artist", "Album", ""))
             .collect::<Vec<_>>();
         let rows = song_rows(&tracks, &Page::Songs(Filter::All), "");
-        let Selection::Play { order: first, .. } = &rows[0].action else {
+        let Selection::Shuffle(first) = &rows[0].action else {
             panic!("shuffle row")
         };
         for row in &rows[1..] {
@@ -547,6 +520,28 @@ mod tests {
     }
 
     #[test]
+    fn group_covers_pick_the_first_nonempty_artwork_without_changing_playback_scope() {
+        let mut tracks = vec![
+            track("First", "A", "Same", "Pop"),
+            track("Second", "B", "Same", "Pop"),
+            track("Third", "B", "Same", "Pop"),
+        ];
+        tracks[1].artwork = vec![1];
+        tracks[2].artwork = vec![2];
+        let albums = group_rows(&tracks, &Group::Albums);
+        assert_eq!(albums[0].artwork_id, Some(1));
+        assert_eq!(albums[0].track, None);
+        assert_eq!(albums[0].subtitle, "A, B");
+        let artists = group_rows(&tracks, &Group::Artists);
+        assert!(artists[0].show_artwork());
+        assert_eq!(artists[0].artwork_id, None);
+        assert_eq!(artists[1].artwork_id, Some(1));
+        let genres = group_rows(&tracks, &Group::Genres);
+        assert!(!genres[0].show_artwork());
+        assert_eq!(genres[0].artwork_id, None);
+    }
+
+    #[test]
     fn grouped_albums_preserve_real_track_indices_and_include_each_artist() {
         let tracks = vec![
             track("Third", "Zebra", "z album", "Rock"),
@@ -564,7 +559,7 @@ mod tests {
             ["alpha", "z album"]
         );
         assert_eq!(groups[0].subtitle, "Alpha, Beta");
-        assert!(groups[0].show_artwork);
+        assert!(groups[0].show_artwork());
         assert!(groups.iter().all(|entry| entry.track.is_none()));
         let Selection::Open(album) = &groups[0].action else {
             panic!("album must open its song list")
@@ -608,23 +603,19 @@ mod tests {
         let rows = navigation.rows(&tracks, "  MATCH  ", &[]);
         assert_eq!(rows.len(), 3);
         assert_eq!(rows[0].track, None);
-        assert_eq!(
-            rows[0].action,
-            Selection::Play {
-                track: 1,
-                order: vec![1, 3].into(),
-                shuffle: true
-            }
-        );
+        assert_eq!(rows[0].action, Selection::Shuffle(vec![1, 3].into()));
         assert_eq!(
             rows[2].action,
             Selection::Play {
-                track: 3,
+                slot: 1,
                 order: vec![1, 3].into(),
-                shuffle: false
             }
         );
         assert!(navigation.rows(&tracks, "no results", &[]).is_empty());
+        let filtered = navigation.rows(&tracks, "Jazz ＯＮＥ artist", &[]);
+        assert_eq!(filtered.len(), 2);
+        assert_eq!(filtered[0].action, Selection::Shuffle(vec![3].into()));
+        assert_eq!(filtered[1].track, Some(3));
         navigation.open(Page::Songs(Filter::Album {
             name: "Music".into(),
             artist: None,
@@ -670,9 +661,8 @@ mod tests {
         assert_eq!(
             rows[2].action,
             Selection::Play {
-                track: 1,
+                slot: 0,
                 order: vec![1, 0].into(),
-                shuffle: false
             }
         );
         assert_eq!(rows.last().unwrap().action, Selection::DeletePlaylist(17));

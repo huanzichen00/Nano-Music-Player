@@ -89,7 +89,7 @@ enum WorkerEvent {
     Error(String),
 }
 
-pub(super) enum Event {
+pub(crate) enum Event {
     #[cfg(not(any(target_os = "ios", feature = "mobile")))]
     Statistics {
         range: StatisticsRange,
@@ -109,7 +109,7 @@ pub(super) enum Event {
     Unavailable(String),
 }
 
-pub(super) struct StatisticsService {
+pub(crate) struct StatisticsService {
     #[cfg(not(any(target_os = "ios", feature = "mobile")))]
     queries: Queries,
     commands: Sender<Command>,
@@ -120,7 +120,7 @@ pub(super) struct StatisticsService {
 }
 
 impl StatisticsService {
-    pub(super) fn new(database: PathBuf) -> Self {
+    pub(crate) fn new(database: PathBuf) -> Self {
         let (commands, receiver) = mpsc::channel();
         let (events, event_receiver) = mpsc::channel();
         let worker = thread::spawn(move || run_worker(database, receiver, events));
@@ -136,14 +136,14 @@ impl StatisticsService {
     }
 
     #[cfg(not(any(target_os = "ios", feature = "mobile")))]
-    pub(super) fn needs_query(&self, range: StatisticsRange) -> bool {
+    pub(crate) fn needs_query(&self, range: StatisticsRange) -> bool {
         self.queries.attempted != Some(self.queries.key(range))
     }
 
     /// Cache by library/play revision and local date/offset. An attempted failure
     /// stays idle until navigation or explicit Refresh, avoiding poll-loop retries.
     #[cfg(not(any(target_os = "ios", feature = "mobile")))]
-    pub(super) fn query(
+    pub(crate) fn query(
         &mut self,
         range: StatisticsRange,
         tracks: Vec<StatisticsTrack>,
@@ -188,19 +188,19 @@ impl StatisticsService {
     }
 
     #[cfg(not(any(target_os = "ios", feature = "mobile")))]
-    pub(super) fn invalidate(&self) {
+    pub(crate) fn invalidate(&self) {
         self.queries
             .revision
             .set(self.queries.revision.get().wrapping_add(1));
     }
 
-    pub(super) fn set_library(&self, paths: Vec<PathBuf>) {
+    pub(crate) fn set_library(&self, paths: Vec<PathBuf>) {
         #[cfg(not(any(target_os = "ios", feature = "mobile")))]
         self.invalidate();
         let _ = self.commands.send(Command::Library(paths));
     }
 
-    pub(super) fn record_play(&self, play: QualifiedPlay) {
+    pub(crate) fn record_play(&self, play: QualifiedPlay) {
         #[cfg(not(any(target_os = "ios", feature = "mobile")))]
         self.invalidate();
         let _ = self.commands.send(Command::Played {
@@ -212,7 +212,7 @@ impl StatisticsService {
 
     /// Queue an optimistic edit, returning the rollback value if the worker is
     /// unavailable. During a burst, the fallback remains the last confirmed edit.
-    pub(super) fn rate(&mut self, path: &Path, stars: u8, old: u8) -> Result<(), u8> {
+    pub(crate) fn rate(&mut self, path: &Path, stars: u8, old: u8) -> Result<(), u8> {
         self.rating_request = self.rating_request.wrapping_add(1);
         let previous = self
             .pending_ratings
@@ -240,7 +240,7 @@ impl StatisticsService {
     /// Consume acknowledgements internally and expose only UI-relevant changes.
     /// Pending paths overlay snapshots only while they remain in the controller's
     /// projection; a refresh may already have removed a path there.
-    pub(super) fn poll(&mut self, current_ratings: &HashMap<PathBuf, u8>) -> Option<Event> {
+    pub(crate) fn poll(&mut self, current_ratings: &HashMap<PathBuf, u8>) -> Option<Event> {
         while let Ok(event) = self.events.try_recv() {
             match event {
                 #[cfg(not(any(target_os = "ios", feature = "mobile")))]
@@ -315,7 +315,7 @@ impl StatisticsService {
 
     /// FIFO shutdown drains queued ratings and listening records before joining.
     /// The controller calls this before joining its playlist persistence worker.
-    pub(super) fn shutdown(&mut self) {
+    pub(crate) fn shutdown(&mut self) {
         if let Some(worker) = self.worker.take() {
             let _ = self.commands.send(Command::Shutdown);
             let _ = worker.join();
@@ -329,14 +329,15 @@ impl Drop for StatisticsService {
     }
 }
 
-#[cfg(not(any(target_os = "ios", feature = "mobile")))]
 fn run_worker(database: PathBuf, receiver: Receiver<Command>, events: Sender<WorkerEvent>) {
-    // Keep the worker alive after an open failure. A later explicit request can
-    // reopen a repaired/unlocked database without restarting music playback.
     let mut store = match StatisticsStore::open(&database) {
         Ok(store) => Some(store),
         Err(error) => {
             let _ = events.send(WorkerEvent::Error(error));
+            // Only desktop offers an explicit refresh to retry a failed open.
+            if cfg!(any(target_os = "ios", feature = "mobile")) {
+                return;
+            }
             None
         }
     };
@@ -351,12 +352,13 @@ fn run_worker(database: PathBuf, receiver: Receiver<Command>, events: Sender<Wor
         }
     }
     let mut current_paths = Vec::new();
-    while let Ok(command) = receiver.recv() {
+    while let Ok(mut command) = receiver.recv() {
         if matches!(command, Command::Shutdown) {
             break;
         }
-        if let Command::Library(paths) = &command {
-            current_paths.clone_from(paths);
+        // Keep the latest library even when this attempt to reopen fails.
+        if let Command::Library(paths) = &mut command {
+            current_paths = std::mem::take(paths);
         }
         if store.is_none() {
             match StatisticsStore::open(&database) {
@@ -368,6 +370,7 @@ fn run_worker(database: PathBuf, receiver: Receiver<Command>, events: Sender<Wor
                 }
                 Err(error) => {
                     let event = match command {
+                        #[cfg(not(any(target_os = "ios", feature = "mobile")))]
                         Command::Query { request, key, .. } => WorkerEvent::Statistics {
                             request,
                             key,
@@ -393,6 +396,7 @@ fn run_worker(database: PathBuf, receiver: Receiver<Command>, events: Sender<Wor
         let store = store.as_ref().expect("opened store");
         let result = match command {
             Command::Shutdown => break,
+            #[cfg(not(any(target_os = "ios", feature = "mobile")))]
             Command::Query {
                 request,
                 key,
@@ -422,76 +426,6 @@ fn run_worker(database: PathBuf, receiver: Receiver<Command>, events: Sender<Wor
                 continue;
             }
             Command::Library(_) => {
-                store.register_library_paths(&current_paths, chrono::Utc::now().timestamp())
-            }
-            Command::Played {
-                path,
-                played_at,
-                listened_seconds,
-            } => store.record_play(&path, played_at, listened_seconds),
-        };
-        if let Err(error) = result {
-            let _ = events.send(WorkerEvent::Error(error));
-            continue;
-        }
-        let snapshots = SmartPlaylist::ALL
-            .into_iter()
-            .map(|kind| {
-                store
-                    .smart_playlist(kind, &current_paths)
-                    .map(|paths| (kind, paths))
-            })
-            .collect::<Result<HashMap<_, _>, _>>();
-        match snapshots {
-            Ok(playlists) => {
-                if events.send(WorkerEvent::SmartPlaylists(playlists)).is_err() {
-                    return;
-                }
-            }
-            Err(error) => {
-                let _ = events.send(WorkerEvent::Error(error));
-            }
-        }
-    }
-}
-
-#[cfg(any(target_os = "ios", feature = "mobile"))]
-fn run_worker(database: PathBuf, receiver: Receiver<Command>, events: Sender<WorkerEvent>) {
-    let store = match StatisticsStore::open(&database) {
-        Ok(store) => store,
-        Err(error) => {
-            let _ = events.send(WorkerEvent::Error(error));
-            return;
-        }
-    };
-    match store.ratings() {
-        Ok(ratings) => {
-            let _ = events.send(WorkerEvent::RatingsLoaded(ratings));
-        }
-        Err(error) => {
-            let _ = events.send(WorkerEvent::Error(error));
-        }
-    }
-    let mut current_paths = Vec::new();
-    while let Ok(command) = receiver.recv() {
-        let result = match command {
-            Command::Shutdown => break,
-            Command::Rate {
-                path,
-                stars,
-                request,
-            } => {
-                let result = store.set_rating(&path, stars);
-                let _ = events.send(WorkerEvent::RatingSaved {
-                    path,
-                    stars,
-                    request,
-                    result,
-                });
-                continue;
-            }
-            Command::Library(paths) => {
-                current_paths = paths;
                 store.register_library_paths(&current_paths, chrono::Utc::now().timestamp())
             }
             Command::Played {
@@ -746,6 +680,20 @@ mod tests {
         assert_eq!(service.rate(&path, 5, 2), Err(2));
         service.shutdown();
     }
+
+    #[cfg(any(target_os = "ios", feature = "mobile"))]
+    #[test]
+    fn mobile_worker_stops_after_the_first_open_error() {
+        let directory = tempfile::tempdir().unwrap();
+        let (tx, rx) = mpsc::channel();
+        let (events, replies) = mpsc::channel();
+        tx.send(Command::Library(Vec::new())).unwrap();
+        tx.send(Command::Shutdown).unwrap();
+        run_worker(directory.path().to_owned(), rx, events);
+        assert!(matches!(replies.recv(), Ok(WorkerEvent::Error(_))));
+        assert!(replies.recv().is_err());
+    }
+
     #[cfg(not(any(target_os = "ios", feature = "mobile")))]
     mod desktop_tests {
         use super::*;

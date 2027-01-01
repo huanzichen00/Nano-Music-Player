@@ -4,8 +4,8 @@
 //! the controller. This component owns task receivers and their readiness rules.
 
 use crate::{
-    app::thumbnails::{self, ImportEvent, Prepared},
     library::{Track, playlists},
+    shared::thumbnails::{self, ImportEvent, Prepared},
 };
 use std::{
     path::PathBuf,
@@ -13,22 +13,23 @@ use std::{
     thread,
 };
 
+pub(super) enum StartupEvent {
+    Cached(Prepared<Vec<Track>>),
+    Error(String),
+    Complete,
+}
+
 pub(super) enum LoadEvent {
     Cached(Prepared<Vec<Track>>),
-    Refreshed {
-        original: Box<Track>,
-        prepared: Box<Prepared<Track>>,
-    },
     Error(String),
-    Complete {
-        missing_cached: bool,
-    },
+    Complete { missing_cached: bool },
 }
 
 pub(super) struct LibraryTasks {
     database: PathBuf,
-    loading: Option<Receiver<thumbnails::LoadEvent>>,
+    loading: Option<Receiver<StartupEvent>>,
     importing: Option<Receiver<ImportEvent>>,
+    import_picker_open: bool,
     ready: bool,
     refreshing: Option<Receiver<Result<Prepared<crate::library::refresh::Snapshot>, String>>>,
 }
@@ -44,10 +45,14 @@ impl LibraryTasks {
             // Migrate before the scanner's large metadata SELECT can hold a read
             // lock. A playlist error must not prevent music library publication.
             let _ = playlist_sender.send(playlists::load(&startup_database));
-            let loading = thumbnails::load(startup_database);
-            while let Ok(event) = loading.recv() {
-                if library_sender.send(event).is_err() {
-                    break;
+            match thumbnails::load(&startup_database) {
+                Ok(prepared) => {
+                    if library_sender.send(StartupEvent::Cached(prepared)).is_ok() {
+                        let _ = library_sender.send(StartupEvent::Complete);
+                    }
+                }
+                Err(error) => {
+                    let _ = library_sender.send(StartupEvent::Error(error));
                 }
             }
         });
@@ -56,6 +61,7 @@ impl LibraryTasks {
                 database,
                 loading: Some(library_receiver),
                 importing: None,
+                import_picker_open: false,
                 ready: false,
                 refreshing: None,
             },
@@ -68,6 +74,7 @@ impl LibraryTasks {
             return false;
         }
         self.importing = Some(thumbnails::import(self.database.clone(), title));
+        self.import_picker_open = true;
         true
     }
 
@@ -101,24 +108,21 @@ impl LibraryTasks {
         self.ready
     }
 
-    /// Consume at most one startup event, preserving bounded refresh backpressure
+    /// Consume at most one startup event, preserving bounded publication
     /// and the controller's existing amount of library work per UI poll.
     pub(super) fn poll_load(&mut self) -> Option<LoadEvent> {
         let result = self.loading.as_ref()?.try_recv();
         match result {
-            Ok(thumbnails::LoadEvent::Cached(prepared)) => {
+            Ok(StartupEvent::Cached(prepared)) => {
                 self.ready = true;
                 Some(LoadEvent::Cached(prepared))
             }
-            Ok(thumbnails::LoadEvent::Refreshed { original, prepared }) => {
-                Some(LoadEvent::Refreshed { original, prepared })
-            }
-            Ok(thumbnails::LoadEvent::Error(message)) => {
+            Ok(StartupEvent::Error(message)) => {
                 self.loading = None;
                 self.ready = true;
                 Some(LoadEvent::Error(message))
             }
-            Ok(thumbnails::LoadEvent::Complete) | Err(TryRecvError::Disconnected) => {
+            Ok(StartupEvent::Complete) | Err(TryRecvError::Disconnected) => {
                 self.loading = None;
                 let missing_cached = !self.ready;
                 self.ready = true;
@@ -129,21 +133,25 @@ impl LibraryTasks {
     }
 
     /// SelectionClosed and Completed may both be drained in one controller poll.
-    /// A disconnected import without completion retains the existing busy state.
-    pub(super) fn poll_import(&mut self) -> Option<ImportEvent> {
-        let event = self.importing.as_ref()?.try_recv().ok()?;
+    pub(super) fn poll_import(&mut self) -> Option<ImportUpdate> {
+        let event = match self.importing.as_ref()?.try_recv() {
+            Ok(event) => event,
+            Err(TryRecvError::Empty) => return None,
+            Err(TryRecvError::Disconnected) => {
+                ImportEvent::Completed(Err("Library import stopped unexpectedly".into()))
+            }
+        };
         if matches!(event, ImportEvent::Completed(_)) {
             self.importing = None;
         }
-        Some(event)
+        Some(ImportUpdate {
+            event,
+            picker_closed: std::mem::take(&mut self.import_picker_open),
+        })
     }
 
     #[cfg(test)]
-    pub(super) fn replace_loading(
-        &mut self,
-        receiver: Receiver<thumbnails::LoadEvent>,
-        ready: bool,
-    ) {
+    pub(super) fn replace_loading(&mut self, receiver: Receiver<StartupEvent>, ready: bool) {
         self.loading = Some(receiver);
         self.ready = ready;
     }
@@ -154,26 +162,29 @@ impl LibraryTasks {
     }
 }
 
+pub(super) struct ImportUpdate {
+    pub(super) event: ImportEvent,
+    pub(super) picker_closed: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::time::{Duration, Instant};
 
-    fn with_loading(receiver: Receiver<thumbnails::LoadEvent>) -> LibraryTasks {
+    fn with_loading(receiver: Receiver<StartupEvent>) -> LibraryTasks {
         LibraryTasks {
             database: PathBuf::new(),
             loading: Some(receiver),
             importing: None,
+            import_picker_open: false,
             ready: false,
             refreshing: None,
         }
     }
 
-    fn empty_cached(database: PathBuf) -> thumbnails::LoadEvent {
-        let loading = thumbnails::load(database);
-        let cached = loading.recv_timeout(Duration::from_secs(5)).unwrap();
-        assert!(matches!(cached, thumbnails::LoadEvent::Cached(_)));
-        cached
+    fn empty_cached(database: PathBuf) -> StartupEvent {
+        StartupEvent::Cached(thumbnails::load(&database).unwrap())
     }
 
     fn receive_load(tasks: &mut LibraryTasks) -> LoadEvent {
@@ -194,7 +205,7 @@ mod tests {
         let (sender, receiver) = mpsc::channel();
         let mut tasks = with_loading(receiver);
         sender.send(cached).unwrap();
-        sender.send(thumbnails::LoadEvent::Complete).unwrap();
+        sender.send(StartupEvent::Complete).unwrap();
         assert!(!tasks.ready());
         assert!(matches!(tasks.poll_load(), Some(LoadEvent::Cached(_))));
         assert!(tasks.ready());
@@ -218,7 +229,7 @@ mod tests {
             let (sender, receiver) = mpsc::channel();
             let mut tasks = with_loading(receiver);
             if explicit_completion {
-                sender.send(thumbnails::LoadEvent::Complete).unwrap();
+                sender.send(StartupEvent::Complete).unwrap();
             }
             drop(sender);
             assert!(matches!(
@@ -240,9 +251,9 @@ mod tests {
         assert!(tasks.poll_load().is_none());
         assert!(!tasks.ready());
         sender
-            .send(thumbnails::LoadEvent::Error("library failure".into()))
+            .send(StartupEvent::Error("library failure".into()))
             .unwrap();
-        sender.send(thumbnails::LoadEvent::Complete).unwrap();
+        sender.send(StartupEvent::Complete).unwrap();
         assert!(matches!(
             tasks.poll_load(),
             Some(LoadEvent::Error(message)) if message == "library failure"
@@ -279,27 +290,34 @@ mod tests {
         sender.send(ImportEvent::Completed(Ok(None))).unwrap();
         assert!(tasks.is_importing());
         assert!(matches!(
-            tasks.poll_import(),
+            tasks.poll_import().map(|update| update.event),
             Some(ImportEvent::SelectionClosed)
         ));
         assert!(tasks.is_importing());
         assert!(matches!(
-            tasks.poll_import(),
+            tasks.poll_import().map(|update| update.event),
             Some(ImportEvent::Completed(Ok(None)))
         ));
         assert!(!tasks.is_importing());
-        assert!(tasks.poll_import().is_none());
+        assert!(tasks.poll_import().map(|update| update.event).is_none());
     }
 
     #[test]
-    fn disconnected_import_retains_busy_state_and_completed_errors_clear_it() {
+    fn disconnected_import_reports_failure_once_and_clears_busy_state() {
         let (_loading_sender, loading) = mpsc::channel();
         let mut tasks = with_loading(loading);
         let (sender, importing) = mpsc::channel();
         tasks.importing = Some(importing);
-        drop(sender);
-        assert!(tasks.poll_import().is_none());
+        assert!(tasks.poll_import().map(|update| update.event).is_none());
         assert!(tasks.is_importing());
+        drop(sender);
+        assert!(matches!(
+            tasks.poll_import().map(|update| update.event),
+            Some(ImportEvent::Completed(Err(message)))
+                if message == "Library import stopped unexpectedly"
+        ));
+        assert!(!tasks.is_importing());
+        assert!(tasks.poll_import().map(|update| update.event).is_none());
 
         let (sender, importing) = mpsc::channel();
         tasks.importing = Some(importing);
@@ -307,10 +325,89 @@ mod tests {
             .send(ImportEvent::Completed(Err("import failure".into())))
             .unwrap();
         assert!(matches!(
-            tasks.poll_import(),
+            tasks.poll_import().map(|update| update.event),
             Some(ImportEvent::Completed(Err(message))) if message == "import failure"
         ));
         assert!(!tasks.is_importing());
+    }
+
+    #[test]
+    fn an_import_counts_only_available_tracks_after_an_earlier_removal() {
+        use crate::{app::controller::Controller, library::scanner, ui::AppWindow};
+        i_slint_backend_testing::init_no_event_loop();
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().join("music");
+        std::fs::create_dir(&root).unwrap();
+        for name in ["old.wav", "new.wav"] {
+            std::fs::copy(
+                concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/quiet.wav"),
+                root.join(name),
+            )
+            .unwrap();
+        }
+        let database = directory.path().join("library.sqlite3");
+        let mut scan = scanner::scan_folders(&database, &[root]).unwrap();
+        let old = scan.tracks.pop().unwrap();
+        let mut controller = Controller::new(directory.path().into());
+        controller.state.merge_library(vec![old.clone()]);
+        controller.state.mark_track_available(&old.path, false);
+        let (sender, receiver) = mpsc::channel();
+        controller.library_tasks.importing = Some(receiver);
+        scan.warnings.push("skipped".into());
+        let prepared = Prepared {
+            value: scan,
+            previews: thumbnails::load(&database).unwrap().previews,
+        };
+        sender
+            .send(ImportEvent::Completed(Ok(Some(prepared))))
+            .unwrap();
+        controller.poll_library_imports(&AppWindow::new().unwrap());
+        assert_eq!(controller.state.tracks.len(), 2);
+        use crate::app::i18n::{Language, notice};
+        let message = &controller.state.notice;
+        assert_eq!(message, "1 song in library · 1 file skipped");
+        assert_eq!(
+            notice(Language::SimplifiedChinese, message),
+            "1 首歌曲 · 跳过 1 个文件"
+        );
+        assert_eq!(
+            notice(Language::Japanese, message),
+            "1 曲 · 1 個のファイルをスキップ"
+        );
+    }
+
+    #[test]
+    fn import_completion_releases_only_the_picker_owned_by_that_import() {
+        use crate::{app::controller::Controller, ui::AppWindow};
+        i_slint_backend_testing::init_no_event_loop();
+        let directory = tempfile::tempdir().unwrap();
+        let ui = AppWindow::new().unwrap();
+        let mut controller = Controller::new(directory.path().into());
+        for selection_closed in [false, true] {
+            for disconnected in [false, true] {
+                let (sender, receiver) = mpsc::channel();
+                controller.library_tasks.importing = Some(receiver);
+                controller.library_tasks.import_picker_open = true;
+                controller.state.importing = true;
+                controller.dialog_open = true;
+                if selection_closed {
+                    sender.send(ImportEvent::SelectionClosed).unwrap();
+                    controller.poll_library_imports(&ui);
+                    assert!(!controller.dialog_open);
+                    assert!(controller.state.importing);
+                    controller.dialog_open = true; // Another picker owns the gate now.
+                }
+                if !disconnected {
+                    sender.send(ImportEvent::Completed(Ok(None))).unwrap();
+                }
+                drop(sender);
+                controller.poll_library_imports(&ui);
+                assert_eq!(controller.dialog_open, selection_closed);
+                assert!(!controller.state.importing);
+                assert!(!controller.library_tasks.is_importing());
+                assert!(!controller.library_tasks.import_picker_open);
+            }
+        }
     }
 
     #[test]

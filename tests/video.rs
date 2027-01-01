@@ -25,6 +25,28 @@ fn video(name: &str, aspect: f64) -> Video {
 }
 
 #[test]
+fn batch_import_reuses_video_slots_and_applies_the_last_update_for_each_path() {
+    let mut state = State::default();
+    state.merge_videos(vec![video("Playing", 1.0), video("Other", 1.0)]);
+    state.start_video(0);
+    let generation = state.video_generation;
+    state.video_position = 7.0;
+    let mut batch: Vec<_> = (0..5_000).map(|id| video(&id.to_string(), 1.0)).collect();
+    batch.push(video("Playing", 2.0));
+    batch.push(video("0", 3.0));
+    batch.push(video("Playing", 4.0));
+    state.merge_videos(batch);
+    assert_eq!(state.videos.len(), 5_002);
+    assert_eq!(state.video_current, Some(0));
+    assert_eq!(state.video_generation, generation);
+    assert_eq!(state.video_position, 7.0);
+    assert_eq!(state.videos[0].display_aspect, 4.0);
+    assert_eq!(state.videos[1].title, "Other");
+    assert_eq!(state.videos[2].display_aspect, 3.0);
+    assert_eq!(state.videos[5_001].title, "4999");
+}
+
+#[test]
 fn rotation_tracks_display_aspect_and_navigation_without_changing_music_or_zoom() {
     let mut state = State::default();
     state.merge_library(vec![Track {

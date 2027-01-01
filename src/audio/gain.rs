@@ -1,5 +1,11 @@
 //! ReplayGain parsing and per-sample gain processing for the Rodio pipeline.
 
+use lofty::{
+    config::ParseOptions,
+    file::{TaggedFile, TaggedFileExt},
+    probe::Probe,
+    tag::ItemKey,
+};
 use rodio::Source;
 use std::{path::Path, time::Duration};
 
@@ -40,19 +46,29 @@ pub struct ReplayGainInfo {
     pub album_peak: Option<f32>,
 }
 
+pub(super) fn read_audio_tags(path: &Path) -> Option<TaggedFile> {
+    Probe::open(path)
+        .ok()?
+        .options(
+            ParseOptions::new()
+                .read_properties(false)
+                .read_cover_art(false),
+        )
+        .read()
+        .ok()
+}
+
 impl ReplayGainInfo {
     /// Read standard ReplayGain tags using the already-present Lofty dependency.
     /// Missing, malformed, or unreadable metadata always falls back to unity gain.
     pub fn read(path: &Path) -> Self {
-        use lofty::{config::ParseOptions, file::TaggedFileExt, probe::Probe, tag::ItemKey};
+        read_audio_tags(path)
+            .as_ref()
+            .map(Self::from_tags)
+            .unwrap_or_default()
+    }
 
-        let Ok(file) = Probe::open(path).and_then(|probe| {
-            probe
-                .options(ParseOptions::new().read_properties(false))
-                .read()
-        }) else {
-            return Self::default();
-        };
+    pub(super) fn from_tags(file: &TaggedFile) -> Self {
         // A file may carry ordinary metadata in its primary tag and ReplayGain
         // in a secondary APE/ID3 tag. Prefer the primary value when it is valid.
         let number = |key: ItemKey| {
@@ -132,6 +148,10 @@ pub struct GainSource<S> {
 }
 
 impl<S> GainSource<S> {
+    pub(crate) fn inner(&self) -> &S {
+        &self.inner
+    }
+
     pub(crate) fn processing(&self) -> (f32, bool) {
         (self.gain, self.prevent_clipping)
     }

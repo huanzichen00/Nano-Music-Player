@@ -1,7 +1,10 @@
+import { LyricHighlight, LyricText } from "lyric-text.slint";
+import { DesktopStyle } from "desktop-surfaces.slint";
 import { ElasticFlickable } from "overscroll.slint";
 import { BackScroll } from "back-scroll.slint";
 import { IconButton, NanoSlider } from "components.slint";
 import { I18n } from "i18n.slint";
+import { PracticeMarkerRow, PracticeCountdown } from "practice.slint";
 
 // Wrap only artwork/text, keeping seek and volume drags outside the recognizer.
 component PlaybackBackArea inherits SwipeGestureHandler {
@@ -41,6 +44,16 @@ component PlaybackBackArea inherits SwipeGestureHandler {
 }
 
 export component NowPlayingView inherits Rectangle {
+    // Desktop opts in; the shared mobile player keeps its existing controls.
+    in property <bool> practice-available: false;
+    in property <bool> netease-mode: false;
+    callback annotation-requested(bool);
+    in property <bool> practice-enabled: false;
+    in property <bool> practice-pending: false;
+    in property <int> practice-countdown;
+    callback practice-cancel-requested;
+    in property <[PracticeMarkerRow]> practice-markers;
+    callback practice-requested;
     in property <int> navigation-generation;
     in property <bool> spoken-mode: false;
     in property <string> spoken-speed: "1X";
@@ -58,6 +71,7 @@ export component NowPlayingView inherits Rectangle {
     in property <float> volume;
     in property <bool> muted;
     in property <float> progress;
+    in property <float> duration-seconds;
     in property <string> elapsed;
     in property <string> duration;
     in property <string> track-count;
@@ -72,6 +86,7 @@ export component NowPlayingView inherits Rectangle {
     in property <[string]> translated-lines;
     in property <bool> translation-visible;
     in property <int> active-lyric;
+    in property <LyricHighlight> lyric-highlight;
     in-out property <length> lyric-scroll-y;
     out property <length> lyric-content-height: 0px;
     callback activated(int);
@@ -98,7 +113,7 @@ export component NowPlayingView inherits Rectangle {
     changed navigation-enabled => { if root.navigation-enabled { root.lyric-following = true; root.follow-lyric(); } }
     changed overlay-visible => { if root.overlay-visible { root.lyric-following = true; root.follow-lyric(); } }
     changed lyrics-visible => { if root.lyrics-visible { root.lyric-following = true; root.follow-lyric(); } }
-    background: #13141a;
+    background: DesktopStyle.black-mode ? black : #13141a;
 
     // The title strip, full-width cover and transport follow the seventh-generation nano.
     PlaybackBackArea {
@@ -106,16 +121,23 @@ export component NowPlayingView inherits Rectangle {
         s: root.s; enabled: root.navigation-enabled;
         back => { root.back(); }
         Rectangle {
-            background: @linear-gradient(180deg, #454650, #292b34 50%, #181a23);
+            background: DesktopStyle.black-mode ? black : @linear-gradient(180deg, #454650, #292b34 50%, #181a23);
             Rectangle { x: 0px; y: 0px; width: parent.width; height: 1px * root.s; background: #ffffff15; }
-            Text { x: 10px * root.s; y: 3px * root.s; width: parent.width - 20px * root.s; height: 15px * root.s; text: root.has-track ? root.artist : "iPod nano"; color: #e7e8ee; horizontal-alignment: center; font-size: 12px * root.s; font-weight: 600; overflow: elide; }
+            // Reserve equal gutters so the trailing Practice button never shifts the artist.
+            Text { x: (root.practice-available && !root.spoken-mode ? 56px : 10px) * root.s; y: 3px * root.s; width: parent.width - 2 * self.x; height: 15px * root.s; text: root.has-track ? root.artist : "iPod nano"; color: #e7e8ee; horizontal-alignment: center; font-size: 12px * root.s; font-weight: 600; overflow: elide; }
             Text { x: 8px * root.s; y: 18px * root.s; width: parent.width - 16px * root.s; height: 19px * root.s; text: root.has-track ? root.title : I18n.tr("No song selected"); color: white; horizontal-alignment: center; font-size: 15px * root.s; font-weight: 700; overflow: elide; }
             Text { x: 10px * root.s; y: 37px * root.s; width: parent.width - 20px * root.s; height: 15px * root.s; text: root.has-track ? root.album : I18n.tr("Choose a song from Music"); color: #e7e8ee; horizontal-alignment: center; font-size: 11px * root.s; font-weight: 600; overflow: elide; }
         }
     }
+    if root.practice-available && !root.spoken-mode: Rectangle {
+        x: parent.width - 50px * root.s; y: 1px * root.s; width: 46px * root.s; height: 15px * root.s;
+        border-radius: 4px * root.s; background: root.practice-enabled ? #28577e : #ffffff18;
+        Text { text: I18n.tr("Practice"); font-size: 9px * root.s; font-weight: 600; color: root.practice-enabled ? #b8eaff : #e7e8ee; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
+        TouchArea { enabled: root.navigation-enabled; mouse-cursor: pointer; accessible-role: button; accessible-label: I18n.tr("Practice Mode"); clicked => { root.practice-requested(); } }
+    }
     art := Rectangle {
         y: 56px * root.s; width: root.width; height: root.height - 56px * root.s - 110px * root.s; clip: true;
-        background: @linear-gradient(180deg, #30333d, #161820);
+        background: DesktopStyle.black-mode ? black : @linear-gradient(180deg, #30333d, #161820);
         if root.artwork.width > 0: Image { x: 0px; y: 0px; width: parent.width; height: parent.height; source: root.artwork; image-fit: contain; }
         if root.artwork.width == 0: Image {
             x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
@@ -128,30 +150,83 @@ export component NowPlayingView inherits Rectangle {
             TouchArea { clicked => { root.toggle-overlay(); } }
         }
         if root.overlay-visible || (root.selection-visible && root.selected >= 4): Rectangle {
-            background: root.lyrics-visible ? #151b2e88 : transparent;
+            background: !root.lyrics-visible ? transparent : DesktopStyle.black-mode ? #000b : root.netease-mode ? #0b1426b8 : #151b2e88;
             // Playback position sits over the cover, above the secondary controls.
             Rectangle {
                 x: 0px; y: 0px; width: parent.width; height: 60px * root.s; background: @linear-gradient(180deg, #d7daed88, #8a92b655);
                 Text { x: 9px * root.s; y: 7px * root.s; width: 54px * root.s; height: 18px * root.s; text: root.elapsed; font-size: 12px * root.s; font-weight: 700; color: white; }
-                Text { x: 60px * root.s; y: 3px * root.s; width: parent.width - 120px * root.s; height: 18px * root.s; text: root.track-count; font-size: 11px * root.s; font-weight: 600; horizontal-alignment: center; color: white; }
+                if seek-slider.previewing && root.duration-seconds > 0: Rectangle {
+                    x: (parent.width - self.width) / 2; y: 3px * root.s;
+                    width: 82px * root.s; height: 21px * root.s;
+                    background: #111b30e6; border-radius: 8px * root.s;
+                    private property <int> target: floor(root.duration-seconds * seek-slider.preview-value);
+                    Text {
+                        text: floor(parent.target / 60) + ":" + (mod(parent.target, 60) < 10 ? "0" : "") + mod(parent.target, 60);
+                        color: #a4efff; font-size: 13px * root.s; font-weight: 700;
+                        horizontal-alignment: center; vertical-alignment: center;
+                    }
+                }
+                if seek-slider.previewing && root.duration-seconds > 0: Rectangle {
+                    x: seek-slider.x + seek-slider.handle-center(seek-slider.preview-value) - self.width / 2;
+                    y: 24px * root.s; width: 3px * root.s; height: 6px * root.s;
+                    background: #a4efff; border-radius: 1px * root.s;
+                }
+                Text { visible: !seek-slider.previewing || root.duration-seconds <= 0; x: 60px * root.s; y: 3px * root.s; width: parent.width - 120px * root.s; height: 18px * root.s; text: root.track-count; font-size: 11px * root.s; font-weight: 600; horizontal-alignment: center; color: white; }
                 Text { x: parent.width - 63px * root.s; y: 7px * root.s; width: 54px * root.s; height: 18px * root.s; text: root.duration; horizontal-alignment: right; font-size: 12px * root.s; font-weight: 700; color: white; }
-                NanoSlider { x: 11px * root.s; y: 28px * root.s; width: parent.width - 22px * root.s; s: root.s; touch-mode: root.touch-mode; handle-size: 20px * root.s; value: root.progress; enabled: root.has-track; changed(value) => { root.seek-changed(value); } }
+                for point in root.practice-markers: Rectangle {
+                    visible: root.practice-available && root.practice-enabled;
+                    x: seek-slider.x + seek-slider.handle-center(point.progress) - self.width / 2;
+                    y: 51px * root.s; width: 2px * root.s; height: 6px * root.s;
+                    background: #94eeff;
+                }
+                seek-slider := NanoSlider { x: 11px * root.s; y: 28px * root.s; width: parent.width - 22px * root.s; s: root.s; touch-mode: root.touch-mode; handle-size: 20px * root.s; value: root.progress; enabled: root.has-track; changed(value) => { root.seek-changed(value); } }
             }
             Rectangle {
                 x: 0px; y: 60px * root.s; width: parent.width; height: 42px * root.s;
                 background: @linear-gradient(180deg, #171d3655, #171d3622);
                 for control[index] in [
-                    {icon: @image-url("../assets/icons/repeat.svg"), action: 5, active: root.repeat-mode != "Off"},
-                    {icon: @image-url("assets/genius.svg"), action: 7, active: false},
-                    {icon: @image-url("../assets/icons/shuffle.svg"), action: 4, active: root.shuffle},
-                    {icon: @image-url("../assets/icons/track-list.svg"), action: 6, active: false},
+                    {icon: @image-url("../assets/icons/repeat.svg"), desktop-slot: 0, cloud-slot: 0, action: 5, active: root.repeat-mode != "Off"},
+                    {icon: @image-url("assets/genius.svg"), desktop-slot: 2, cloud-slot: -1, action: 7, active: false},
+                    {icon: @image-url("../assets/icons/shuffle.svg"), desktop-slot: 1, cloud-slot: 1, action: 4, active: root.shuffle},
+                    {icon: @image-url("../assets/icons/track-list.svg"), desktop-slot: 3, cloud-slot: 4, action: 6, active: false},
                 ]: IconButton {
-                    visible: !root.spoken-mode;
-                    x: index * parent.width / 4; width: parent.width / 4; height: parent.height;
+                    visible: !root.spoken-mode && (!root.netease-mode || control.cloud-slot >= 0);
+                    // Preserve the original touch layout. On desktop group repeat and shuffle.
+                    x: (root.netease-mode ? control.cloud-slot : root.touch-mode ? index
+                        : control.desktop-slot) * self.width;
+                    width: parent.width / (root.netease-mode ? 5 : 4); height: parent.height;
                     s: root.s; flat: true; icon-size: 27px * root.s;
                     selected: root.selection-visible && root.selected == control.action;
                     active: control.active; icon: control.icon;
                     clicked => { if control.action == 7 { root.genius-requested(); } else { root.activated(control.action); } }
+                }
+                if root.netease-mode: Rectangle {
+                    x: parent.width * 2 / 5; width: parent.width * 2 / 5; height: parent.height;
+                    for label[index] in [I18n.tr("Trans."), I18n.tr("Romaji")]: annotation-button := Rectangle {
+                        x: index * self.width; width: parent.width / 2; height: parent.height;
+                        property <bool> focused-by-key: root.selection-visible && root.selected == 7 + index;
+                        property <bool> active: root.lyrics-visible && (index == 0 ? root.translation-visible : root.romaji-visible);
+                        property <color> accent: index == 0 ? #ffe4ad : #c9ecff;
+                        accessible-role: button;
+                        accessible-label: index == 0 ? I18n.tr("Show / Hide Translation") : I18n.tr("Show / Hide Romaji");
+                        accessible-action-default => { root.annotation-requested(index == 0); }
+                        Rectangle {
+                            x: 2px * root.s; y: 10px * root.s; width: parent.width - 4px * root.s; height: 22px * root.s;
+                            border-radius: 6px * root.s;
+                            background: parent.active ? parent.accent : touch.has-hover ? #475870 : #152136bb;
+                            border-color: parent.focused-by-key ? #65b9ff : parent.active ? parent.accent : #ffffff65;
+                            border-width: (parent.focused-by-key ? 2px : 1px) * root.s;
+                            Text {
+                                text: label; color: annotation-button.active ? #182138 : white;
+                                font-size: 10px * root.s; font-weight: 600;
+                                horizontal-alignment: center; vertical-alignment: center;
+                            }
+                        }
+                        touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.annotation-requested(index == 0); }
+                        }
+                    }
                 }
                 if root.spoken-mode: Rectangle {
                     for control[index] in [
@@ -217,7 +292,7 @@ export component NowPlayingView inherits Rectangle {
                         property <string> secondary-line: root.translation-visible
                             ? (index < root.translated-lines.length ? root.translated-lines[index] : "")
                             : (root.romaji-visible && index < root.romaji-lines.length ? root.romaji-lines[index] : "");
-                        min-height: max(32px * root.s, lyric-text.preferred-height + (self.secondary-line != "" ? secondary-text.preferred-height + 3px * root.s : 0px) + 10px * root.s);
+                        min-height: max(32px * root.s, lyric-text.height + (self.secondary-line != "" ? secondary-text.preferred-height + 3px * root.s : 0px) + 10px * root.s);
                         property <bool> active: root.active-lyric == index;
                         property <int> lyric-generation: root.lyric-generation;
                         property <length> active-scroll-y: max(min(0px, lyrics-scroll.height - words.preferred-height), min(0px, 32px * root.s - self.y));
@@ -235,15 +310,15 @@ export component NowPlayingView inherits Rectangle {
                         accessible-item-selected: self.active;
                         background: self.active ? #ffffff22 : transparent;
                         if self.active: Rectangle { x: 0px; width: 3px * root.s; height: parent.height; background: #b8eaff; }
-                        lyric-text := Text {
+                        lyric-text := LyricText {
                             x: 10px * root.s; y: 5px * root.s; width: parent.width - 20px * root.s;
-                            text: line; color: parent.active ? white : #c4c9d4;
-                            font-weight: parent.active ? 700 : 600; font-size: 13px * root.s; wrap: word-wrap;
-                            horizontal-alignment: left;
+                            text: line; text-color: parent.active ? white : #c4c9d4;
+                            font-weight: parent.active ? 700 : 600; font-size: 13px * root.s;
+                            active: parent.active; highlight: root.lyric-highlight;
                         }
                         secondary-text := Text {
                             visible: parent.secondary-line != "";
-                            x: 10px * root.s; y: lyric-text.y + lyric-text.preferred-height + 3px * root.s;
+                            x: 10px * root.s; y: lyric-text.y + lyric-text.height + 3px * root.s;
                             width: parent.width - 20px * root.s;
                             text: parent.secondary-line;
                             color: root.translation-visible ? (parent.active ? #ffe4ad : #f0d5a4) : (parent.active ? #c9ecff : #d0d8e7);
@@ -257,9 +332,14 @@ export component NowPlayingView inherits Rectangle {
             }
         }
     }
+    if root.practice-available && root.practice-pending: PracticeCountdown {
+        x: (root.width - self.width) / 2; y: art.y + (art.height - self.height) / 2;
+        s: root.s; countdown: root.practice-countdown; enabled: root.navigation-enabled;
+        cancel => { root.practice-cancel-requested(); }
+    }
     Rectangle {
         y: art.y + art.height; height: root.height - self.y;
-        background: @linear-gradient(180deg, #444650 0%, #262936 48%, #131620 51%, #080b13 100%);
+        background: DesktopStyle.black-mode ? black : @linear-gradient(180deg, #444650 0%, #262936 48%, #131620 51%, #080b13 100%);
         Rectangle { x: 0px; y: 0px; width: parent.width; height: 1px * root.s; background: #d3d9f466; }
         for separator in 2: Rectangle { x: (separator + 1) * 80px * root.s; y: 7px * root.s; width: 1px * root.s; height: 61px * root.s; background: @linear-gradient(180deg, #ffffff22, #ffffff08); }
         for icon[index] in [@image-url("../assets/icons/previous.svg"), root.playing ? @image-url("../assets/icons/pause.svg") : @image-url("../assets/icons/play.svg"), @image-url("../assets/icons/next.svg")]: IconButton {

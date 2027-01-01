@@ -1,0 +1,69 @@
+export global EditorKeys {
+    in property <bool> enabled;
+    in property <bool> control-is-meta;
+    pure callback destination(string, int, string) -> int;
+}
+
+// Keep the candidate local to this editor. In particular, a quick jk must
+// never submit an intermediate search or invalidate a podcast preview.
+export component VimInput inherits TextInput {
+    in property <bool> vim-enabled: true;
+    callback normal;
+    callback committed;
+    private property <string> before;
+    private property <string> candidate;
+    private property <int> cursor;
+    private property <int> anchor;
+
+    function reset() {
+        chord.stop();
+        root.before = "";
+        root.candidate = "";
+    }
+    public function flush() {
+        if chord.running {
+            let changed = root.text == root.candidate;
+            root.reset();
+            if changed { root.committed(); }
+        }
+    }
+    chord := Timer {
+        running: false; interval: 250ms;
+        triggered => { root.flush(); }
+    }
+    changed has-focus => { if !root.has-focus { root.flush(); } }
+    edited => {
+        if chord.running { root.candidate = root.text; }
+        else { root.committed(); }
+    }
+    key-pressed(event) => {
+        let plain = root.vim-enabled && !event.repeat && !event.modifiers.shift
+            && !event.modifiers.alt && !event.modifiers.control && !event.modifiers.meta;
+        if plain && event.text == "k" && chord.running && root.text == root.candidate
+            && root.cursor-position-byte-offset == min(root.cursor, root.anchor) + 1
+            && root.anchor-position-byte-offset == root.cursor-position-byte-offset {
+            root.text = root.before;
+            root.set-selection-offsets(root.anchor, root.cursor);
+            root.reset();
+            root.normal();
+            return accept;
+        }
+        root.flush();
+        let ctrl = EditorKeys.control-is-meta
+            ? event.modifiers.meta && !event.modifiers.control
+            : event.modifiers.control && !event.modifiers.meta;
+        if EditorKeys.enabled && ctrl && !event.modifiers.alt && !event.modifiers.shift
+            && (event.text == "a" || event.text == "e" || event.text == "b" || event.text == "f") {
+            let pos = EditorKeys.destination(root.text, root.cursor-position-byte-offset, event.text);
+            root.set-selection-offsets(pos, pos);
+            return accept;
+        }
+        if plain && event.text == "j" {
+            root.before = root.text;
+            root.cursor = root.cursor-position-byte-offset;
+            root.anchor = root.anchor-position-byte-offset;
+            chord.start();
+        }
+        reject
+    }
+}

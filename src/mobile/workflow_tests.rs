@@ -48,7 +48,7 @@ fn play_and_song_selection_recover_without_an_interruption_end_and_report_real_d
     // Removing the scanned fixture makes decoding fail before any real device
     // opens, and lets this verify Error vs an indefinitely deferred Loading.
     std::fs::remove_file(audio).unwrap();
-    controller.playback.select(0, vec![0]);
+    controller.playback.select_at(0, vec![0]);
     controller
         .playback
         .progress(controller.playback.session, PlaybackStatus::Playing, 23.5);
@@ -66,7 +66,7 @@ fn play_and_song_selection_recover_without_an_interruption_end_and_report_real_d
     assert!(!controller.notice.is_empty());
 
     controller.native_event(&ui, Event::InterruptionBegan { epoch: 2 });
-    controller.select(&ui, 0, vec![0], false);
+    controller.select_at(&ui, 0, vec![0]);
     assert!(!controller.playback.interrupted());
     assert!(controller.deferred_load.is_none());
     pump_until(&mut controller, &ui, |c, _| {
@@ -121,11 +121,16 @@ fn playlist_edit_lyric_save_rating_and_delete_survive_a_real_controller_restart(
     controller.navigate(&ui, Page::Lyrics(0));
     controller.annotation_command(&ui, "lyric-edit");
     assert!(ui.get_lyric_editor_open());
-    let source = "[00:01.250]First line\n[00:02.500]中文 日本語";
+    let source = "[00:00.000]<00:00.000>First <00:00.050>line\n[00:02.500]中文 日本語";
     ui.set_lyric_editor_text(source.into());
     controller.lyric_editor_command(&ui, "save");
     pump_until(&mut controller, &ui, |_, ui| !ui.get_lyric_editor_open());
     assert_eq!(controller.tracks[0].lyrics, Lyrics::parse(source));
+    controller.playback.current = Some(0);
+    controller.playback.position = 0.05;
+    controller.present_track(&ui);
+    controller.present(&ui);
+    assert_eq!(ui.get_lyric_highlight().current, "line");
     controller.rate_track(&ui, 5);
     drop(controller);
 
@@ -266,4 +271,106 @@ fn album_and_artist_thumbnails_decode_into_existing_rows_without_resetting_navig
         assert_eq!(ui.get_screen(), 8);
         assert_eq!(ui.get_rows().row_data(0).unwrap().artwork.size().width, 192);
     }
+}
+
+#[test]
+fn refresh_remaps_the_active_duplicate_and_keeps_the_playback_session() {
+    use crate::library::{Track, scanner::ScanResult};
+    slint::platform::set_platform(Box::new(i_slint_backend_testing::TestingBackend::new(
+        Default::default(),
+    )))
+    .unwrap();
+    let ui = MobileWindow::new().unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let mut c = Controller::new(Storage::new(directory.path().into()).unwrap()).unwrap();
+    pump_until(&mut c, &ui, |c, _| c.job.is_none());
+    let track = |name: &str| Track {
+        path: directory.path().join(name),
+        title: name.into(),
+        artist: String::new(),
+        album: String::new(),
+        genre: String::new(),
+        number: 0,
+        duration: 60.0,
+        artwork: Vec::new(),
+        lyrics: Default::default(),
+    };
+    c.tracks = ["a", "b", "c", "gone"].map(track).into();
+    let load = c.playback.select_at(0, vec![0, 3, 1, 0, 2]);
+    c.playback.shuffle = true;
+    c.playback.queue =
+        crate::audio::queue::Queue::from_permutation(&[2, 0, 3, 1, 0], vec![1, 2, 3, 4, 0], 3);
+    c.playback.position = 14.0;
+    c.deferred_load = Some(load);
+    let scan = |names: &[&str]| ScanResult {
+        tracks: names.iter().map(|name| track(name)).collect(),
+        warnings: Vec::new(),
+        roots: Vec::new(),
+    };
+    c.library_loaded(&ui, scan(&["new", "c", "a", "b"]));
+    assert_eq!(c.playback.session, load.session);
+    assert_eq!(c.playback.position, 14.0);
+    assert_eq!(c.playback.current, Some(2));
+    assert_eq!(c.deferred_load.unwrap().track, 2);
+    assert_eq!(c.playback.queue.order, [2, 3, 2, 1]);
+    assert_eq!(c.playback.queue.position, 2);
+    assert_eq!(c.playback.successor(), Some((3, 1)));
+    c.playback.toggle_shuffle();
+    assert_eq!(c.playback.queue.order, [1, 2, 3, 2]);
+    assert_eq!(c.playback.queue.position, 3);
+    assert_eq!(c.playback.successor(), None);
+    c.library_loaded(&ui, scan(&["new", "c"]));
+    assert!(c.playback.current.is_none());
+    assert!(c.playback.queue.order.is_empty());
+    assert!(c.deferred_load.is_none());
+}
+
+#[test]
+fn tapping_the_last_duplicate_plays_and_marks_only_that_row() {
+    use crate::shared::navigation::Filter;
+    use slint::Model;
+    slint::platform::set_platform(Box::new(i_slint_backend_testing::TestingBackend::new(
+        Default::default(),
+    )))
+    .unwrap();
+    let ui = MobileWindow::new().unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let storage = Storage::new(directory.path().into()).unwrap();
+    let audio = storage.music_dir().join("Repeated.wav");
+    std::fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/quiet.wav"),
+        &audio,
+    )
+    .unwrap();
+    let mut c = Controller::new(storage).unwrap();
+    pump_until(&mut c, &ui, |c, _| c.tracks.len() == 1);
+    std::fs::remove_file(&audio).unwrap(); // Avoid opening an audio device.
+    c.saved_playlists = vec![playlists::Playlist {
+        id: 9,
+        name: "Mix".into(),
+        tracks: vec![audio.clone(), directory.path().join("missing.wav"), audio],
+    }];
+    c.navigate(
+        &ui,
+        Page::Songs(Filter::Playlist {
+            id: 9,
+            name: "Mix".into(),
+        }),
+    );
+    c.activate(&ui, 3);
+    assert_eq!(c.playback.queue.order, [0, 0]);
+    assert_eq!(c.playback.queue.position, 1);
+    assert_eq!(c.playback.successor(), None);
+    c.playback.toggle_shuffle();
+    c.navigation.back();
+    c.rebuild_rows(&ui);
+    assert_eq!(ui.get_selected(), 3);
+    assert_ne!(ui.get_rows().row_data(2).unwrap().icon, 8);
+    assert_eq!(ui.get_rows().row_data(3).unwrap().icon, 8);
+
+    c.playback.toggle_shuffle();
+    c.activate(&ui, 1); // Shuffle the visible playlist.
+    assert!(c.playback.shuffle);
+    assert_eq!(c.playback.queue.position, 0);
+    assert_eq!(c.playback.successor(), Some((1, 0)));
 }

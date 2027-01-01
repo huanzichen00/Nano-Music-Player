@@ -263,6 +263,8 @@ fn slint_key_text_is_normalized_without_accepting_unknown_or_multiple_characters
         ("m", Key::Letter('m')),
         ("1", Key::Digit('1')),
         ("+", Key::Plus),
+        ("【", Key::Character('[')),
+        ("】", Key::Character(']')),
         ("=", Key::Equals),
         ("-", Key::Minus),
         (" ", Key::Space),
@@ -279,7 +281,8 @@ fn slint_key_text_is_normalized_without_accepting_unknown_or_multiple_characters
 fn native_primary_modifier_and_other_modifiers_match_exactly() {
     let dispatcher = Dispatcher::new(Keymap::default());
     // Slint supplies the platform's Command/Control equivalent as `primary`.
-    // Physical secondary, Alt and Shift must never accidentally trigger those bindings.
+    // Extra modifiers must not trigger simpler bindings. Primary+Alt+M has
+    // its own practice-marker action and must match only that exact chord.
     for mask in 0..16 {
         let modifiers = Modifiers {
             primary: mask & 1 != 0,
@@ -294,10 +297,12 @@ fn native_primary_modifier_and_other_modifiers_match_exactly() {
             ),
             if mask == 0 {
                 Dispatch::Action(Action::ToggleMute)
+            } else if mask == 5 {
+                Dispatch::Action(Action::PracticeAddMarker)
             } else {
                 Dispatch::Ignored
             },
-            "mute modifiers {modifiers:?}"
+            "M modifiers {modifiers:?}"
         );
         assert_eq!(
             dispatcher.dispatch(
@@ -329,6 +334,8 @@ fn native_primary_modifier_and_other_modifiers_match_exactly() {
             ),
             if mask == 1 || mask == 9 {
                 Dispatch::Action(Action::ZoomIn)
+            } else if mask == 0 {
+                Dispatch::Action(Action::VolumeUp)
             } else {
                 Dispatch::Ignored
             },
@@ -384,12 +391,12 @@ fn held_keys_repeat_movement_volume_and_seek_but_consume_toggle_and_activation_r
         (
             Surface::NowPlayingVolume,
             Key::Left,
-            Dispatch::Action(Action::VolumeDown),
+            Dispatch::Action(Action::SeekBackward),
         ),
         (
             Surface::NowPlayingVolume,
             Key::Right,
-            Dispatch::Action(Action::VolumeUp),
+            Dispatch::Action(Action::SeekForward),
         ),
     ] {
         assert_eq!(dispatch(key, Modifiers::default(), true, surface), expected);
@@ -421,8 +428,8 @@ fn left_and_right_follow_the_current_surface_without_remapping_track_shortcuts()
         ),
         (
             Surface::NowPlayingVolume,
-            Dispatch::Action(Action::VolumeDown),
-            Dispatch::Action(Action::VolumeUp),
+            Dispatch::Action(Action::SeekBackward),
+            Dispatch::Action(Action::SeekForward),
         ),
     ] {
         assert_eq!(
@@ -619,13 +626,16 @@ fn configurable_keymaps_round_trip_and_replace_defaults() {
     };
     fs::write(&path, serde_json::to_vec_pretty(&custom).unwrap()).unwrap();
     let loaded = Keymap::load_or_create(&path).unwrap();
-    assert_eq!(loaded.version, 7);
+    assert_eq!(loaded.version, created.version);
     assert_eq!(&loaded.bindings[..custom.bindings.len()], custom.bindings);
     for action in [
         Action::ToggleTranslation,
         Action::DeviceInformation,
         Action::TrackDetails,
-    ] {
+    ]
+    .into_iter()
+    .chain(Action::PRACTICE.iter().copied())
+    {
         assert!(
             loaded
                 .bindings
@@ -914,7 +924,70 @@ fn queued_missing_track_is_skipped_and_restoration_keeps_its_slot() {
 }
 
 #[test]
-fn library_hierarchy_filters_same_named_albums_by_artist_and_searches_metadata() {
+fn play_without_a_queue_starts_at_an_available_track() {
+    let mut state = music_state();
+    state.mark_track_available(&state.tracks[0].path.clone(), false);
+    assert!(matches!(
+        state.apply(Action::TogglePlay).as_slice(),
+        [Effect::Audio(AudioCommand::Load { id: 1, .. })]
+    ));
+    assert_eq!(state.queue.current(), state.current);
+    assert_eq!(state.gapless_successor().map(|(_, id)| id), Some(2));
+}
+
+#[test]
+fn play_after_removal_stays_in_scope_and_preserves_duplicate_slots() {
+    let mut state = music_state();
+    state.queue.set(vec![2, 1, 2], 1, false);
+    state.mark_track_available(&state.tracks[1].path.clone(), false);
+    state.repeat = Repeat::One;
+    assert!(matches!(
+        state.apply(Action::TogglePlay).as_slice(),
+        [Effect::Audio(AudioCommand::Load { id: 2, .. })]
+    ));
+    assert_eq!(state.queue.position, 2);
+    assert_eq!(state.current, state.queue.current());
+    assert_eq!(state.queue.order, [2, 1, 2]);
+}
+
+#[test]
+fn play_with_an_unavailable_queue_waits_for_restoration() {
+    let mut state = music_state();
+    state.queue.set(vec![1], 1, false);
+    let path = state.tracks[1].path.clone();
+    state.mark_track_available(&path, false);
+    assert!(state.apply(Action::TogglePlay).is_empty());
+    assert_eq!(state.current, None);
+    assert_eq!(state.queue.order, [1]);
+    assert_eq!(state.notice, "No playable songs in this queue");
+    state.mark_track_available(&path, true);
+    state.apply(Action::TogglePlay);
+    assert_eq!(state.current, Some(1));
+    assert_eq!(state.current, state.queue.current());
+    assert!(state.notice.is_empty());
+}
+
+#[test]
+fn previous_skips_unavailable_slots_and_wraps_to_the_right_duplicate() {
+    let mut state = music_state();
+    state.queue.set(vec![0, 1, 2, 0, 1], 2, false);
+    state.start(2);
+    state.mark_track_available(&state.tracks[1].path.clone(), false);
+    state.apply(Action::PreviousTrack);
+    assert_eq!(state.current, Some(0));
+    assert_eq!(state.queue.position, 0);
+    state.apply(Action::PreviousTrack);
+    assert_eq!(state.queue.position, 3);
+    assert_eq!(state.gapless_successor(), None);
+    assert!(state.advance(false).is_empty());
+    assert_eq!(state.queue.position, 3);
+    state.advance(true);
+    assert_eq!(state.queue.position, 0);
+    assert_eq!(state.queue.current(), state.current);
+}
+
+#[test]
+fn library_hierarchy_opens_complete_albums_and_searches_metadata() {
     let mut state = music_state();
     state.navigation.open(Screen::Groups(Group::Artists));
     assert_eq!(
@@ -940,13 +1013,18 @@ fn library_hierarchy_filters_same_named_albums_by_artist_and_searches_metadata()
     );
     state.navigation.select(1);
     state.apply(Action::Activate);
-    assert_eq!(state.rows().len(), 1);
-    assert!(matches!(state.rows()[0].target, Target::Play(0)));
+    assert_eq!(state.rows().len(), 3);
+    assert!(matches!(
+        state.rows()[0].target,
+        Target::Action(Action::ShuffleList)
+    ));
+    assert!(matches!(state.rows()[1].target, Target::Play(0)));
+    assert!(matches!(state.rows()[2].target, Target::Play(2)));
     state.navigation.open(Screen::Songs(Filter::Album {
         name: "Shared".to_owned(),
         artist: None,
     }));
-    assert_eq!(state.rows().len(), 2);
+    assert_eq!(state.rows().len(), 3);
     state
         .navigation
         .open(Screen::Songs(Filter::Genre("Jazz".to_owned())));
@@ -963,6 +1041,30 @@ fn library_hierarchy_filters_same_named_albums_by_artist_and_searches_metadata()
         state.query = query.to_owned();
         assert_eq!(state.rows().len(), count, "query {query:?}");
     }
+}
+
+#[test]
+fn library_search_combines_fields_and_queues_only_matching_tracks() {
+    let mut state = music_state();
+    state.tracks[0].title = "夏日 Cafe\u{301} Ｌｉｖｅ".into();
+    state.navigation.open(Screen::Search);
+    for query in [
+        "  ALICE　夏日  live ",
+        "jazz café Shared",
+        "LIVE 夏日",
+        "Ａｌｉｃｅ café",
+    ] {
+        state.query = query.into();
+        assert!(state.tracks[0].matches(query), "{query}");
+        assert_eq!(state.selection_count(), 1, "{query}");
+        assert!(matches!(state.rows()[0].target, Target::Play(0)));
+    }
+    state.query = "Alice Third".into();
+    assert!(state.rows().is_empty());
+    state.query = "SHARED alice".into();
+    state.apply(Action::Activate);
+    assert_eq!(state.queue.order, [0]);
+    assert_eq!(state.current, Some(0));
 }
 
 #[test]
@@ -999,6 +1101,77 @@ fn activation_builds_a_queue_from_visible_results_and_back_restores_selection() 
 }
 
 #[test]
+fn now_playing_focus_follows_the_toolbar_transport_and_volume() {
+    let mut state = music_state();
+    state.start(0);
+    state.apply(Action::NowPlaying);
+    assert_eq!(state.navigation.selected(), 1);
+    assert_eq!(state.selection_count(), 8);
+    for id in [2, 3, 5, 4, 7, 6, 0, 1] {
+        state.apply(Action::SelectNext);
+        assert_eq!(state.navigation.selected(), id);
+    }
+    for id in [0, 6, 7] {
+        state.apply(Action::SelectPrevious);
+        assert_eq!(state.navigation.selected(), id);
+    }
+    assert!(matches!(
+        state.apply(Action::Activate).as_slice(),
+        [Effect::GeniusPreview]
+    ));
+}
+
+#[test]
+fn playback_keys_seek_by_step_and_allow_holding_only_continuous_controls() {
+    let mut state = music_state();
+    state.start(0);
+    state.position = 10.0;
+    for (key, shift, position) in [
+        ('x', false, 9.0),
+        ('x', true, 4.0),
+        ('v', false, 9.0),
+        ('v', true, 19.0),
+    ] {
+        let Dispatch::Action(action) = dispatch(
+            Key::Letter(key),
+            Modifiers {
+                shift,
+                ..Default::default()
+            },
+            true,
+            Surface::NowPlayingVolume,
+        ) else {
+            panic!("seek key ignored")
+        };
+        assert_seek_effect(&state.apply(action), position);
+    }
+    for (key, action) in [
+        (Key::Character('['), Action::SkipToPrevious),
+        (Key::Character(']'), Action::NextTrack),
+        (Key::Minus, Action::VolumeDown),
+        (Key::Equals, Action::VolumeUp),
+    ] {
+        assert_eq!(
+            dispatch(
+                key.clone(),
+                Modifiers::default(),
+                false,
+                Surface::NowPlaying
+            ),
+            Dispatch::Action(action)
+        );
+        assert_eq!(
+            dispatch(key, Modifiers::default(), true, Surface::NowPlaying),
+            if matches!(action, Action::SkipToPrevious | Action::NextTrack) {
+                Dispatch::Consumed
+            } else {
+                Dispatch::Action(action)
+            }
+        );
+    }
+}
+
+#[test]
 fn context_shortcuts_apply_to_seek_and_volume_while_preserving_navigation() {
     let mut state = music_state();
     state.start(0);
@@ -1023,11 +1196,63 @@ fn context_shortcuts_apply_to_seek_and_volume_while_preserving_navigation() {
             &press(Key::Right, Modifiers::default(), true),
             context(state.surface())
         ),
-        Dispatch::Action(Action::VolumeUp)
+        Dispatch::Action(Action::SeekForward)
     );
     assert_volume_effect(&state.apply(Action::VolumeUp), 0.55);
     assert_eq!(state.position, 10.0);
     assert_eq!(state.navigation.current().screen, Screen::NowPlaying);
+}
+
+#[test]
+fn home_activation_keeps_both_pages_and_clamps_stale_selections() {
+    use nano_music_player::app::navigation::{PodcastPage, StatisticsPage};
+    for (page, selected, expected) in [
+        (0, 0, Screen::Music),
+        (0, 1, Screen::Videos),
+        (
+            0,
+            2,
+            Screen::NetEase(nano_music_player::app::navigation::NetEasePage::Home),
+        ),
+        (0, 3, Screen::Podcasts(PodcastPage::Home)),
+        (0, 4, Screen::Placeholder("Photos".into())),
+        (0, 5, Screen::Placeholder("Radio".into())),
+        (0, usize::MAX, Screen::Placeholder("Radio".into())),
+        (1, 0, Screen::Placeholder("Clock".into())),
+        (1, 1, Screen::Settings),
+        (1, 2, Screen::Statistics(StatisticsPage::Home)),
+        (1, 3, Screen::Placeholder("Fitness".into())),
+        (1, usize::MAX, Screen::Placeholder("Fitness".into())),
+    ] {
+        let mut state = State {
+            home_page: page,
+            ..State::default()
+        };
+        state.navigation.select(selected);
+        state.apply(Action::Activate);
+        assert_eq!(state.navigation.current().screen, expected);
+    }
+}
+
+#[test]
+fn home_activation_resolves_stale_slots_within_the_reordered_page() {
+    let mut state = State::default();
+    state.home_order.swap(5, 7);
+    state.navigation.select(6);
+    state.apply(Action::Activate);
+    assert_eq!(state.navigation.current().screen, Screen::Settings);
+    state.apply(Action::Back);
+    assert_eq!(state.navigation.selected(), 5);
+
+    state.home_page = 1;
+    state.navigation.select(4);
+    assert!(matches!(
+        state.apply(Action::Activate).as_slice(),
+        [Effect::OpenNotes]
+    ));
+    state.home_page = usize::MAX;
+    assert_eq!(state.selection_count(), 0);
+    assert!(state.apply(Action::Activate).is_empty());
 }
 
 #[test]
@@ -1121,6 +1346,11 @@ fn seek_and_previous_track_respect_duration_and_restart_threshold() {
     assert_seek_effect(&state.apply(Action::SeekForward), 120.0);
     assert_seek_effect(&state.apply(Action::PreviousTrack), 0.0);
     assert_eq!(state.current, Some(1));
+    state.position = 45.0;
+    state.apply(Action::SkipToPrevious);
+    assert_eq!(state.current, Some(0));
+    state.queue.set(vec![0, 1, 2], 1, false);
+    state.start(1);
     state.position = 3.0;
     assert!(matches!(
         state.apply(Action::PreviousTrack).as_slice(),
@@ -1286,22 +1516,27 @@ fn lyrics_parse_multiple_unsorted_timestamps_and_decimal_fraction_precisions() {
         lyrics.timed,
         [
             Line {
+                words: Vec::new(),
                 at_ms: 3500,
                 text: "Tenths".to_owned()
             },
             Line {
+                words: Vec::new(),
                 at_ms: 4250,
                 text: "Milliseconds".to_owned()
             },
             Line {
+                words: Vec::new(),
                 at_ms: 5500,
                 text: "Repeated".to_owned()
             },
             Line {
+                words: Vec::new(),
                 at_ms: 20250,
                 text: "Repeated".to_owned()
             },
             Line {
+                words: Vec::new(),
                 at_ms: 60000,
                 text: "Minute".to_owned()
             },
@@ -1371,18 +1606,22 @@ fn lyric_highlight_handles_exact_boundaries_duplicate_timestamps_and_backward_se
     let lyrics = Lyrics {
         timed: vec![
             Line {
+                words: Vec::new(),
                 at_ms: 1000,
                 text: "First".to_owned(),
             },
             Line {
+                words: Vec::new(),
                 at_ms: 2000,
                 text: "Second".to_owned(),
             },
             Line {
+                words: Vec::new(),
                 at_ms: 2000,
                 text: "Same time".to_owned(),
             },
             Line {
+                words: Vec::new(),
                 at_ms: 10000,
                 text: "Last".to_owned(),
             },
@@ -1453,6 +1692,7 @@ fn cached_track_metadata_and_lyrics_round_trip_with_stamp_invalidation() {
     let mut track = track(0, "Title", "Artist", "Album", "Genre");
     track.lyrics = Lyrics {
         timed: vec![Line {
+            words: Vec::new(),
             at_ms: 1250,
             text: "Line".to_owned(),
         }],
@@ -1496,10 +1736,10 @@ fn settings_default_partial_and_atomic_saved_configuration_round_trip() {
     assert!(default.smooth_slides);
     assert!(default.lyrics_visible);
     assert_eq!(default.window_width, None);
+    assert_eq!(default.home_order, (0..12).collect::<Vec<_>>());
     let saved = Settings {
-        language: nano_music_player::app::i18n::Language::English,
-        font: nano_music_player::app::typography::Font::Classic,
-        always_on_top: true,
+        home_order: default.home_order.iter().rev().copied().collect(),
+        cover_wallpaper: true,
         smooth_slides: false,
         romaji_visible: false,
         lyrics_visible: false,
@@ -1507,7 +1747,6 @@ fn settings_default_partial_and_atomic_saved_configuration_round_trip() {
         translation_target: nano_music_player::translation::TargetLanguage::Japanese,
         zoom: 2.0,
         device_mode: false,
-        legacy_monitor_setting: None,
         library_roots: vec![directory.path().join("music")],
         window_width: Some(750.0),
         window_height: Some(900.0),
@@ -1515,10 +1754,13 @@ fn settings_default_partial_and_atomic_saved_configuration_round_trip() {
         replay_gain_mode: nano_music_player::audio::gain::GainMode::Album,
         replay_gain_preamp_db: 3.0,
         replay_gain_prevent_clipping: false,
+        ..default
     };
     saved.save(&path).unwrap();
     let loaded = Settings::load(&path).unwrap();
+    assert_eq!(loaded.home_order, saved.home_order);
     assert_eq!(loaded.zoom, 2.0);
+    assert!(loaded.cover_wallpaper);
     assert!(!loaded.smooth_slides);
     assert!(!loaded.romaji_visible);
     assert!(!loaded.lyrics_visible);
@@ -1541,10 +1783,14 @@ fn settings_default_partial_and_atomic_saved_configuration_round_trip() {
     assert!(!path.with_extension("json.tmp").exists());
     fs::write(&path, r#"{"device_mode":false}"#).unwrap();
     let partial = Settings::load(&path).unwrap();
-    assert_eq!(partial.zoom, 1.25);
-    assert!(partial.romaji_visible);
-    assert!(!partial.device_mode);
-    assert_eq!(partial.window_height, None);
+    let expected = Settings {
+        device_mode: false,
+        ..Settings::default()
+    };
+    assert_eq!(
+        serde_json::to_value(partial).unwrap(),
+        serde_json::to_value(expected).unwrap()
+    );
 }
 
 #[test]
@@ -1649,28 +1895,57 @@ fn shortcut_edits_validate_before_saving_and_restore_actions_without_stealing_ke
 
 #[test]
 fn untouched_legacy_defaults_upgrade_but_custom_v1_maps_are_preserved() {
+    // Freeze the shipped v1 map from ba6a9e4: deriving it from today's defaults
+    // would silently include commands that did not exist in that version.
+    let plain = [
+        (Key::Up, Action::SelectPrevious),
+        (Key::Down, Action::SelectNext),
+        (Key::Letter('k'), Action::SelectPrevious),
+        (Key::Letter('j'), Action::SelectNext),
+        (Key::Enter, Action::Activate),
+        (Key::Escape, Action::Back),
+        (Key::Backspace, Action::Back),
+        (Key::Letter('h'), Action::Home),
+        (Key::Left, Action::Left),
+        (Key::Right, Action::Right),
+        (Key::Space, Action::TogglePlay),
+        (Key::Letter('m'), Action::ToggleMute),
+        (Key::Letter('s'), Action::ToggleShuffle),
+        (Key::Letter('r'), Action::CycleRepeat),
+        (Key::Letter('n'), Action::NowPlaying),
+        (Key::Letter('l'), Action::ToggleLyrics),
+    ];
+    let modified = [
+        (Key::Right, Action::NextTrack),
+        (Key::Left, Action::PreviousTrack),
+        (Key::Up, Action::VolumeUp),
+        (Key::Down, Action::VolumeDown),
+        (Key::Letter('o'), Action::ImportFolder),
+        (Key::Letter('f'), Action::Search),
+        (Key::Digit('1'), Action::DeviceMode),
+        (Key::Digit('2'), Action::ScreenMode),
+        (Key::Plus, Action::ZoomIn),
+        (Key::Equals, Action::ZoomIn),
+        (Key::Minus, Action::ZoomOut),
+    ];
     let mut legacy = Keymap {
         version: 1,
-        ..Keymap::default()
+        bindings: plain
+            .into_iter()
+            .map(|(key, action)| Binding {
+                key,
+                action,
+                modifiers: Modifiers::default(),
+                optional_shift: false,
+            })
+            .chain(modified.into_iter().map(|(key, action)| Binding {
+                optional_shift: matches!(key, Key::Plus | Key::Equals),
+                key,
+                action,
+                modifiers: primary(),
+            }))
+            .collect(),
     };
-    legacy.bindings.retain(|b| {
-        b.action != Action::ShuffleAll
-            && b.action != Action::ToggleTranslation
-            && b.action != Action::DeviceInformation
-            && b.action != Action::TrackDetails
-            && b.action != Action::Settings
-            && b.action != Action::JumpToLetter
-            && !(b.action == Action::Home && b.modifiers.shift)
-            && b.key != Key::Letter('y')
-    });
-    for binding in &mut legacy.bindings {
-        if binding.key == Key::Letter('h') {
-            binding.action = Action::Home;
-        }
-        if binding.key == Key::Letter('l') {
-            binding.action = Action::ToggleLyrics;
-        }
-    }
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("shortcuts.json");
     legacy.save(&path).unwrap();
@@ -1686,7 +1961,10 @@ fn untouched_legacy_defaults_upgrade_but_custom_v1_maps_are_preserved() {
         Action::ToggleTranslation,
         Action::DeviceInformation,
         Action::TrackDetails,
-    ] {
+    ]
+    .into_iter()
+    .chain(Action::PRACTICE.iter().copied())
+    {
         assert!(
             loaded
                 .bindings
@@ -1717,8 +1995,8 @@ fn settings_and_album_track_list_are_real_navigation_screens() {
     state.apply(Action::TrackList);
     assert_eq!(
         state.rows().len(),
-        1,
-        "same-named albums remain scoped to their artist"
+        3,
+        "the current album includes Shuffle and tracks by every artist"
     );
     state.apply(Action::Back);
     assert_eq!(state.navigation.current().screen, Screen::NowPlaying);

@@ -2,6 +2,7 @@
 
 use super::navigation::{Screen, SettingsSection};
 use super::state::{Row, State, Target};
+use super::{action::Action, netease_state::LyricMode};
 use crate::shared::settings::{self, Target as SharedTarget, Values};
 
 impl State {
@@ -17,12 +18,36 @@ impl State {
                 .and_then(|id| self.tracks.get(id))
                 .map(|track| track.title.as_str()),
         )?;
-        if *screen == Screen::Settings {
+        #[cfg(target_os = "macos")]
+        if *screen == Screen::SettingsSection(SettingsSection::Display) {
+            rows.push(settings::Row {
+                title: "Song Cover Wallpaper".into(),
+                subtitle: "Follow the song on this desktop".into(),
+                target: SharedTarget::Action(super::action::Action::ToggleCoverWallpaper),
+            });
+        }
+        if self.netease_lyrics_active()
+            && *screen == Screen::SettingsSection(SettingsSection::Lyrics)
+        {
+            rows.retain_mut(|row| match row.target {
+                SharedTarget::Action(Action::ToggleTranslation | Action::ToggleRomaji) => {
+                    row.subtitle = "Lyrics provided by NetEase".into();
+                    true
+                }
+                SharedTarget::Screen(Screen::SettingsSection(
+                    SettingsSection::Translation | SettingsSection::TranslationLanguage,
+                )) => false,
+                _ => true,
+            });
+        }
+        if *screen == Screen::Settings && !self.netease_lyrics_active() {
             rows.push(settings::Row {
                 title: "Translate Current Song".into(),
                 subtitle: "Generate or remove its translation".into(),
                 target: SharedTarget::Screen(Screen::SettingsSection(SettingsSection::Translation)),
             });
+        }
+        if *screen == Screen::Settings {
             rows.push(settings::Row {
                 title: "Refresh Library".into(),
                 subtitle: String::new(),
@@ -42,6 +67,32 @@ impl State {
     }
 
     pub(crate) fn setting_toggle(&self, target: &Target) -> Option<bool> {
+        if matches!(
+            target,
+            Target::NetEase(super::netease_state::Command::ToggleReporting)
+        ) {
+            return Some(self.netease_reporting);
+        }
+        #[cfg(target_os = "macos")]
+        if matches!(
+            target,
+            Target::Action(super::action::Action::ToggleCoverWallpaper)
+        ) {
+            return Some(self.cover_wallpaper);
+        }
+        if self.netease_lyrics_active()
+            && self.navigation.current().screen == Screen::SettingsSection(SettingsSection::Lyrics)
+        {
+            match target {
+                Target::Action(Action::ToggleTranslation) => {
+                    return Some(self.netease.lyric_mode() == LyricMode::Translation);
+                }
+                Target::Action(Action::ToggleRomaji) => {
+                    return Some(self.netease.lyric_mode() == LyricMode::Romaji);
+                }
+                _ => {}
+            }
+        }
         Values::from(self).toggle(&shared_target(target)?)
     }
 

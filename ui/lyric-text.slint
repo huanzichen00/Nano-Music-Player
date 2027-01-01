@@ -1,0 +1,34 @@
+export struct LyricHighlight {
+    before: string,
+    current: string,
+    after: string,
+}
+
+// Keep the original as one shaped paragraph. Interpolate literal strings so
+// punctuation in the lyric never becomes markup or a link.
+export component LyricText inherits Rectangle {
+    in property <string> text;
+    in property <color> text-color;
+    in property <length> font-size;
+    in property <int> font-weight;
+    in property <bool> active;
+    in property <LyricHighlight> highlight;
+    private property <bool> timed-word: root.active && root.highlight.current != "";
+    // Keep a single measurement across word boundaries and rests. StyledText
+    // rounds line metrics differently from Text at fractional display scales.
+    height: plain.preferred-height;
+    plain := Text {
+        visible: !root.timed-word;
+        width: parent.width; height: self.preferred-height;
+        text: root.text; color: root.text-color;
+        font-size: root.font-size; font-weight: root.font-weight;
+        horizontal-alignment: left; wrap: word-wrap;
+    }
+    if root.timed-word: StyledText {
+        width: parent.width; height: parent.height;
+        vertical-alignment: center;
+        default-font-size: root.font-size; default-color: root.text-color;
+        horizontal-alignment: left;
+        text: @markdown("**\{root.highlight.before}<font color=\"#65efff\">\{root.highlight.current}</font><font color=\"#acbacd\">\{root.highlight.after}</font>**");
+    }
+}

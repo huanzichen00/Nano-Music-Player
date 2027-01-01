@@ -162,13 +162,16 @@ impl Store {
         Ok(id)
     }
 
-    pub fn library(&self) -> Result<Library, String> {
-        let mut feeds = self
+    fn feeds(&self, id: Option<i64>) -> Result<Vec<Feed>, String> {
+        let mut query = self
             .db
-            .prepare("SELECT id,data,subscribed FROM feeds ORDER BY id")
+            .prepare(match id {
+                Some(_) => "SELECT id,data,subscribed FROM feeds WHERE id=?",
+                None => "SELECT id,data,subscribed FROM feeds ORDER BY id",
+            })
             .map_err(error)?;
-        let feeds = feeds
-            .query_map([], |r| {
+        query
+            .query_map(rusqlite::params_from_iter(id), |r| {
                 Ok((
                     r.get::<_, i64>(0)?,
                     r.get::<_, String>(1)?,
@@ -183,10 +186,16 @@ impl Store {
                 feed.subscribed = subscribed;
                 Ok(feed)
             })
-            .collect::<Result<Vec<_>, String>>()?;
-        let mut query = self.db.prepare("SELECT id,feed_id,data,position,completed,last_played,local_file,actual_duration FROM episodes ORDER BY last_played DESC,id DESC").map_err(error)?;
+            .collect()
+    }
+
+    fn episodes(&self, id: Option<i64>) -> Result<Vec<Episode>, String> {
+        let mut query = self.db.prepare(match id {
+            Some(_) => "SELECT id,feed_id,data,position,completed,last_played,local_file,actual_duration FROM episodes WHERE id=?",
+            None => "SELECT id,feed_id,data,position,completed,last_played,local_file,actual_duration FROM episodes ORDER BY last_played DESC,id DESC",
+        }).map_err(error)?;
         let rows = query
-            .query_map([], |r| {
+            .query_map(rusqlite::params_from_iter(id), |r| {
                 Ok((
                     r.get::<_, i64>(0)?,
                     r.get::<_, i64>(1)?,
@@ -199,26 +208,39 @@ impl Store {
                 ))
             })
             .map_err(error)?;
-        let episodes = rows
-            .map(|row| {
-                let (id, feed_id, data, position, completed, last_played, file, duration) =
-                    row.map_err(error)?;
-                let mut episode: Episode = serde_json::from_str(&data).map_err(error)?;
-                episode.id = id;
-                episode.feed_id = feed_id;
-                episode.position = position;
-                episode.completed = completed;
-                episode.last_played = last_played;
-                episode.local_path = file
-                    .filter(|f| *f == format!("{id}.audio"))
-                    .map(|f| self.root.join(f));
-                if duration > 0.0 {
-                    episode.duration = duration;
-                }
-                Ok(episode)
-            })
-            .collect::<Result<Vec<_>, String>>()?;
-        Ok(Library { feeds, episodes })
+        rows.map(|row| {
+            let (id, feed_id, data, position, completed, last_played, file, duration) =
+                row.map_err(error)?;
+            let mut episode: Episode = serde_json::from_str(&data).map_err(error)?;
+            episode.id = id;
+            episode.feed_id = feed_id;
+            episode.position = position;
+            episode.completed = completed;
+            episode.last_played = last_played;
+            episode.local_path = file
+                .filter(|f| *f == format!("{id}.audio"))
+                .map(|f| self.root.join(f));
+            if duration > 0.0 {
+                episode.duration = duration;
+            }
+            Ok(episode)
+        })
+        .collect()
+    }
+
+    pub(super) fn feed(&self, id: i64) -> Result<Option<Feed>, String> {
+        Ok(self.feeds(Some(id))?.pop())
+    }
+
+    pub(super) fn episode(&self, id: i64) -> Result<Option<Episode>, String> {
+        Ok(self.episodes(Some(id))?.pop())
+    }
+
+    pub fn library(&self) -> Result<Library, String> {
+        Ok(Library {
+            feeds: self.feeds(None)?,
+            episodes: self.episodes(None)?,
+        })
     }
 
     pub fn progress(&self, id: i64, position: f64, completed: Option<bool>) -> Result<(), String> {
@@ -309,6 +331,18 @@ mod tests {
             )
             .unwrap();
         assert_eq!(store.library().unwrap().episodes.len(), 2);
+        store
+            .db
+            .execute("UPDATE episodes SET data='invalid' WHERE id<>?", [id])
+            .unwrap();
+        assert_eq!(store.episode(id).unwrap().unwrap().position, 123.5);
+        assert!(store.feed(feed).unwrap().unwrap().subscribed);
+        assert!(store.episode(-1).unwrap().is_none());
+        assert!(store.feed(-1).unwrap().is_none());
+        store
+            .db
+            .execute("DELETE FROM episodes WHERE id<>?", [id])
+            .unwrap();
         drop(store);
         let store = Store::open(dir.path()).unwrap();
         assert_eq!(store.library().unwrap().feeds.len(), 1);

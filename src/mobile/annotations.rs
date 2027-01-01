@@ -19,13 +19,12 @@ use slint::{ComponentHandle, ModelRc, VecModel};
 use std::{
     collections::{BTreeSet, HashMap},
     path::PathBuf,
-    sync::mpsc::{self, Receiver},
+    sync::mpsc,
 };
 
 pub(super) struct Annotations {
     service: LyricsService,
     romaji: HashMap<PathBuf, romaji::Romaji>,
-    saving: Option<Receiver<Result<Option<LyricsUpdate>, String>>>,
     target: Option<PathBuf>,
     editor_target: Option<PathBuf>,
 }
@@ -35,7 +34,6 @@ impl Annotations {
         Self {
             service: LyricsService::new(directory, visible),
             romaji: HashMap::new(),
-            saving: None,
             target: None,
             editor_target: None,
         }
@@ -48,7 +46,7 @@ fn entry(title: String, subtitle: String, action: Selection) -> Entry {
         subtitle,
         chevron: matches!(action, Selection::Open(_)),
         icon: 0,
-        show_artwork: false,
+        artwork_id: None,
         track: None,
         action,
     }
@@ -245,7 +243,7 @@ impl Controller {
         self.notice = result.err().unwrap_or_else(|| match command {
             Command::Translate | Command::Regenerate => "Translating lyrics…".into(),
             Command::Cancel => "Translation cancelled".into(),
-            Command::Remove => "Translation removed".into(),
+            Command::Remove => "Saving…".into(),
             Command::SetTarget(_) => String::new(),
             Command::Toggle | Command::FindLyrics => String::new(),
         });
@@ -276,7 +274,7 @@ impl Controller {
             self.notice = "Choose a song first".into();
             return true;
         };
-        if self.annotations.saving.is_some() {
+        if self.annotations.service.writing() {
             self.notice = "Saving…".into();
             return true;
         }
@@ -336,7 +334,7 @@ impl Controller {
     }
 
     pub(super) fn lyric_editor_command(&mut self, ui: &MobileWindow, command: &str) {
-        if !ui.get_lyric_editor_open() || self.annotations.saving.is_some() {
+        if !ui.get_lyric_editor_open() || self.annotations.service.writing() {
             return;
         }
         if command == "cancel" {
@@ -364,12 +362,11 @@ impl Controller {
     }
 
     fn start_lyric_write(&mut self, path: PathBuf, text: Option<String>, automatic: bool) {
-        self.annotations.service.cancel_lookup();
         self.annotations.service.cancel_translation();
         let database = self.storage.database_path().to_owned();
         let support = self.storage.support_dir().to_owned();
         let (sender, receiver) = mpsc::channel();
-        self.annotations.saving = Some(receiver);
+        self.annotations.service.begin_manual_write(receiver);
         std::thread::spawn(move || {
             let result = (|| {
                 let db = Database::open(&database)?;
@@ -408,38 +405,22 @@ impl Controller {
                 .target
                 .as_ref()
                 .and_then(|path| self.tracks.iter().find(|track| &track.path == path));
-            self.annotations.service.poll_lookup(
-                &self.tracks,
-                &BTreeSet::new(),
-                self.annotations.saving.is_some(),
-                selected,
-            )
+            self.annotations
+                .service
+                .poll_lookup(&self.tracks, &BTreeSet::new(), selected)
         } else {
             None
         };
         if let Some(event) = lookup {
             match event {
-                LookupEvent::Found { request, found } => {
-                    self.annotations.saving = Some(scanner::store_online_lyrics(
-                        self.storage.database_path().into(),
-                        request.path,
-                        found,
-                        (!request.previous_lyrics.is_empty()).then_some(request.previous_lyrics),
-                    ))
-                }
+                LookupEvent::Saving => {}
                 LookupEvent::Failed { notice, .. } => self.notice = notice,
             }
             changed = true;
         }
-        if let Some(result) = self
-            .annotations
-            .saving
-            .as_ref()
-            .and_then(|job| job.try_recv().ok())
-        {
-            self.annotations.saving = None;
+        if let Some(completion) = self.annotations.service.poll_write() {
             ui.set_lyric_editor_saving(false);
-            match result {
+            match completion.result {
                 Ok(Some(update)) => {
                     if let Some(track) = self
                         .tracks
@@ -451,7 +432,7 @@ impl Controller {
                     ui.set_lyric_editor_open(false);
                     self.annotations.editor_target = None;
                     self.notice = "Lyrics updated".into();
-                    let (_, translate) = self.annotations.service.take_storage_context();
+                    let translate = completion.translate_after;
                     if translate.as_ref() == self.current().map(|track| &track.path)
                         && translate.is_some()
                     {
@@ -467,7 +448,6 @@ impl Controller {
                 }
                 Ok(None) => self.notice = "Import cancelled".into(),
                 Err(error) => {
-                    self.annotations.service.take_storage_context();
                     ui.set_lyric_editor_message(
                         i18n::translate(self.settings.language, &error).into(),
                     );
@@ -477,14 +457,22 @@ impl Controller {
             changed = true;
         }
         let current = self.playback.current.and_then(|id| self.tracks.get(id));
+        let translation_revision = self.annotations.service.translation_cache_revision();
         if let Some(notice) = self
             .annotations
             .service
             .poll_translation(current, self.settings.translation_target)
         {
             self.notice = notice.into();
+            if notice == "Translation removed" {
+                self.settings.translation_visible = false;
+                if let Err(error) = self.settings.save(&self.storage.settings_path()) {
+                    self.notice = error;
+                }
+            }
             changed = true;
         }
+        changed |= translation_revision != self.annotations.service.translation_cache_revision();
         for event in self.annotations.service.poll_romaji(&self.tracks) {
             match event {
                 RomajiEvent::Loaded(cache) => self.annotations.romaji.extend(cache),
@@ -507,7 +495,7 @@ impl Controller {
         ui.set_annotation_busy(
             self.annotations.service.translation_busy()
                 || self.annotations.service.lookup_busy()
-                || self.annotations.saving.is_some(),
+                || self.annotations.service.writing(),
         );
         if changed {
             self.present_track(ui);
@@ -568,17 +556,26 @@ fn editable_lyrics(lyrics: &Lyrics) -> String {
     if lyrics.timed.is_empty() {
         return lyrics.plain.join("\n");
     }
+    fn timestamp(ms: i64) -> String {
+        format!("{:02}:{:02}.{:03}", ms / 60_000, ms / 1000 % 60, ms % 1000)
+    }
     lyrics
         .timed
         .iter()
         .map(|line| {
-            format!(
-                "[{:02}:{:02}.{:03}]{}",
-                line.at_ms / 60_000,
-                line.at_ms / 1000 % 60,
-                line.at_ms % 1000,
-                line.text
-            )
+            let mut row = format!("[{}]", timestamp(line.at_ms));
+            let mut cursor = 0;
+            for cue in &line.words {
+                if let Some(segment) = line.text.get(cursor..cue.byte) {
+                    row.push_str(segment);
+                    row.push('<');
+                    row.push_str(&timestamp(cue.at_ms));
+                    row.push('>');
+                    cursor = cue.byte;
+                }
+            }
+            row.push_str(&line.text[cursor..]);
+            row
         })
         .collect::<Vec<_>>()
         .join("\n")
@@ -591,6 +588,8 @@ mod tests {
     fn editor_preserves_lrc_timestamps_and_plain_text() {
         let timed = Lyrics::parse("[00:01.250]日本語\n[00:02.500]中文");
         assert_eq!(parsed_lyrics(&editable_lyrics(&timed)), timed);
+        let enhanced = Lyrics::parse("[00:01]<00:01>夜<00:01.4><00:02>空<00:02.5>");
+        assert_eq!(parsed_lyrics(&editable_lyrics(&enhanced)), enhanced);
         let plain = Lyrics::plain_text("one\n\n  two");
         assert_eq!(parsed_lyrics(&editable_lyrics(&plain)), plain);
     }

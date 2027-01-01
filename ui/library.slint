@@ -1,3 +1,5 @@
+import { DesktopStyle } from "desktop-surfaces.slint";
+import { VimInput } from "vim-input.slint";
 import { BackScroll } from "back-scroll.slint";
 import { ElasticFlickable } from "overscroll.slint";
 import { I18n } from "i18n.slint";
@@ -64,6 +66,8 @@ export component LibraryView inherits Rectangle {
     in property <bool> compact-title;
     in property <bool> fit-settings: false;
     in property <bool> keyboard-navigation;
+    in property <bool> naming;
+    in property <bool> saving;
     in property <bool> touch-mode: false;
     in property <bool> playlist-list: false;
     in property <bool> playlist-list-editing: false;
@@ -102,10 +106,23 @@ export component LibraryView inherits Rectangle {
         : ListMetrics.setting-row-height;
     out property <length> row-height: (root.rows.length > 0 && root.rows[0].setting ? root.setting-row-height : root.video-list || (root.rows.length > root.prefix-count && root.rows[root.prefix-count].show-artwork) ? ListMetrics.artwork-row-height : ListMetrics.text-row-height) * 1px * root.s;
     callback activated(int);
+    callback remove-history(int);
     callback edited(string);
+    callback normal;
+    private property <bool> can-clear: root.search && !root.naming && root.search-text != "";
+    function clear-search() {
+        if root.enabled && root.can-clear {
+            root.search-text = "";
+            input.flush();
+            input.set-selection-offsets(0, 0);
+            input.focus();
+            root.edited("");
+        }
+    }
+    public function flush-search() { input.flush(); }
     callback details(int);
     public function focus-search() { input.focus(); }
-    background: root.rating-visible ? black : #fff;
+    background: root.rating-visible ? black : DesktopStyle.page;
     RatingControl {
         x: 0px; y: 0px; width: root.width; height: root.rating-header-height;
         visible: root.rating-visible; enabled: root.enabled && root.rating-enabled;
@@ -120,7 +137,7 @@ export component LibraryView inherits Rectangle {
         // horizontal Back and vertical scrolling in its own single recognizer.
     if root.playlist-list: Rectangle {
         x: 0px; y: 0px; width: root.width; height: 38px * root.s;
-        background: @linear-gradient(180deg, #dce4eb, #91a7bb);
+        background: DesktopStyle.black-mode ? black : @linear-gradient(180deg, #dce4eb, #91a7bb);
         for label[index] in [I18n.tr("Add"), root.playlist-list-editing ? I18n.tr("Done") : I18n.tr("Edit")]: Rectangle {
             x: (5px + index * 120px) * root.s; y: 5px * root.s;
             width: 110px * root.s; height: 28px * root.s;
@@ -132,33 +149,52 @@ export component LibraryView inherits Rectangle {
     }
     if root.playlist-content: Rectangle {
         x: 0px; y: 0px; width: root.width; height: 38px * root.s;
-        background: root.selected == 0 ? @linear-gradient(180deg, #4794e4, #1666bb) : @linear-gradient(180deg, #8badcf, #446b93);
+        background: DesktopStyle.black-mode && root.selected != 0 ? DesktopStyle.card : root.selected == 0 ? @linear-gradient(180deg, #4794e4, #1666bb) : @linear-gradient(180deg, #8badcf, #446b93);
         Rectangle {
             x: 6px * root.s; y: 5px * root.s; width: parent.width - 12px * root.s; height: 28px * root.s;
-            background: root.selected == 0 ? @linear-gradient(180deg, #4794e4, #1666bb) : @linear-gradient(180deg, #94b4d6, #4b78a6); border-width: 1px * root.s; border-color: #456383; border-radius: 4px * root.s;
+            background: DesktopStyle.black-mode && root.selected != 0 ? DesktopStyle.card : root.selected == 0 ? @linear-gradient(180deg, #4794e4, #1666bb) : @linear-gradient(180deg, #94b4d6, #4b78a6); border-width: 1px * root.s; border-color: #456383; border-radius: 4px * root.s;
             Text { text: I18n.tr("Edit"); color: white; font-size: 12px * root.s; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
             TouchArea { clicked => { if root.enabled { root.activated(0); } } }
         }
     }
     if root.shuffle-list: Rectangle {
         x: 0px; y: (root.search ? 44px : root.playlist-content ? 38px : 0px) * root.s; width: root.width; height: root.row-height;
-        background: root.rating-visible ? black : (root.selected == (root.playlist-content ? 1 : 0) && root.keyboard-navigation) ? @linear-gradient(180deg, #4794e4, #1666bb) : white;
-        Rectangle { y: parent.height - 1px * root.s; height: 1px * root.s; background: root.rating-visible ? #333 : #d5d5d5; }
-        Image { source: @image-url("../assets/icons/shuffle.svg"); colorize: root.rating-visible || (root.selected == (root.playlist-content ? 1 : 0) && root.keyboard-navigation) ? white : #6b7d8f; x: 10px * root.s; y: (parent.height - self.height) / 2; width: 18px * root.s; height: 16px * root.s; image-fit: contain; }
-        Text { x: 38px * root.s; width: parent.width - 48px * root.s; text: I18n.tr("Shuffle"); color: root.rows.length <= root.prefix-count ? #929292 : root.rating-visible || (root.selected == (root.playlist-content ? 1 : 0) && root.keyboard-navigation) ? white : #111; font-size: 14px * root.s; font-weight: 600; vertical-alignment: center; }
+        background: root.rating-visible ? black : (root.selected == (root.playlist-content ? 1 : 0) && root.keyboard-navigation) ? @linear-gradient(180deg, #4794e4, #1666bb) : DesktopStyle.page;
+        Rectangle { y: parent.height - 1px * root.s; height: 1px * root.s; background: root.rating-visible ? #333 : DesktopStyle.rule(#d5d5d5); }
+        Image { source: @image-url("../assets/icons/shuffle.svg"); colorize: root.rating-visible || (root.selected == (root.playlist-content ? 1 : 0) && root.keyboard-navigation) ? white : DesktopStyle.muted(#6b7d8f); x: 10px * root.s; y: (parent.height - self.height) / 2; width: 18px * root.s; height: 16px * root.s; image-fit: contain; }
+        Text { x: 38px * root.s; width: parent.width - 48px * root.s; text: I18n.tr("Shuffle"); color: root.rows.length <= root.prefix-count ? DesktopStyle.muted(#929292) : root.rating-visible || (root.selected == (root.playlist-content ? 1 : 0) && root.keyboard-navigation) ? white : DesktopStyle.ink(#111); font-size: 14px * root.s; font-weight: 600; vertical-alignment: center; }
         TouchArea { clicked => { if root.enabled && root.rows.length > root.prefix-count { root.activated(root.playlist-content ? 1 : 0); } } }
     }
     Rectangle {
         visible: root.search;
         x: 6px * root.s; y: 6px * root.s; width: parent.width - 12px * root.s; height: 30px * root.s;
-        background: #f7f7f7; border-color: input.has-focus ? #4b96da : #b6bbc0; border-width: 1px * root.s; border-radius: 5px * root.s;
-        Image { source: @image-url("../assets/icons/magnifying-glass.svg"); colorize: #999; x: 8px * root.s; y: 8px * root.s; width: 14px * root.s; height: 14px * root.s; }
-        input := TextInput {
-            enabled: root.enabled && root.search;
-            x: 28px * root.s; width: parent.width - 34px * root.s; height: parent.height;
-            text <=> root.search-text; font-size: 13px * root.s; color: #222;
+        background: DesktopStyle.black-mode ? DesktopStyle.field : #f7f7f7; border-color: input.has-focus ? #4b96da : DesktopStyle.rule(#b6bbc0); border-width: 1px * root.s; border-radius: 5px * root.s;
+        Image { source: root.naming ? @image-url("../assets/icons/nano/playlist.png") : @image-url("../assets/icons/magnifying-glass.svg"); colorize: #999; x: 8px * root.s; y: 8px * root.s; width: 14px * root.s; height: 14px * root.s; }
+        input := VimInput {
+            vim-enabled: !root.touch-mode;
+            normal => { root.normal(); }
+            enabled: root.enabled && root.search && !(root.naming && root.saving);
+            x: 28px * root.s; width: parent.width - (root.can-clear ? 58px : 34px) * root.s; height: parent.height;
+            text <=> root.search-text; font-size: 13px * root.s; color: DesktopStyle.ink(#222);
             vertical-alignment: center; single-line: true;
-            edited => { root.edited(self.text); }
+            committed => { root.edited(self.text); }
+        }
+        if root.can-clear: clear := TouchArea {
+            x: parent.width - self.width; width: 30px * root.s; height: parent.height;
+            enabled: root.enabled;
+            accessible-role: button;
+            accessible-label: I18n.tr("Clear search");
+            accessible-action-default => { root.clear-search(); }
+            clicked => { root.clear-search(); }
+            Rectangle {
+                width: 16px * root.s; height: self.width; border-radius: self.width / 2;
+                x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+                background: clear.pressed ? #2168af : clear.has-hover ? #458ace : #828e9a;
+                Text {
+                    text: "×"; color: white; font-size: 14px * root.s;
+                    horizontal-alignment: center; vertical-alignment: center;
+                }
+            }
         }
     }
     }
@@ -188,26 +224,37 @@ export component LibraryView inherits Rectangle {
             private property <int> row-index: root.first-rendered-row + slot;
             private property <LibraryRow> row-data: root.rows[self.row-index];
             y: (row-item.row-index - root.prefix-count) * root.row-height; width: root.width; height: root.row-height;
-            background: root.touch-mode && list-scroll.touch-pressed && floor(list-scroll.pressed-content-y / root.row-height) + root.prefix-count == row-item.row-index ? (root.rating-visible ? #293f53 : #d8e9f8) : root.rating-visible ? ((root.selected == row-item.row-index && root.keyboard-navigation) ? #222 : black) : (root.selected == row-item.row-index && root.keyboard-navigation) ? @linear-gradient(180deg, #4794e4, #1666bb) : #fff;
-            Rectangle { y: parent.height - 1px * root.s; height: 1px * root.s; background: root.rating-visible ? #333 : #d5d5d5; }
-            if row-item.row-data.icon > 0 && row-item.row-data.icon < 8 && !row-item.row-data.show-artwork: Image {
+            background: root.touch-mode && list-scroll.touch-pressed && floor(list-scroll.pressed-content-y / root.row-height) + root.prefix-count == row-item.row-index ? (root.rating-visible ? #293f53 : #d8e9f8) : root.rating-visible ? ((root.selected == row-item.row-index && root.keyboard-navigation) ? #222 : black) : (root.selected == row-item.row-index && root.keyboard-navigation) ? @linear-gradient(180deg, #4794e4, #1666bb) : DesktopStyle.page;
+            Rectangle { y: parent.height - 1px * root.s; height: 1px * root.s; background: root.rating-visible ? #333 : DesktopStyle.rule(#d5d5d5); }
+            private property <bool> has-icon: (self.row-data.icon > 0 && self.row-data.icon < 8) || self.row-data.icon >= 13;
+            if row-item.has-icon && !row-item.row-data.show-artwork: Image {
                 x: 6px * root.s; y: (parent.height - self.height) / 2;
                 width: 26px * root.s; height: 26px * root.s;
-                source: row-item.row-data.icon == 1 ? @image-url("../assets/icons/nano/genius.png")
+                source: row-item.row-data.icon == 13 || row-item.row-data.icon == 17 ? @image-url("../assets/icons/heart.svg")
+                    : row-item.row-data.icon == 14 ? @image-url("../assets/statistics/calendar.svg")
+                    : row-item.row-data.icon == 15 ? @image-url("../assets/icons/radio.svg")
+                    : row-item.row-data.icon == 18 ? @image-url("../assets/icons/playlist-remove.svg")
+                    : row-item.row-data.icon == 19 ? @image-url("../assets/icons/song-info.svg")
+                    : row-item.row-data.icon == 21 ? @image-url("../assets/icons/discover.svg")
+                    : row-item.row-data.icon == 23 ? @image-url("../assets/icons/comments.svg")
+                    : row-item.row-data.icon == 22 ? @image-url("../assets/icons/statistics.svg")
+                    : row-item.row-data.icon == 20 ? @image-url("../assets/icons/song-link.svg")
+                    : row-item.row-data.icon == 16 || row-item.row-data.icon == 24 ? @image-url("../assets/icons/clock.svg")
+                    : row-item.row-data.icon == 1 ? @image-url("../assets/icons/nano/genius.png")
                     : row-item.row-data.icon == 2 ? @image-url("../assets/icons/nano/playlist.png")
                     : row-item.row-data.icon == 3 ? @image-url("../assets/icons/nano/artists.png")
                     : row-item.row-data.icon == 4 ? @image-url("../assets/icons/nano/albums.png")
                     : row-item.row-data.icon == 5 ? @image-url("../assets/icons/nano/songs.png")
                     : row-item.row-data.icon == 6 ? @image-url("../assets/icons/nano/genres.png")
                     : @image-url("../assets/icons/nano/smart-playlist.png");
-                colorize: (root.selected == row-item.row-index && root.keyboard-navigation) && row-item.row-data.icon != 4 ? white : transparent;
+                colorize: row-item.row-data.icon == 18 ? transparent : (root.selected == row-item.row-index && root.keyboard-navigation) && row-item.row-data.icon != 4 ? white : row-item.row-data.icon == 17 ? #a3abb4 : row-item.row-data.icon == 13 ? #d43b45 : row-item.row-data.icon >= 14 ? DesktopStyle.muted(#49525d) : transparent;
                 image-fit: contain;
             }
             if row-item.row-data.icon == 8: Image {
                 x: parent.width - 26px * root.s; y: (parent.height - self.height) / 2;
                 width: 20px * root.s; height: 20px * root.s;
                 source: @image-url("../assets/icons/nano/speaker.png");
-                colorize: (root.selected == row-item.row-index && root.keyboard-navigation) ? white : #555; image-fit: contain;
+                colorize: (root.selected == row-item.row-index && root.keyboard-navigation) ? white : DesktopStyle.muted(#555); image-fit: contain;
             }
             if row-item.row-data.show-artwork: Rectangle {
                 x: (row-item.row-data.icon == 9 ? ListMetrics.video-thumbnail-padding : ListMetrics.artwork-padding) * 1px * root.s;
@@ -219,10 +266,10 @@ export component LibraryView inherits Rectangle {
                 if row-item.row-data.artwork.width == 0: Image { x: parent.width * 0.2; y: parent.height * 0.2; width: parent.width * 0.6; height: parent.height * 0.6; source: row-item.row-data.icon == 9 ? @image-url("../assets/generated/videos.png") : row-item.row-data.icon >= 10 ? @image-url("../assets/icons/podcast.svg") : @image-url("../assets/icons/nano/songs.png"); colorize: row-item.row-data.icon == 9 ? transparent : #dce6ee; image-fit: contain; }
             }
             if !row-item.row-data.setting: Text {
-                x: row-item.row-data.show-artwork ? (row-item.row-data.icon == 9 ? (ListMetrics.video-thumbnail-width + 2 * ListMetrics.video-thumbnail-padding) * 1px * root.s : root.row-height + 6px * root.s) : (row-item.row-data.icon > 0 && row-item.row-data.icon < 8 ? 38px : 8px) * root.s;
+                x: row-item.row-data.show-artwork ? (row-item.row-data.icon == 9 ? (ListMetrics.video-thumbnail-width + 2 * ListMetrics.video-thumbnail-padding) * 1px * root.s : root.row-height + 6px * root.s) : (row-item.has-icon ? 38px : 8px) * root.s;
                 y: row-item.row-data.subtitle == "" ? 0px : (parent.height - 40px * root.s) / 2;
-                width: parent.width - self.x - 25px * root.s; height: row-item.row-data.subtitle == "" ? parent.height : 23px * root.s;
-                text: row-item.row-data.title; color: root.rating-visible || (root.selected == row-item.row-index && root.keyboard-navigation) ? white : #111;
+                width: parent.width - self.x - (row-item.row-data.icon == 12 || row-item.row-data.icon == 24 ? 32px : 25px) * root.s; height: row-item.row-data.subtitle == "" ? parent.height : 23px * root.s;
+                text: row-item.row-data.title; color: root.rating-visible || (root.selected == row-item.row-index && root.keyboard-navigation) ? white : DesktopStyle.ink(#111);
                 font-family: row-item.row-data.font-family == "" ? root.text-font-family : row-item.row-data.font-family;
                 font-size: (root.compact-title ? 13px : 16px) * root.s; font-weight: 600; overflow: elide; vertical-alignment: center;
             }
@@ -232,10 +279,10 @@ export component LibraryView inherits Rectangle {
                 width: 7px * root.s; height: self.width; border-radius: self.width / 2; background: #0785c6;
             }
             if !row-item.row-data.setting && row-item.row-data.subtitle != "": Text {
-                x: (row-item.row-data.icon == 11 ? 12px * root.s : 0px) + (row-item.row-data.show-artwork ? (row-item.row-data.icon == 9 ? (ListMetrics.video-thumbnail-width + 2 * ListMetrics.video-thumbnail-padding) * 1px * root.s : root.row-height + 6px * root.s) : (row-item.row-data.icon > 0 && row-item.row-data.icon < 8 ? 38px : 8px) * root.s);
+                x: (row-item.row-data.icon == 11 ? 12px * root.s : 0px) + (row-item.row-data.show-artwork ? (row-item.row-data.icon == 9 ? (ListMetrics.video-thumbnail-width + 2 * ListMetrics.video-thumbnail-padding) * 1px * root.s : root.row-height + 6px * root.s) : (row-item.has-icon ? 38px : 8px) * root.s);
                 y: (parent.height - 40px * root.s) / 2 + 23px * root.s;
-                width: parent.width - self.x - 25px * root.s; height: 17px * root.s;
-                text: row-item.row-data.subtitle; color: (root.selected == row-item.row-index && root.keyboard-navigation) ? #e1efff : #929292; font-size: (row-item.row-data.show-artwork || root.music-list || root.playlist-list ? 14px : 11px) * root.s; overflow: elide;
+                width: parent.width - self.x - (row-item.row-data.icon == 12 || row-item.row-data.icon == 24 ? 32px : 25px) * root.s; height: 17px * root.s;
+                text: row-item.row-data.subtitle; color: (root.selected == row-item.row-index && root.keyboard-navigation) ? #e1efff : DesktopStyle.muted(#929292); font-size: (row-item.row-data.show-artwork || root.music-list || root.playlist-list ? 14px : 11px) * root.s; overflow: elide;
                 font-family: row-item.row-data.font-family == "" ? root.text-font-family : row-item.row-data.font-family;
             }
             if row-item.row-data.setting: Rectangle {
@@ -246,7 +293,7 @@ export component LibraryView inherits Rectangle {
                     height: row-item.row-data.subtitle == "" ? parent.height : 22px * root.s;
                     text: row-item.row-data.title; font-size: 14px * root.s; font-weight: 600;
                     font-family: row-item.row-data.font-family == "" ? root.text-font-family : row-item.row-data.font-family;
-                    color: root.selected == row-item.row-index && root.keyboard-navigation ? white : #202b35;
+                    color: root.selected == row-item.row-index && root.keyboard-navigation ? white : DesktopStyle.ink(#202b35);
                     vertical-alignment: center; overflow: elide;
                 }
                 setting-value := Text {
@@ -254,13 +301,13 @@ export component LibraryView inherits Rectangle {
                     x: parent.width - self.width - 25px * root.s; y: 8px * root.s;
                     width: min(self.preferred-width, 96px * root.s); height: 22px * root.s;
                     text: row-item.row-data.value; font-size: 11px * root.s;
-                    color: root.selected == row-item.row-index && root.keyboard-navigation ? #edf6ff : #49677f;
+                    color: root.selected == row-item.row-index && root.keyboard-navigation ? #edf6ff : DesktopStyle.muted(#49677f);
                     vertical-alignment: center; horizontal-alignment: right; overflow: elide;
                 }
                 if row-item.row-data.subtitle != "": Text {
                     x: 10px * root.s; y: 29px * root.s; width: parent.width - 20px * root.s; height: 25px * root.s;
                     text: row-item.row-data.subtitle; font-size: 11px * root.s; wrap: word-wrap; overflow: elide;
-                    color: root.selected == row-item.row-index && root.keyboard-navigation ? #e1efff : #667584;
+                    color: root.selected == row-item.row-index && root.keyboard-navigation ? #e1efff : DesktopStyle.muted(#667584);
                     font-family: row-item.row-data.font-family == "" ? root.text-font-family : row-item.row-data.font-family;
                 }
                 if row-item.row-data.toggle: Rectangle {
@@ -284,7 +331,7 @@ export component LibraryView inherits Rectangle {
                 if row-item.row-data.checked && !row-item.row-data.toggle: Text {
                     x: parent.width - 26px * root.s; width: 18px * root.s; height: parent.height;
                     text: "✓"; font-size: 16px * root.s; font-weight: 700;
-                    color: root.selected == row-item.row-index && root.keyboard-navigation ? white : #2675ba;
+                    color: root.selected == row-item.row-index && root.keyboard-navigation ? white : DesktopStyle.muted(#2675ba);
                     vertical-alignment: center;
                 }
             }
@@ -292,21 +339,38 @@ export component LibraryView inherits Rectangle {
                 x: parent.width - 18px * root.s; y: (parent.height - self.height) / 2; width: 7px * root.s; height: 12px * root.s;
                 source: @image-url("../assets/icons/chevron-right.svg"); colorize: (root.selected == row-item.row-index && root.keyboard-navigation) ? #fff : #aaa;
             }
+            if row-item.row-data.icon == 24: TouchArea {
+                x: parent.width - self.width; width: 30px * root.s; height: parent.height;
+                enabled: root.enabled;
+                accessible-role: button;
+                accessible-label: I18n.tr("Remove search") + " " + row-item.row-data.title;
+                accessible-action-default => { if root.enabled { root.remove-history(row-item.row-index); } }
+                clicked => { root.remove-history(row-item.row-index); }
+                Text {
+                    text: "×"; font-size: 19px * root.s; horizontal-alignment: center; vertical-alignment: center;
+                    color: root.selected == row-item.row-index && root.keyboard-navigation ? white : parent.has-hover ? #d34040 : DesktopStyle.muted(#758090);
+                }
+            }
             row-touch := TouchArea {
-                width: parent.width - (row-item.row-data.icon >= 10 && !row-item.row-data.show-artwork ? 30px * root.s : 0px);
+                x: 0px;
+                width: parent.width - (row-item.row-data.icon == 24 || (row-item.row-data.icon >= 10 && row-item.row-data.icon <= 12 && !row-item.row-data.show-artwork) ? 30px * root.s : 0px);
                 clicked => { root.activated(row-item.row-index); }
             }
-            if row-item.row-data.icon >= 10 && !row-item.row-data.show-artwork: Rectangle {
+            if row-item.row-data.icon >= 10 && row-item.row-data.icon <= 12 && !row-item.row-data.show-artwork: Rectangle {
+                property <bool> highlighted: root.selected == row-item.row-index && root.keyboard-navigation;
+                accessible-role: button;
+                accessible-label: row-item.row-data.icon == 12 ? I18n.tr("Track Details") + " " + row-item.row-data.title : row-item.row-data.title;
+                accessible-action-default => { if root.enabled { root.details(row-item.row-index); } }
                 x: parent.width - 26px * root.s; y: (parent.height - self.height) / 2; width: 20px * root.s; height: 20px * root.s;
-                border-radius: 10px * root.s; border-width: 1px * root.s; border-color: #7b858f; background: transparent;
-                Text { text: "i"; color: #677a8b; font-size: 14px * root.s; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                border-radius: 10px * root.s; border-width: 1px * root.s; border-color: self.highlighted ? white : #7b858f; background: transparent;
+                Text { text: "i"; color: parent.highlighted ? white : DesktopStyle.muted(#677a8b); font-size: 14px * root.s; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
                 TouchArea { x: 0px; y: 0px; width: parent.width; height: parent.height; enabled: root.enabled; clicked => { root.details(row-item.row-index); } }
             }
         }
         if root.rows.length <= root.prefix-count: Text {
             width: root.width; height: 160px * root.s;
-            text: root.search ? I18n.tr("No matching songs") : root.playlist-content ? I18n.tr("Empty playlist") : I18n.tr(root.touch-mode ? "No music yet\nMusic → Import Music…" : "No music yet\nFile → Import Music Folder");
-            font-size: 13px * root.s; color: #888; horizontal-alignment: center; vertical-alignment: center;
+            text: root.search && root.search-text != "" ? I18n.tr("No matching songs") : root.playlist-content ? I18n.tr("Empty playlist") : I18n.tr(root.touch-mode ? "No music yet\nMusic → Import Music…" : "No music yet\nFile → Import Music Folder");
+            font-size: 13px * root.s; color: DesktopStyle.muted(#888); horizontal-alignment: center; vertical-alignment: center;
         }
     }
 }

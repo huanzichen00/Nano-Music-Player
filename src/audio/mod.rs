@@ -1,6 +1,7 @@
 pub mod engine;
 pub mod gain;
 pub mod queue;
+pub(crate) mod trim;
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum PlaybackStatus {

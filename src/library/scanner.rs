@@ -5,11 +5,16 @@ use lofty::{
     probe::Probe,
 };
 use std::{
+    collections::HashMap,
     path::{Path, PathBuf},
     sync::mpsc::{self, Receiver},
     thread,
     time::UNIX_EPOCH,
 };
+
+#[cfg(test)]
+#[path = "scanner/refresh_tests.rs"]
+mod refresh_tests;
 
 pub struct ScanResult {
     pub tracks: Vec<Track>,
@@ -44,7 +49,12 @@ pub fn import(database_path: PathBuf, title: String) -> Receiver<ImportEvent> {
 /// Scan selected folders on a caller-owned background thread.
 pub fn scan_folders(database_path: &Path, folders: &[PathBuf]) -> Result<ScanResult, String> {
     let database = Database::open(database_path)?;
-    let mut tracks = database.load()?;
+    let mut tracks = cached_tracks(&database)?;
+    let mut indices: HashMap<_, _> = tracks
+        .iter()
+        .enumerate()
+        .map(|(index, track)| (track.path.clone(), index))
+        .collect();
     let mut warnings = Vec::new();
     let roots: Vec<_> = folders.iter().map(|p| super::paths::normalize(p)).collect();
     for folder in &roots {
@@ -63,25 +73,18 @@ pub fn scan_folders(database_path: &Path, folders: &[PathBuf]) -> Result<ScanRes
             if !super::paths::is_audio(path) {
                 continue;
             }
-            let modified = metadata_stamp(path);
-            let mut track = if let Some(track) = database.cached(path, modified) {
-                track
-            } else {
-                match read_track(path.to_path_buf()) {
-                    Ok(track) => {
-                        database.save(&track, modified)?;
-                        track
-                    }
-                    Err(error) => {
-                        warnings.push(format!("{}: {error}", path.display()));
-                        continue;
-                    }
+            let track = match refresh_track_inner(&database, path) {
+                Ok(track) => track,
+                Err(RefreshError::Source(error)) => {
+                    warnings.push(format!("{}: {error}", path.display()));
+                    continue;
                 }
+                Err(RefreshError::Storage(error)) => return Err(error),
             };
-            database.apply_lyrics(&mut track)?;
-            if let Some(existing) = tracks.iter_mut().find(|t| t.path == track.path) {
-                *existing = track;
+            if let Some(&index) = indices.get(&track.path) {
+                tracks[index] = track;
             } else {
+                indices.insert(track.path.clone(), tracks.len());
                 tracks.push(track);
             }
         }
@@ -154,14 +157,51 @@ pub fn reconcile_root(root: &Path, known: &[PathBuf]) -> Result<RootReconciliati
 
 /// Refresh one file using import cache stamps. Call on a background worker.
 pub fn refresh_track(database: &Database, path: &Path) -> Result<Track, String> {
+    refresh_track_inner(database, path).map_err(|error| match error {
+        RefreshError::Source(message) | RefreshError::Storage(message) => message,
+    })
+}
+
+enum RefreshError {
+    Source(String),
+    Storage(String),
+}
+
+fn refresh_track_inner(database: &Database, path: &Path) -> Result<Track, RefreshError> {
     let stamp = metadata_stamp(path);
-    let mut track = if let Some(cached) = database.cached(path, stamp) {
+    let mut track = if let Some(cached) = database.cached_source(path, stamp) {
         cached
     } else {
-        read_track(path.to_path_buf())?
+        match read_track(path.to_path_buf()) {
+            Ok(source) => {
+                // A matching legacy snapshot can contain a phone-selected cover
+                // or exported display metadata. Only its lyric provenance is
+                // unknown; repair those lyrics without discarding these values.
+                let track = if let Some(mut cached) = database.cached(path, stamp) {
+                    cached.lyrics = source.lyrics;
+                    cached
+                } else {
+                    source
+                };
+                // Cache automatic source lyrics, never a projected manual override.
+                // Unchanged source snapshots need neither serialization nor a write.
+                database
+                    .save_source(&track, stamp)
+                    .map_err(RefreshError::Storage)?;
+                track
+            }
+            Err(error) => {
+                // Preserve usable legacy metadata if its source cannot be opened.
+                // Leave it unmarked so a later refresh can repair it when available.
+                database
+                    .cached(path, stamp)
+                    .ok_or(RefreshError::Source(error))?
+            }
+        }
     };
-    database.apply_lyrics(&mut track)?;
-    database.save(&track, stamp)?;
+    database
+        .apply_lyrics(&mut track)
+        .map_err(RefreshError::Storage)?;
     Ok(track)
 }
 
@@ -214,15 +254,21 @@ pub enum CachedLoadEvent {
     Error(String),
 }
 
+/// Read only SQLite metadata and the user's saved lyric choices.
+pub(crate) fn cached_tracks(database: &Database) -> Result<Vec<Track>, String> {
+    let mut tracks = database.load()?;
+    for track in &mut tracks {
+        database.apply_lyrics(track)?;
+    }
+    Ok(tracks)
+}
+
 pub fn load_cached_metadata(database_path: PathBuf) -> Receiver<CachedLoadEvent> {
     let (sender, receiver) = mpsc::sync_channel(2);
     thread::spawn(move || {
         let result = (|| {
             let database = Database::open(&database_path)?;
-            let mut tracks = database.load()?;
-            for track in &mut tracks {
-                database.apply_lyrics(track)?;
-            }
+            let tracks = cached_tracks(&database)?;
             if sender.send(CachedLoadEvent::Cached(tracks)).is_ok() {
                 let _ = sender.send(CachedLoadEvent::Complete);
             }
@@ -250,11 +296,7 @@ fn cache_then_refresh(
 ) {
     let result = (|| {
         let db = Database::open(&database_path)?;
-        let mut tracks = db.load()?;
-        for track in &mut tracks {
-            // Manual snapshots and removal choices require only the database.
-            db.apply_lyrics(track)?;
-        }
+        let tracks = cached_tracks(&db)?;
         if sender
             .send(CachedLoadEvent::Cached(tracks.clone()))
             .is_err()
@@ -320,7 +362,9 @@ pub fn read_track(path: PathBuf) -> Result<Track, String> {
             .map(|v| v.into_owned())
             .unwrap_or_else(|| "Unknown Genre".to_owned()),
         number: tag.and_then(|t| t.track()).unwrap_or_default(),
-        duration: file.properties().duration().as_secs_f64(),
+        duration: crate::audio::trim::Trim::track_duration(&file)
+            .unwrap_or_else(|| file.properties().duration())
+            .as_secs_f64(),
         artwork: tag
             .and_then(|t| t.pictures().first())
             .map_or_else(Vec::new, |picture| picture.data().to_vec()),

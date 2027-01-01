@@ -369,3 +369,49 @@ fn shared_settings_switch_language_and_restore_mobile_preferences_after_restart(
     ui.window().set_size(slint::LogicalSize::new(390.0, 844.0));
     snapshot(&ui, "settings-language.png");
 }
+
+#[test]
+fn games_touch_navigation_and_jump_return_to_second_home_page() {
+    use crate::ui::Games;
+    slint::platform::set_platform(Box::new(i_slint_backend_testing::TestingBackend::new(
+        i_slint_backend_testing::TestingBackendOptions {
+            renderer_name: Some("software".into()),
+            mock_time: true,
+            ..Default::default()
+        },
+    )))
+    .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let ui = MobileWindow::new().unwrap();
+    connect_translations(&ui);
+    let controller =
+        super::Controller::new(super::Storage::new(dir.path().into()).unwrap()).unwrap();
+    super::connect_controller(&ui, Rc::new(RefCell::new(controller)));
+    ui.set_home_page(1);
+    ui.set_smooth_slides(false);
+    ui.show().unwrap();
+    ui.window().set_size(slint::LogicalSize::new(390., 844.));
+    let games = ui.global::<Games>();
+    let tap = |x, y| {
+        ui.window().take_snapshot().unwrap();
+        lcd_click(&ui, x, y);
+    };
+    tap(64., 211.);
+    assert_eq!(games.get_page(), "hub");
+    tap(120., 350.);
+    assert_eq!(games.get_page(), "rider");
+    tap(120., 240.);
+    assert!(games.get_ticking());
+    tap(24., 46.);
+    assert_eq!(games.get_page(), "hub");
+    tap(120., 230.);
+    assert_eq!(games.get_page(), "modes");
+    tap(24., 46.);
+    tap(120., 118.);
+    assert_eq!(games.get_page(), "breaker");
+    tap(120., 300.);
+    assert!(games.get_prompt().is_empty());
+    ui.invoke_command("home".into());
+    assert!(!games.get_active());
+    assert_eq!(ui.get_home_page(), 1);
+}

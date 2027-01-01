@@ -1,12 +1,26 @@
-import { DesktopStyle, DesktopSurface, SurfaceText } from "desktop-surfaces.slint";
+import { LyricHighlight } from "lyric-text.slint";
+export { LyricHighlight }
+export { EditorKeys } from "vim-input.slint";
+import { CommandLine, CommandChoice, ManualRow, ManualSection } from "command-line.slint";
+export { CommandChoice, ManualRow, ManualSection }
+import { BlackShell, DesktopStyle, DesktopSurface, SurfaceText } from "desktop-surfaces.slint";
 import { DesktopBattery, DesktopStatusPanel } from "desktop-status.slint";
 import { BackScroll } from "back-scroll.slint";
 export { BackScroll }
 import { ElasticFlickable, WheelGesture } from "overscroll.slint";
 export { WheelGesture }
+import { NotesView, Notes, NoteEdit } from "notes.slint";
+export { Notes, NoteEdit }
+import { Games, GamesView } from "games.slint";
+export { Games }
 import { HomeView } from "home.slint";
 import { StatisticsView, StatisticsItem, StatisticsDay, StatisticsSummary } from "statistics.slint";
+import { CommentReader, CommentData } from "comment-reader.slint";
+export { CommentData }
 import { TrackDetails } from "track-details.slint";
+import { PresentationView } from "presentation.slint";
+import { PracticePanel, PracticeMarkerRow, PracticeCountdown } from "practice.slint";
+export { PracticeMarkerRow }
 export { StatisticsItem, StatisticsDay, StatisticsSummary }
 import "fonts/maple-mono/MapleMono-Regular.ttf";
 import "fonts/maple-mono/MapleMono-SemiBold.ttf";
@@ -36,14 +50,14 @@ export struct ShortcutRow { category: string, title: string, keys: string }
 
 export component AppWindow inherits Window {
     title: "iPod nano";
-    preferred-width: 370px; preferred-height: 296px * 76.5 / 39.6 * 1.25;
+    preferred-width: root.presentation-mode ? 540px : 370px; preferred-height: root.presentation-mode ? 180px : 296px * 76.5 / 39.6 * 1.25;
     min-width: root.base-width * 0.75;
     min-height: root.base-height * 0.75;
     max-width: root.base-width * 3;
     max-height: root.base-height * 3;
-    no-frame: device-mode;
-    resize-border-width: device-mode ? 5px : 0px;
-    background: device-mode ? transparent : #fff;
+    no-frame: root.presentation-mode || root.device-mode;
+    resize-border-width: root.presentation-mode || root.device-mode ? 5px : 0px;
+    background: root.presentation-mode || root.device-mode ? transparent : DesktopStyle.page;
     always-on-top: root.keep-on-top;
     in-out property <bool> podcast-subscribe-open;
     in-out property <string> podcast-url;
@@ -71,7 +85,15 @@ export component AppWindow inherits Window {
     in property <bool> keep-on-top: true;
     default-font-family: root.ui-font-family;
     in property <string> ui-font-family: "Helvetica Neue";
+    in-out property <bool> black-mode <=> DesktopStyle.black-mode;
     in property <bool> device-mode: true;
+    in property <bool> presentation-mode: false;
+    out property <length> presentation-scroll-y: presentation-view.scroll-y;
+    out property <float> presentation-active-center: presentation-view.active-center / 1px;
+    out property <float> presentation-viewport-height: presentation-view.viewport-height / 1px;
+    out property <float> presentation-lyric-content-height: presentation-view.content-height / 1px;
+    out property <bool> presentation-following: presentation-view.following;
+    changed presentation-mode => { root.cancel-screen-transition(); root.focus-screen(); }
     in property <int> screen;
     in property <bool> smooth-slides: true;
     in property <int> transition-direction: 1;
@@ -124,13 +146,15 @@ export component AppWindow inherits Window {
     out property <length> home-transition-offset: home.page-slide-offset;
     out property <length> home-outgoing-transition-offset: home.page-outgoing-offset;
     out property <length> home-overshoot: home.overshoot;
+    public pure function home-label-at(slot: int) -> string { return home.label-at(slot); }
     out property <length> list-overshoot: root.statistics-page ? statistics.overshoot : library.overshoot;
     animate current-screen-x { duration: root.transition-animating ? root.screen-slide-duration : 0ms; easing: ease-out; }
     animate previous-screen-x { duration: root.transition-animating ? root.screen-slide-duration : 0ms; easing: ease-out; }
     changed screen-transition-generation => {
         root.reset-screen-motion();
         root.active-transition-generation = root.screen-transition-generation;
-        if !root.smooth-slides || root.screen == 9 || root.previous-screen == 9 || root.screen == 10 || root.previous-screen == 10 {
+        // A focused input outside the display clip loses the first keystroke.
+        if !root.smooth-slides || root.screen == 3 || root.screen == 9 || root.previous-screen == 9 || root.screen == 10 || root.previous-screen == 10 {
             root.previous-rows = [];
             return;
         } else {
@@ -155,8 +179,8 @@ export component AppWindow inherits Window {
     in property <bool> subtitle-menu-open;
     in property <[SubtitleChoice]> subtitle-choices;
     in property <int> subtitle-menu-selected;
-    private property <length> base-width: video-landscape ? (device-mode ? 296px * 76.5 / 39.6 : 432px) : (device-mode ? 296px : 240px);
-    private property <length> base-height: video-landscape ? (device-mode ? 296px : 240px) : (device-mode ? 296px * 76.5 / 39.6 : 432px);
+    private property <length> base-width: root.presentation-mode ? 540px : video-landscape ? (device-mode ? 296px * 76.5 / 39.6 : 432px) : (device-mode ? 296px : 240px);
+    private property <length> base-height: root.presentation-mode ? 180px : video-landscape ? (device-mode ? 296px : 240px) : (device-mode ? 296px * 76.5 / 39.6 : 432px);
     in property <string> screen-title;
     in property <int> selected;
     in property <int> home-page;
@@ -178,6 +202,15 @@ export component AppWindow inherits Window {
     in-out property <bool> native-status-open;
     changed screen => { root.native-status-open = false; }
     in property <bool> playing;
+    in property <bool> cloud-naming;
+    in property <bool> cloud-saving;
+    in property <bool> netease-active;
+    in property <image> netease-qr;
+    in property <string> netease-message;
+    in property <CommentData> comment-data;
+    in-out property <length> comment-scroll;
+    in property <length> previous-comment-scroll;
+    public function scroll-comment(direction: int) { reader.scroll(direction); }
     in property <bool> has-track;
     in property <string> track-path;
     in property <string> track-title;
@@ -192,6 +225,7 @@ export component AppWindow inherits Window {
     in property <float> volume: 0.5;
     in property <bool> muted;
     in property <float> progress;
+    in property <float> duration-seconds;
     in property <string> elapsed;
     in property <string> remaining;
     in property <string> duration;
@@ -205,7 +239,7 @@ export component AppWindow inherits Window {
     in property <bool> reference-open;
     in property <bool> lyrics-visible;
     in property <bool> overlay-visible;
-    in property <bool> keyboard-navigation;
+    in-out property <bool> keyboard-navigation;
     in property <bool> shortcut-editor-open;
     in property <bool> shortcut-recording;
     in property <string> shortcut-title;
@@ -260,6 +294,7 @@ export component AppWindow inherits Window {
     in property <bool> playlist-editing: false;
     out property <bool> playlist-reviewing: playlist-editor.reviewing;
     in property <int> active-lyric: -1;
+    in property <LyricHighlight> lyric-highlight;
     in property <bool> timed-lyrics;
     in-out property <string> search-text;
     in-out property <length> list-scroll-y;
@@ -293,12 +328,38 @@ export component AppWindow inherits Window {
     private property <bool> artwork-list: root.screen == 1 && !root.statistics-page && (root.podcast-list || (root.rows.length > (root.shuffle-list ? 1 : 0) && root.rows[root.shuffle-list ? 1 : 0].show-artwork) || (root.rows.length > 1 && root.rows[1].icon == 9));
     in-out property <length> lyric-scroll-y;
     out property <bool> search-focused: library.search-focused;
+    out property <bool> library-selection-visible: root.keyboard-navigation
+        && !(root.screen == 3 && !root.cloud-naming && root.search-focused);
     out property <float> display-scale: s;
     out property <length> content-height: keyboard.height;
+    in-out property <bool> practice-open;
+    in-out property <bool> practice-enabled;
+    in-out property <bool> practice-has-track;
+    in-out property <bool> practice-pending;
+    in-out property <int> practice-countdown;
+    in-out property <float> practice-delay: 3;
+    in-out property <float> practice-lead-in;
+    in-out property <[PracticeMarkerRow]> practice-markers;
+    in-out property <string> practice-title;
+    in-out property <string> practice-position;
+    in-out property <string> practice-error;
+    out property <bool> practice-editor-focused: practice-panel.editor-focused;
+    out property <bool> practice-editing: practice-panel.editing;
+    callback practice-command(string, string, string);
+    public function dismiss-practice-editor() { practice-panel.dismiss-editor(); }
+    public function close-practice-editor() { practice-panel.close-editor(); }
+    public function save-practice-editor() { practice-panel.save-editor(); }
+    changed practice-open => { root.focus-screen(); }
     in-out property <bool> track-details-open;
     in property <string> details-title;
     in property <string> details-artist;
     in property <string> details-album;
+    in property <string> details-extra;
+    in property <bool> details-artist-link;
+    in property <bool> details-album-link;
+    in property <int> details-selection: -1;
+    callback netease-details(int);
+    callback details-link(int);
     in property <image> details-artwork;
     out property <length> details-title-offset: track-details.title-offset;
     out property <length> details-artist-offset: track-details.artist-offset;
@@ -322,13 +383,19 @@ export component AppWindow inherits Window {
     callback subtitle-command(string);
     callback subtitle-select(int);
     callback item-clicked(int);
+    callback remove-history(int);
     callback query-changed(string);
     callback volume-changed(float);
     callback rating-changed(string, int);
     callback seek-changed(float);
+    in property <[int]> home-order;
+    callback home-swap(int, int);
     callback home-swipe(bool);
+    public function finish-notes() -> bool { return notes-panel.finish(); }
     public function focus-screen() {
-        if root.podcast-subscribe-open { podcast-dialog.focus-editor(); }
+        if Notes.active { notes-panel.restore-focus(); return; }
+        if root.presentation-mode { keyboard.focus(); }
+        else if root.podcast-subscribe-open { podcast-dialog.focus-editor(); }
         else if root.deepseek-settings-open { deepseek-dialog.focus-editor(); }
         else if root.playlist-editor-open && !playlist-editor.reviewing { playlist-editor.focus-name(); }
         else { keyboard.focus(); }
@@ -397,8 +464,8 @@ export component AppWindow inherits Window {
     MenuBar {
         Menu {
             title: I18n.tr("File");
-            MenuItem { title: I18n.tr("New Playlist…"); enabled: !root.playlist-editor-open && !root.deepseek-settings-open && !root.genius-preview-open && !root.shortcut-editor-open && !root.reference-open; activated => { root.command("new_playlist"); } }
-            MenuItem { title: I18n.tr("Edit Playlist…"); enabled: root.playlist-content && !root.playlist-editor-open && !root.deepseek-settings-open && !root.genius-preview-open && !root.shortcut-editor-open && !root.reference-open; activated => { root.command("edit_playlist"); } }
+            MenuItem { title: I18n.tr("New Playlist…"); enabled: !root.practice-open && !root.playlist-editor-open && !root.deepseek-settings-open && !root.genius-preview-open && !root.shortcut-editor-open && !root.reference-open; activated => { root.command("new_playlist"); } }
+            MenuItem { title: I18n.tr("Edit Playlist…"); enabled: root.playlist-content && !root.practice-open && !root.playlist-editor-open && !root.deepseek-settings-open && !root.genius-preview-open && !root.shortcut-editor-open && !root.reference-open; activated => { root.command("edit_playlist"); } }
             MenuItem { title: I18n.tr("Import Videos…"); activated => { root.command("import_videos"); } }
             MenuItem { title: I18n.tr("Subtitles…"); enabled: root.screen == 9; activated => { root.subtitle-command("open"); } }
             MenuItem { title: I18n.tr("Import ASS/SSA…"); enabled: root.screen == 9; activated => { root.subtitle-command("import"); } }
@@ -407,7 +474,7 @@ export component AppWindow inherits Window {
             MenuItem { title: I18n.tr("Sync to iPhone…"); activated => { root.command("sync_iphone"); } }
             MenuItem { title: I18n.tr("Import / Replace Lyrics…"); activated => { root.command("import_lyrics"); } }
             MenuItem { title: I18n.tr("Search Library…"); activated => { root.command("search"); } }
-            MenuItem { title: I18n.tr("Quit"); activated => { root.close(); } }
+            MenuItem { title: I18n.tr("Quit"); activated => { if !Notes.active || root.finish-notes() { root.close(); } } }
         }
         Menu {
             title: I18n.tr("Playback");
@@ -415,23 +482,27 @@ export component AppWindow inherits Window {
             MenuItem { title: I18n.tr("Shuffle All Songs"); activated => { root.command("shuffle_all"); } }
             MenuItem { title: I18n.tr("Next Track"); activated => { root.command("next_track"); } }
             MenuItem { title: I18n.tr("Previous Track"); activated => { root.command("previous_track"); } }
+            MenuItem { title: I18n.tr("Practice Mode"); enabled: root.screen != 9 && !root.podcast-subscribe-open && !root.deepseek-settings-open && !root.shortcut-editor-open && !root.reference-open; activated => { root.practice-command("open", "", ""); } }
             MenuItem { title: I18n.tr("Now Playing"); activated => { root.command("now_playing"); } }
+            MenuItem { title: I18n.tr("Track Details"); activated => { root.command("track_details"); } }
             MenuItem { title: I18n.tr("Lyrics for Track…"); activated => { root.command("manage_lyrics"); } }
-            MenuItem { title: I18n.tr("Translate Lyrics"); enabled: root.has-track; activated => { root.command("translate_lyrics"); } }
-            MenuItem { title: I18n.tr("Find Lyrics Online"); enabled: root.has-track; activated => { root.command("find_online_lyrics"); } }
-            MenuItem { title: I18n.tr("Regenerate Translation"); enabled: root.has-track; activated => { root.command("regenerate_translation"); } }
+            MenuItem { title: I18n.tr("Translate Lyrics"); enabled: root.has-track && !root.netease-active; activated => { root.command("translate_lyrics"); } }
+            MenuItem { title: I18n.tr("Find Lyrics Online"); enabled: root.has-track && !root.netease-active; activated => { root.command("find_online_lyrics"); } }
+            MenuItem { title: I18n.tr("Regenerate Translation"); enabled: root.has-track && !root.netease-active; activated => { root.command("regenerate_translation"); } }
             MenuItem { title: I18n.tr("Cancel Translation"); activated => { root.command("cancel_translation"); } }
             MenuItem { title: I18n.tr("Show / Hide Translation"); activated => { root.command("toggle_translation"); } }
-            MenuItem { title: I18n.tr("Remove Translation"); enabled: root.has-track; activated => { root.command("remove_translation"); } }
+            MenuItem { title: I18n.tr("Show / Hide Romaji"); enabled: root.netease-active; activated => { root.command("toggle_romaji"); } }
+            MenuItem { title: I18n.tr("Remove Translation"); enabled: root.has-track && !root.netease-active; activated => { root.command("remove_translation"); } }
             MenuItem { title: I18n.tr("Translation: English"); activated => { root.command("translation_target_en"); } }
             MenuItem { title: I18n.tr("Translation: 简体中文"); activated => { root.command("translation_target_zh"); } }
             MenuItem { title: I18n.tr("Translation: 日本語"); activated => { root.command("translation_target_ja"); } }
-            MenuItem { title: I18n.tr("Genius Preview…"); enabled: root.has-track && !root.playlist-editor-open && !root.deepseek-settings-open && !root.shortcut-editor-open && !root.reference-open; activated => { root.open-genius-preview(); } }
+            MenuItem { title: I18n.tr("Genius Preview…"); enabled: !Notes.active && root.has-track && !root.netease-active && !root.practice-open && !root.playlist-editor-open && !root.deepseek-settings-open && !root.shortcut-editor-open && !root.reference-open; activated => { root.open-genius-preview(); } }
         }
         Menu {
             title: I18n.tr("View");
-            MenuItem { title: I18n.tr("Device Status…"); enabled: root.screen != 9; activated => { root.native-status-open = !root.native-status-open; keyboard.focus(); } }
+            MenuItem { title: I18n.tr("Device Status…"); enabled: !Notes.active && root.screen != 9; activated => { root.native-status-open = !root.native-status-open; keyboard.focus(); } }
             MenuItem { title: I18n.tr("Settings…"); activated => { root.command("settings"); } }
+            MenuItem { title: I18n.tr("Landscape Lyrics"); checked: root.presentation-mode; activated => { root.command("presentation_mode"); } }
             MenuItem { title: I18n.tr("Device Mode"); activated => { root.command("device_mode"); } }
             MenuItem { title: I18n.tr("Screen Mode"); activated => { root.command("screen_mode"); } }
             MenuItem { title: I18n.tr("Always on Top"); checked: root.keep-on-top; activated => { root.command("toggle_always_on_top"); } }
@@ -441,16 +512,81 @@ export component AppWindow inherits Window {
         }
         Menu { title: I18n.tr("Help"); MenuItem { title: I18n.tr("Keyboard Shortcuts…"); activated => { root.command("show_shortcuts"); } } }
     }
+    in property <[ManualSection]> manual-sections;
+    out property <int> manual-selection: vim.selected;
+    out property <bool> manual-detail: vim.detail;
+    out property <bool> manual-open: vim.manual;
+    out property <bool> command-open: vim.editing;
+    in property <string> command-error;
+    out property <bool> command-invalid: vim.invalid;
+    out property <length> manual-scroll-y: vim.scroll-y;
+    callback complete-command(string) -> [CommandChoice];
+    callback run-command(string) -> bool;
+    public function start-command() { vim.start(); }
+    public function close-command() { vim.cancel(); }
+    public function show-manual() { vim.show-manual(); }
+    public function close-manual() { vim.close(); }
     forward-focus: keyboard;
     keyboard := FocusScope {
         // The sole keyboard entry point for the entire application.
+        capture-key-released(event) => {
+            if Games.active { games-panel.release(event); return accept; }
+            return reject;
+        }
         capture-key-pressed(event) => {
+            if Games.active { games-panel.handle(event); return accept; }
+            if Notes.active { return notes-panel.handle(event); }
+            if vim.editing || vim.manual { return vim.handle(event); }
+            if root.presentation-mode { return root.key-event(event, false) ? accept : reject; }
             if root.native-status-open && event.text == Key.Escape { root.native-status-open = false; return accept; }
-            if root.modal-key-event(event, root.reference-open ? false
+            if library.search-focused && (event.text == Key.Return || event.text == Key.Escape) {
+                library.flush-search();
+            }
+            let plain = !event.repeat && !event.modifiers.shift && !event.modifiers.alt
+                && !event.modifiers.control && !event.modifiers.meta;
+            if plain && !root.reference-open && !root.shortcut-editor-open && !root.genius-preview-open
+                && !root.track-details-open && !root.native-status-open && !root.subtitle-menu-open {
+                if root.practice-open {
+                    if !practice-panel.editor-focused && practice-panel.editing {
+                        if event.text == "i" { practice-panel.focus-editor(); return accept; }
+                        if event.text == "h" { practice-panel.close-editor(); return accept; }
+                    }
+                } else if root.podcast-subscribe-open {
+                    if !podcast-dialog.editor-focused {
+                        if event.text == "i" { podcast-dialog.focus-editor(); return accept; }
+                        if event.text == "h" { root.podcast-command("close"); return accept; }
+                    }
+                } else if root.deepseek-settings-open {
+                    if !deepseek-dialog.editor-focused {
+                        if event.text == "i" { deepseek-dialog.focus-model(); return accept; }
+                        if event.text == "h" { root.deepseek-command("cancel"); return accept; }
+                    }
+                } else if root.playlist-editor-open {
+                    if event.text == "i" && !playlist-editor.name-focused && !playlist-editor.reviewing && !root.playlist-saving {
+                        playlist-editor.focus-name(); return accept;
+                    }
+                }
+            }
+            if root.practice-open && !practice-panel.editing && !event.modifiers.control && !event.modifiers.meta && !event.modifiers.alt
+                && (event.text == ":" || event.text == "：" || (event.text == ";" && event.modifiers.shift)) {
+                if !event.repeat { vim.start(); }
+                return accept;
+            }
+            if root.modal-key-event(event, root.practice-open ? practice-panel.editor-focused
+                : root.reference-open ? false
                 : root.podcast-subscribe-open ? podcast-dialog.editor-focused
                 : root.deepseek-settings-open ? deepseek-dialog.editor-focused
                 : root.playlist-editor-open ? (!root.playlist-saving && playlist-editor.name-focused)
                 : root.genius-preview-open || root.shortcut-editor-open ? false : library.search-focused) { return accept; }
+            if root.practice-open {
+                if event.text == Key.Escape {
+                    if practice-panel.editing { practice-panel.close-editor(); keyboard.focus(); }
+                    else { root.practice-command("close", "", ""); }
+                    return accept;
+                }
+                if practice-panel.editor-focused { return reject; }
+                return root.key-event(event, false) ? accept : reject;
+            }
             if root.reference-open { return root.key-event(event, false) ? accept : reject; }
             if root.podcast-subscribe-open {
                 if event.text == Key.Escape { root.podcast-command("close"); return accept; }
@@ -493,34 +629,43 @@ export component AppWindow inherits Window {
             }
             return root.key-event(event, library.search-focused) ? accept : reject;
         }
+        Rectangle {
+            visible: !root.presentation-mode;
+            x: 0px; y: 0px; width: keyboard.width; height: keyboard.height;
         if root.device-mode && root.screen != 9: Rectangle {
             x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
             width: 296px * root.s; height: (296px * 76.5 / 39.6) * root.s;
             // SVG keeps gradient curves consistent in native and software renderers.
-            Image { source: @image-url("icons/device-shell.svg"); width: parent.width; height: parent.height; image-fit: contain; }
+            if root.black-mode: BlackShell { s: root.s; }
+            if !root.black-mode: Image { source: @image-url("icons/device-shell.svg"); width: parent.width; height: parent.height; image-fit: contain; }
             // Native dragging from the narrow bezel, without touching display gestures.
             WindowMoveArea {}
             Rectangle {
                 x: (parent.width - self.width) / 2; y: parent.height - 92px * root.s;
                 width: 68px * root.s; height: self.width; border-radius: self.width / 2;
-                background: home-touch.pressed ? #deddd5 : #eeede5;
-                border-width: 1px * root.s; border-color: #b9bdc2;
-                Rectangle { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: 30px * root.s; height: self.width; border-radius: self.width / 2; border-width: 1.5px * root.s; border-color: #a7adb5; background: transparent; }
-                home-touch := TouchArea { clicked => { root.command("home"); keyboard.focus(); } }
+                background: DesktopStyle.black-mode ? (home-touch.pressed ? #303237 : #191a1e) : home-touch.pressed ? #deddd5 : #eeede5;
+                border-width: 1px * root.s; border-color: DesktopStyle.rule(#b9bdc2);
+                Rectangle { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: 30px * root.s; height: self.width; border-radius: self.width / 2; border-width: 1.5px * root.s; border-color: DesktopStyle.black-mode ? #71747d : #a7adb5; background: transparent; }
+                home-touch := TouchArea { clicked => { root.command("home"); root.focus-screen(); } }
             }
+        }
+        if root.device-mode && root.black-mode && root.screen != 9: Rectangle {
+            x: display.x - self.border-width; y: display.y - self.border-width;
+            width: display.width + 2 * self.border-width; height: display.height + 2 * self.border-width;
+            border-width: 1px * root.s; border-color: #51545b;
         }
         display := Rectangle {
             visible: root.screen != 9;
             x: (parent.width - self.width) / 2;
             y: root.device-mode ? (parent.height - (296px * 76.5 / 39.6) * root.s) / 2 + 36px * root.s : (parent.height - self.height) / 2;
-            width: 240px * root.s; height: 432px * root.s; clip: true; background: #fff;
+            width: 240px * root.s; height: 432px * root.s; clip: true; background: DesktopStyle.page;
             border-width: 1px * root.s; border-color: #101010;
             Rectangle {
                 visible: root.transition-active;
                 x: root.transition-active ? root.previous-screen-x : 0px; y: 0px; width: parent.width; height: parent.height;
             previous-home := HomeView {
                 visible: root.previous-screen == 0; y: 26px * root.s; height: 406px * root.s; s: root.s;
-                statistics-enabled: true;
+                desktop-entries: true; order: root.home-order;
                 navigation-enabled: false;
                 page: root.previous-home-page; selected: root.previous-selected; page-direction: root.previous-home-transition-direction; smooth-slides: false;
                 activated(index) => { root.item-clicked(index); keyboard.focus(); }
@@ -528,29 +673,29 @@ export component AppWindow inherits Window {
             }
             Rectangle {
                 x: 0px; y: 0px; height: 26px * root.s;
-                background: root.previous-rating-visible ? black : root.previous-screen == 0 || root.previous-screen == 2 ? @linear-gradient(180deg, #50515d, #32343e) : @linear-gradient(180deg, #f8f8f8, #b4b7bb);
-                if !root.previous-artwork-list && !root.previous-playlist-list && !root.previous-playlist-content && !root.previous-music-list: Text { x: 5px * root.s; width: parent.width - 10px * root.s; text: root.clock-text; font-size: 13px * root.s; font-weight: 700; color: root.previous-rating-visible || root.previous-screen == 0 || root.previous-screen == 2 ? white : #333; horizontal-alignment: center; }
+                background: root.black-mode || root.previous-rating-visible ? black : root.previous-screen == 0 || root.previous-screen == 2 ? @linear-gradient(180deg, #50515d, #32343e) : @linear-gradient(180deg, #f8f8f8, #b4b7bb);
+                if !root.previous-artwork-list && !root.previous-playlist-list && !root.previous-playlist-content && !root.previous-music-list: Text { x: 5px * root.s; width: parent.width - 10px * root.s; text: root.clock-text; font-size: 13px * root.s; font-weight: 700; color: root.black-mode || root.previous-rating-visible || root.previous-screen == 0 || root.previous-screen == 2 ? white : #333; horizontal-alignment: center; }
                 if root.previous-screen == 2: Rectangle {
                     x: 0px; y: 0px; width: 65px * root.s; height: parent.height;
                     Image { x: 6px * root.s; y: 7px * root.s; width: 7px * root.s; height: 12px * root.s; source: @image-url("../assets/icons/chevron-left.svg"); colorize: white; }
                     Text { x: 17px * root.s; width: parent.width - self.x; text: I18n.tr("Back"); font-size: 11px * root.s; color: white; vertical-alignment: center; overflow: elide; }
                     TouchArea { enabled: false; clicked => { root.command("back"); keyboard.focus(); } }
                 }
-                if root.previous-artwork-list || root.previous-playlist-list || root.previous-playlist-content || root.previous-music-list: Text { x: 6px * root.s; width: 164px * root.s; text: root.previous-screen-title; font-size: 16px * root.s; font-weight: 700; color: #222; overflow: elide; }
+                if root.previous-artwork-list || root.previous-playlist-list || root.previous-playlist-content || root.previous-music-list: Text { x: 6px * root.s; width: 164px * root.s; text: root.previous-screen-title; font-size: 16px * root.s; font-weight: 700; color: DesktopStyle.ink(#222); overflow: elide; }
                 if root.previous-artwork-list || root.previous-playlist-list || root.previous-playlist-content || root.previous-music-list: TouchArea { x: 0px; y: 0px; width: 184px * root.s; clicked => { root.command("back"); keyboard.focus(); } }
-                if root.playing: Image { x: 191px * root.s; y: 8px * root.s; width: 8px * root.s; height: 8px * root.s; source: @image-url("../assets/icons/play.svg"); colorize: root.previous-screen == 0 || root.previous-screen == 2 ? #eee : #2a73be; }
-                if root.audio-output-headphones: Image { x: 176px * root.s; y: 7px * root.s; width: 11px * root.s; height: 11px * root.s; source: @image-url("../assets/icons/headphones.svg"); colorize: root.previous-rating-visible || root.previous-screen == 0 || root.previous-screen == 2 ? #eee : #496b8b; }
-                DesktopBattery { x: 212px * root.s; y: 8px * root.s; s: root.s; level: root.battery-level; charging: root.battery-charging; dark: root.previous-rating-visible || root.previous-screen == 0 || root.previous-screen == 2; }
-                TouchArea { x: 206px * root.s; width: 34px * root.s; height: parent.height; clicked => { root.native-status-open = !root.native-status-open; keyboard.focus(); } }
+                if root.playing: Image { x: 191px * root.s; y: 8px * root.s; width: 8px * root.s; height: 8px * root.s; source: @image-url("../assets/icons/play.svg"); colorize: root.black-mode || root.previous-screen == 0 || root.previous-screen == 2 ? #eee : #2a73be; }
+                if root.audio-output-headphones: Image { x: 176px * root.s; y: 7px * root.s; width: 11px * root.s; height: 11px * root.s; source: @image-url("../assets/icons/headphones.svg"); colorize: root.black-mode || root.previous-rating-visible || root.previous-screen == 0 || root.previous-screen == 2 ? #eee : #496b8b; }
+                DesktopBattery { x: 212px * root.s; y: 8px * root.s; s: root.s; level: root.battery-level; charging: root.battery-charging; dark: root.black-mode || root.previous-rating-visible || root.previous-screen == 0 || root.previous-screen == 2; }
+                TouchArea { enabled: !Notes.active; x: 206px * root.s; width: 34px * root.s; height: parent.height; clicked => { root.native-status-open = !root.native-status-open; keyboard.focus(); } }
             }
             Rectangle {
                 visible: root.previous-screen != 0 && root.previous-screen != 2 && !root.previous-artwork-list && !root.previous-playlist-list && !root.previous-playlist-content && !root.previous-music-list;
                 y: 26px * root.s; height: 38px * root.s;
-                background: root.previous-rating-visible ? black : @linear-gradient(180deg, #f1f2f3, #aeb3b8); border-width: 1px * root.s; border-color: root.previous-rating-visible ? black : #969ca1;
-                Text { x: 51px * root.s; width: parent.width - 102px * root.s; text: root.previous-screen-title; font-size: 16px * root.s; font-weight: 700; color: root.previous-rating-visible ? white : #252a30; horizontal-alignment: center; overflow: elide; }
+                background: root.black-mode || root.previous-rating-visible ? black : @linear-gradient(180deg, #f1f2f3, #aeb3b8); border-width: 1px * root.s; border-color: root.black-mode || root.previous-rating-visible ? black : #969ca1;
+                Text { x: 51px * root.s; width: parent.width - 102px * root.s; text: root.previous-screen-title; font-size: 16px * root.s; font-weight: 700; color: root.black-mode || root.previous-rating-visible ? white : #252a30; horizontal-alignment: center; overflow: elide; }
                 Rectangle {
                     x: 5px * root.s; y: 6px * root.s; width: 39px * root.s; height: 26px * root.s;
-                    border-radius: 5px * root.s; border-width: 1px * root.s; border-color: #808891; background: root.previous-rating-visible ? #222 : @linear-gradient(180deg, #d9e0e5, #99a3af);
+                    border-radius: 5px * root.s; border-width: 1px * root.s; border-color: #808891; background: root.black-mode || root.previous-rating-visible ? #222 : @linear-gradient(180deg, #d9e0e5, #99a3af);
                     Image { source: @image-url("../assets/icons/chevron-left.svg"); colorize: #fff; x: 14px * root.s; y: 6px * root.s; width: 10px * root.s; height: 14px * root.s; }
                     TouchArea { clicked => { root.command("back"); keyboard.focus(); } }
                 }
@@ -573,18 +718,24 @@ export component AppWindow inherits Window {
                 compact-title: root.previous-screen == 5 || root.previous-screen == 6 || root.previous-screen == 7 || root.previous-screen == 8; rows: root.previous-rows; selected: root.previous-selected; search: root.previous-screen == 3;
                 text-font-family: root.ui-font-family; keyboard-navigation: root.keyboard-navigation;
                 search-text <=> root.search-text; scroll-y <=> root.previous-library-scroll-y;
-                activated(index) => { root.item-clicked(index); if !root.playlist-editor-open && !root.podcast-subscribe-open { keyboard.focus(); } }
+                activated(index) => { root.item-clicked(index); if !root.practice-open && !root.playlist-editor-open && !root.podcast-subscribe-open && root.screen != 3 { keyboard.focus(); } }
                 edited(text) => { root.query-changed(text); }
             }
-            if root.previous-screen == 4: Text { y: 100px * root.s; height: 250px * root.s; text: root.previous-screen-title + "\n\n" + I18n.tr("This app is not available yet.") + "\n" + I18n.tr("Press Shift + H to return Home."); font-size: 14px * root.s; color: #666; horizontal-alignment: center; vertical-alignment: center; }
+            if root.previous-screen == 12: CommentReader {
+                y: 64px * root.s; height: 368px * root.s; width: parent.width;
+                s: root.s; enabled: false; data: root.comment-data; scroll-y: root.previous-comment-scroll;
+            }
+            if root.previous-screen == 4: Text { y: 100px * root.s; height: 250px * root.s; text: root.previous-screen-title + "\n\n" + I18n.tr("This app is not available yet.") + "\n" + I18n.tr("Press Shift + H to return Home."); font-size: 14px * root.s; color: DesktopStyle.muted(#666); horizontal-alignment: center; vertical-alignment: center; }
             previous-now-playing := NowPlayingView {
+                netease-mode: root.netease-active;
                 visible: root.previous-screen == 2; y: 26px * root.s; height: 406px * root.s; s: root.s;
                 navigation-enabled: false;
                 selected: root.previous-selected; selection-visible: root.keyboard-navigation; playing: root.playing; has-track: root.has-track;
                 title: root.track-title; artist: root.track-artist; album: root.track-album; artwork: root.artwork;
-                volume: root.volume; muted: root.muted; progress: root.progress; elapsed: root.elapsed; duration: root.duration; track-count: root.track-count;
+                volume: root.volume; muted: root.muted; duration-seconds: root.duration-seconds; progress: root.progress; elapsed: root.elapsed; duration: root.duration; track-count: root.track-count;
                 shuffle: root.shuffle; repeat-mode: root.repeat-mode;
                 overlay-visible: root.overlay-visible; lyrics-visible: root.lyrics-visible; lyric-lines: root.displayed-lyric-lines; active-lyric: root.active-lyric;
+                lyric-highlight: root.lyric-highlight;
                 empty-lyrics-message: root.empty-lyrics-message;
                 romaji-lines: root.romaji-lines; romaji-visible: root.romaji-displayed;
                 translated-lines: root.translated-lines; translation-visible: root.translation-visible;
@@ -603,44 +754,45 @@ export component AppWindow inherits Window {
                 x: root.transition-active ? root.current-screen-x : 0px; y: 0px; width: parent.width; height: parent.height;
             home := HomeView {
                 visible: root.screen == 0; y: 26px * root.s; height: 406px * root.s; s: root.s;
-                statistics-enabled: true;
-                navigation-enabled: root.screen == 0 && !root.transition-active && !root.reference-open && !root.shortcut-editor-open && !root.deepseek-settings-open && !root.genius-preview-open && !root.playlist-editor-open && !root.podcast-subscribe-open;
+                desktop-entries: true; order: root.home-order;
+                navigation-enabled: !Games.active && !Notes.active && root.screen == 0 && !root.transition-active && !root.reference-open && !root.shortcut-editor-open && !root.deepseek-settings-open && !root.genius-preview-open && !root.practice-open && !root.playlist-editor-open && !root.podcast-subscribe-open;
+                swap(a, b) => { root.home-swap(a, b); keyboard.focus(); }
                 page: root.home-page; selected: root.selected; page-direction: root.home-transition-direction; smooth-slides: root.smooth-slides;
                 activated(index) => { root.item-clicked(index); keyboard.focus(); }
                 swipe(next) => { root.home-swipe(next); }
             }
             Rectangle {
                 x: 0px; y: 0px; height: 26px * root.s;
-                background: root.rating-visible ? black : (root.screen == 0 || root.screen == 2 || root.screen == 10) ? @linear-gradient(180deg, #50515d, #32343e) : @linear-gradient(180deg, #f8f8f8, #b4b7bb);
-                if !root.artwork-list && !root.playlist-list && !root.playlist-content && !root.music-list: Text { x: 5px * root.s; width: parent.width - 10px * root.s; text: root.clock-text; font-size: 13px * root.s; font-weight: 700; color: root.rating-visible || (root.screen == 0 || root.screen == 2 || root.screen == 10) ? white : #333; horizontal-alignment: center; }
+                background: root.black-mode || root.rating-visible ? black : (root.screen == 0 || root.screen == 2 || root.screen == 10) ? @linear-gradient(180deg, #50515d, #32343e) : @linear-gradient(180deg, #f8f8f8, #b4b7bb);
+                if !root.artwork-list && !root.playlist-list && !root.playlist-content && !root.music-list: Text { x: 5px * root.s; width: parent.width - 10px * root.s; text: root.clock-text; font-size: 13px * root.s; font-weight: 700; color: root.black-mode || root.rating-visible || (root.screen == 0 || root.screen == 2 || root.screen == 10) ? white : #333; horizontal-alignment: center; }
                 if root.screen == 2 || root.screen == 10: Rectangle {
                     x: 0px; y: 0px; width: 65px * root.s; height: parent.height;
                     Image { x: 6px * root.s; y: 7px * root.s; width: 7px * root.s; height: 12px * root.s; source: @image-url("../assets/icons/chevron-left.svg"); colorize: white; }
                     Text { x: 17px * root.s; width: parent.width - self.x; text: I18n.tr("Back"); font-size: 11px * root.s; color: white; vertical-alignment: center; overflow: elide; }
                     TouchArea { enabled: root.screen == 10 ? podcast-player.navigation-enabled : now-playing.navigation-enabled; clicked => { root.command("back"); keyboard.focus(); } }
                 }
-                if root.artwork-list || root.playlist-list || root.playlist-content || root.music-list: Text { x: 6px * root.s; width: 164px * root.s; text: root.screen-title; font-size: 16px * root.s; font-weight: 700; color: #222; overflow: elide; }
+                if root.artwork-list || root.playlist-list || root.playlist-content || root.music-list: Text { x: 6px * root.s; width: 164px * root.s; text: root.screen-title; font-size: 16px * root.s; font-weight: 700; color: DesktopStyle.ink(#222); overflow: elide; }
                 if root.artwork-list || root.playlist-list || root.playlist-content || root.music-list: TouchArea { x: 0px; y: 0px; width: 184px * root.s; clicked => { root.command("back"); keyboard.focus(); } }
-                if root.playing: Image { x: 191px * root.s; y: 8px * root.s; width: 8px * root.s; height: 8px * root.s; source: @image-url("../assets/icons/play.svg"); colorize: (root.screen == 0 || root.screen == 2 || root.screen == 10) ? #eee : #2a73be; }
-                if root.audio-output-headphones: Image { x: 176px * root.s; y: 7px * root.s; width: 11px * root.s; height: 11px * root.s; source: @image-url("../assets/icons/headphones.svg"); colorize: root.rating-visible || root.screen == 0 || root.screen == 2 || root.screen == 10 ? #eee : #496b8b; }
-                DesktopBattery { x: 212px * root.s; y: 8px * root.s; s: root.s; level: root.battery-level; charging: root.battery-charging; dark: root.rating-visible || root.screen == 0 || root.screen == 2 || root.screen == 10; }
-                TouchArea { x: 206px * root.s; width: 34px * root.s; height: parent.height; clicked => { root.native-status-open = !root.native-status-open; keyboard.focus(); } }
+                if root.playing: Image { x: 191px * root.s; y: 8px * root.s; width: 8px * root.s; height: 8px * root.s; source: @image-url("../assets/icons/play.svg"); colorize: root.black-mode || (root.screen == 0 || root.screen == 2 || root.screen == 10) ? #eee : #2a73be; }
+                if root.audio-output-headphones: Image { x: 176px * root.s; y: 7px * root.s; width: 11px * root.s; height: 11px * root.s; source: @image-url("../assets/icons/headphones.svg"); colorize: root.black-mode || root.rating-visible || root.screen == 0 || root.screen == 2 || root.screen == 10 ? #eee : #496b8b; }
+                DesktopBattery { x: 212px * root.s; y: 8px * root.s; s: root.s; level: root.battery-level; charging: root.battery-charging; dark: root.black-mode || root.rating-visible || root.screen == 0 || root.screen == 2 || root.screen == 10; }
+                TouchArea { enabled: !Notes.active; x: 206px * root.s; width: 34px * root.s; height: parent.height; clicked => { root.native-status-open = !root.native-status-open; keyboard.focus(); } }
             }
             Rectangle {
                 visible: root.screen != 0 && root.screen != 2 && root.screen != 10 && !root.artwork-list && !root.playlist-list && !root.playlist-content && !root.music-list;
                 y: 26px * root.s; height: 38px * root.s;
-                background: root.rating-visible ? black : @linear-gradient(180deg, #f1f2f3, #aeb3b8); border-width: 1px * root.s; border-color: root.rating-visible ? black : #969ca1;
-                Text { x: 51px * root.s; width: parent.width - 102px * root.s; text: root.screen-title; font-size: 16px * root.s; font-weight: 700; color: root.rating-visible ? white : #252a30; horizontal-alignment: center; overflow: elide; }
+                background: root.black-mode || root.rating-visible ? black : @linear-gradient(180deg, #f1f2f3, #aeb3b8); border-width: 1px * root.s; border-color: root.black-mode || root.rating-visible ? black : #969ca1;
+                Text { x: 51px * root.s; width: parent.width - 102px * root.s; text: root.screen-title; font-size: 16px * root.s; font-weight: 700; color: root.black-mode || root.rating-visible ? white : #252a30; horizontal-alignment: center; overflow: elide; }
                 Rectangle {
                     x: 5px * root.s; y: 6px * root.s; width: 39px * root.s; height: 26px * root.s;
-                    border-radius: 5px * root.s; border-width: 1px * root.s; border-color: #808891; background: root.rating-visible ? #222 : @linear-gradient(180deg, #d9e0e5, #99a3af);
+                    border-radius: 5px * root.s; border-width: 1px * root.s; border-color: #808891; background: root.black-mode || root.rating-visible ? #222 : @linear-gradient(180deg, #d9e0e5, #99a3af);
                     Image { source: @image-url("../assets/icons/chevron-left.svg"); colorize: #fff; x: 14px * root.s; y: 6px * root.s; width: 10px * root.s; height: 14px * root.s; }
                     TouchArea { clicked => { root.command("back"); keyboard.focus(); } }
                 }
             }
             statistics := StatisticsView {
                 visible: root.screen == 1 && root.statistics-page;
-                enabled: root.statistics-page && !root.track-details-open && !root.reference-open && !root.native-status-open && !root.shortcut-editor-open && !root.deepseek-settings-open && !root.genius-preview-open && !root.playlist-editor-open && !root.podcast-subscribe-open;
+                enabled: root.statistics-page && !root.track-details-open && !root.reference-open && !root.native-status-open && !root.shortcut-editor-open && !root.deepseek-settings-open && !root.genius-preview-open && !root.practice-open && !root.playlist-editor-open && !root.podcast-subscribe-open;
                 y: 64px * root.s; height: 368px * root.s; s: root.s;
                 page: root.statistics-kind; range-index: root.statistics-range-index;
                 items: root.statistics-items; days: root.statistics-days; summary: root.statistics-summary;
@@ -660,7 +812,7 @@ export component AppWindow inherits Window {
                 visible: !root.statistics-page && (root.screen == 1 || root.screen == 3 || root.screen == 5 || root.screen == 6 || root.screen == 7 || root.screen == 8);
                 // A fresh Back gesture can interrupt the slide; the outgoing
                 // host remains shielded and BackScroll consumes momentum tails.
-                enabled: !root.statistics-page && !root.track-details-open && (root.screen == 1 || root.screen == 3 || root.screen == 5 || root.screen == 6 || root.screen == 7 || root.screen == 8) && !root.reference-open && !root.shortcut-editor-open && !root.deepseek-settings-open && !root.genius-preview-open && !root.playlist-editor-open && !root.podcast-subscribe-open;
+                enabled: !root.statistics-page && !root.track-details-open && (root.screen == 1 || root.screen == 3 || root.screen == 5 || root.screen == 6 || root.screen == 7 || root.screen == 8) && !root.reference-open && !root.shortcut-editor-open && !root.deepseek-settings-open && !root.genius-preview-open && !root.practice-open && !root.playlist-editor-open && !root.podcast-subscribe-open;
                 y: (root.artwork-list || root.playlist-list || root.playlist-content || root.music-list ? 26px : 64px) * root.s; height: root.podcast-detail ? min(192px * root.s, root.rows.length * ListMetrics.text-row-height * root.s * 1px) : 432px * root.s - self.y; s: root.s;
                 playlist-list: root.playlist-list; playlist-list-editing: root.playlist-list-editing; music-list: root.music-list; playlist-content: root.playlist-content; shuffle-list: root.shuffle-list;
                 fit-settings: root.settings-root;
@@ -670,30 +822,67 @@ export component AppWindow inherits Window {
                 edit-playlist => { root.command("edit_playlist"); keyboard.focus(); }
                 back => { root.command("back"); keyboard.focus(); }
                 compact-title: root.screen == 5 || root.screen == 6 || root.screen == 7 || root.screen == 8; rows: root.rows; selected: root.selected; search: root.screen == 3;
-                text-font-family: root.ui-font-family; keyboard-navigation: root.keyboard-navigation;
+                text-font-family: root.ui-font-family; keyboard-navigation: root.library-selection-visible;
+                naming: root.cloud-naming; saving: root.cloud-saving;
                 search-text <=> root.search-text; scroll-y <=> root.library-scroll-y;
-                activated(index) => { root.item-clicked(index); if !root.playlist-editor-open && !root.podcast-subscribe-open { keyboard.focus(); } }
+                activated(index) => { root.item-clicked(index); if !root.practice-open && !root.playlist-editor-open && !root.podcast-subscribe-open && root.screen != 3 { keyboard.focus(); } }
                 edited(text) => { root.query-changed(text); }
-                details(index) => { root.podcast-details(index); }
+                normal => { keyboard.focus(); root.keyboard-navigation = true; }
+                remove-history(index) => { root.remove-history(index); }
+                details(index) => {
+                    if root.rows[index].icon == 12 { root.netease-details(index); }
+                    else { root.podcast-details(index); }
+                }
             }
-            if root.screen == 4: Text { y: 100px * root.s; height: 250px * root.s; text: root.screen-title + "\n\n" + I18n.tr("This app is not available yet.") + "\n" + I18n.tr("Press Shift + H to return Home."); font-size: 14px * root.s; color: #666; horizontal-alignment: center; vertical-alignment: center; }
+            reader := CommentReader {
+                visible: root.screen == 12; enabled: root.screen == 12 && !root.track-details-open && !root.reference-open && !root.shortcut-editor-open && !root.native-status-open;
+                y: 64px * root.s; height: 368px * root.s; width: parent.width;
+                s: root.s; data: root.comment-data; scroll-y <=> root.comment-scroll;
+                back => { root.command("back"); keyboard.focus(); }
+            }
+            if root.screen == 11: Rectangle {
+                y: 64px * root.s; width: parent.width; height: 368px * root.s; background: DesktopStyle.page;
+                Text {
+                    x: 10px * root.s; width: parent.width - 20px * root.s;
+                    y: (root.netease-qr.width > 0 ? 16px : 122px) * root.s;
+                    height: (root.netease-qr.width > 0 ? 42px : 94px) * root.s;
+                    text: root.netease-message; wrap: word-wrap; horizontal-alignment: center; vertical-alignment: center;
+                    color: DesktopStyle.ink(#252a30); font-size: 13px * root.s; font-weight: 600;
+                }
+                Image {
+                    width: 202px * root.s; height: self.width; x: (parent.width - self.width) / 2; y: 62px * root.s;
+                    source: root.netease-qr; image-fit: contain; image-rendering: pixelated;
+                }
+                Text {
+                    y: 268px * root.s; height: 32px * root.s; width: parent.width; horizontal-alignment: center;
+                    text: I18n.tr("macOS saves login in Keychain"); color: DesktopStyle.muted(#686c73); font-size: 11px * root.s;
+                }
+                Rectangle {
+                    x: 40px * root.s; y: 304px * root.s; width: 160px * root.s; height: 34px * root.s;
+                    border-radius: 6px * root.s; border-color: #597898; border-width: 1px * root.s;
+                    background: refresh-qr.pressed ? #246ba8 : @linear-gradient(180deg, #529be4, #1666bb);
+                    Text { text: I18n.tr("Refresh QR code"); color: white; font-size: 13px * root.s; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
+                    refresh-qr := TouchArea { clicked => { root.item-clicked(0); keyboard.focus(); } }
+                }
+            }
+            if root.screen == 4: Text { y: 100px * root.s; height: 250px * root.s; text: root.screen-title + "\n\n" + I18n.tr("This app is not available yet.") + "\n" + I18n.tr("Press Shift + H to return Home."); font-size: 14px * root.s; color: DesktopStyle.muted(#666); horizontal-alignment: center; vertical-alignment: center; }
             if root.podcast-detail: Rectangle {
-                y: library.y + library.height; height: 432px * root.s - self.y; background: #f8f5fa;
+                y: library.y + library.height; height: 432px * root.s - self.y; background: DesktopStyle.panel(#f8f5fa);
                 Flickable {
                     x: 10px * root.s; y: 8px * root.s; width: parent.width - 20px * root.s; height: parent.height - 16px * root.s;
                     content-height: description-text.preferred-height;
-                    description-text := Text { width: parent.width; text: root.podcast-description; wrap: word-wrap; font-size: 12px * root.s; color: #51465a; }
+                    description-text := Text { width: parent.width; text: root.podcast-description; wrap: word-wrap; font-size: 12px * root.s; color: DesktopStyle.muted(#51465a); }
                 }
             }
             podcast-player := NowPlayingView {
                 navigation-generation: root.screen-transition-generation;
                 visible: root.screen == 10; y: 26px * root.s; height: 406px * root.s; s: root.s;
                 spoken-mode: true; spoken-speed: root.podcast-speed;
-                navigation-enabled: root.screen == 10 && !root.podcast-subscribe-open && !root.reference-open && !root.deepseek-settings-open && !root.playlist-editor-open;
+                navigation-enabled: root.screen == 10 && !root.podcast-subscribe-open && !root.reference-open && !root.deepseek-settings-open && !root.practice-open && !root.playlist-editor-open;
                 title: root.podcast-title; artist: root.podcast-show; album: root.podcast-author; artwork: root.podcast-artwork;
                 has-track: true; playing: root.playing; muted: root.muted; volume: root.volume;
                 selected: root.selected; selection-visible: root.keyboard-navigation;
-                progress: root.progress; elapsed: root.elapsed; duration: root.remaining; track-count: root.podcast-date;
+                duration-seconds: root.duration-seconds; progress: root.progress; elapsed: root.elapsed; duration: root.remaining; track-count: root.podcast-date;
                 overlay-visible: root.podcast-overlay; lyrics-visible: false; repeat-mode: root.podcast-repeat ? "One" : "Off";
                 activated(index) => { root.item-clicked(index); keyboard.focus(); }
                 toggle-overlay => { root.command("toggle_overlay"); keyboard.focus(); }
@@ -702,14 +891,22 @@ export component AppWindow inherits Window {
                 back => { root.command("back"); keyboard.focus(); }
             }
             now-playing := NowPlayingView {
+                practice-available: !root.netease-active; netease-mode: root.netease-active; practice-enabled: root.practice-enabled; practice-markers: root.practice-markers;
+                annotation-requested(translation) => {
+                    root.command(translation ? "toggle_translation" : "toggle_romaji"); keyboard.focus();
+                }
+                practice-pending: root.practice-pending; practice-countdown: root.practice-countdown;
+                practice-cancel-requested => { root.practice-command("cancel", "", ""); }
+                practice-requested => { root.practice-command("open", "", ""); }
                 navigation-generation: root.screen-transition-generation;
                 visible: root.screen == 2; y: 26px * root.s; height: 406px * root.s; s: root.s;
-                navigation-enabled: root.screen == 2 && !root.reference-open && !root.shortcut-editor-open && !root.deepseek-settings-open && !root.genius-preview-open && !root.playlist-editor-open && !root.podcast-subscribe-open;
+                navigation-enabled: root.screen == 2 && !root.reference-open && !root.shortcut-editor-open && !root.deepseek-settings-open && !root.genius-preview-open && !root.practice-open && !root.playlist-editor-open && !root.podcast-subscribe-open;
                 selected: root.selected; selection-visible: root.keyboard-navigation; playing: root.playing; has-track: root.has-track;
                 title: root.track-title; artist: root.track-artist; album: root.track-album; artwork: root.artwork;
-                volume: root.volume; muted: root.muted; progress: root.progress; elapsed: root.elapsed; duration: root.duration; track-count: root.track-count;
+                volume: root.volume; muted: root.muted; duration-seconds: root.duration-seconds; progress: root.progress; elapsed: root.elapsed; duration: root.duration; track-count: root.track-count;
                 shuffle: root.shuffle; repeat-mode: root.repeat-mode;
                 overlay-visible: root.overlay-visible; lyrics-visible: root.lyrics-visible; lyric-lines: root.displayed-lyric-lines; active-lyric: root.active-lyric;
+                lyric-highlight: root.lyric-highlight;
                 empty-lyrics-message: root.empty-lyrics-message;
                 romaji-lines: root.romaji-lines; romaji-visible: root.romaji-displayed;
                 translated-lines: root.translated-lines; translation-visible: root.translation-visible;
@@ -721,13 +918,20 @@ export component AppWindow inherits Window {
                 volume-changed(value) => { root.volume-changed(value); }
                 back => { root.command("back"); keyboard.focus(); }
             }
+            games-panel := GamesView {
+                visible: Games.active; y: 26px * root.s; height: 406px * root.s; s: root.s;
+            }
+            notes-panel := NotesView {
+                visible: Notes.active; y: 26px * root.s; height: 406px * root.s; s: root.s;
+                unfocus => { keyboard.focus(); }
+            }
             }
         }
         video-device := VideoDeviceFrame {
             visible: root.screen == 9;
             x: 0px; y: 0px; width: keyboard.width; height: keyboard.height;
             device-mode: root.device-mode; landscape: root.video-landscape;
-            home => { root.command("home"); keyboard.focus(); }
+            home => { root.command("home"); root.focus-screen(); }
             VideoView {
                 x: 0px; y: 0px; width: video-device.display-width; height: video-device.display-height; s: video-device.scale;
                 frame: root.video-frame; title: root.video-title;
@@ -794,6 +998,27 @@ export component AppWindow inherits Window {
                 }
             }
         }
+        if root.practice-pending && !root.practice-open && root.screen != 2 && root.screen != 9 && root.screen != 10
+            && !root.reference-open && !root.track-details-open && !root.native-status-open
+            && !root.shortcut-editor-open && !root.deepseek-settings-open && !root.genius-preview-open
+            && !root.playlist-editor-open && !root.podcast-subscribe-open: PracticeCountdown {
+            x: display.x + (display.width - self.width) / 2;
+            y: display.y + (display.height - self.height) / 2;
+            s: root.s; countdown: root.practice-countdown;
+            cancel => { root.practice-command("cancel", "", ""); }
+        }
+        if root.practice-open: TouchArea {
+            x: display.x; y: display.y; width: display.width; height: display.height;
+            scroll-event(event) => { accept }
+        }
+        practice-panel := PracticePanel {
+            x: display.x; y: display.y + 26px * root.s; width: display.width; height: display.height - 26px * root.s;
+            s: root.s; open: root.practice-open; enabled: root.practice-enabled;
+            has-track: root.practice-has-track; pending: root.practice-pending; countdown: root.practice-countdown;
+            delay: root.practice-delay; lead-in: root.practice-lead-in; markers: root.practice-markers;
+            title: root.practice-title; position: root.practice-position; error: root.practice-error;
+            command(name, id, payload) => { root.practice-command(name, id, payload); }
+        }
         track-details := TrackDetails {
             visible: root.track-details-open;
             x: root.screen == 9 ? video-device.display-x : display.x;
@@ -802,6 +1027,10 @@ export component AppWindow inherits Window {
             height: root.screen == 9 ? video-device.display-height : display.height;
             s: root.s; title: root.details-title; artist: root.details-artist; album: root.details-album;
             artwork: root.details-artwork; text-font-family: root.ui-font-family;
+            extra: root.details-extra;
+            artist-link: root.details-artist-link; album-link: root.details-album-link;
+            selection: root.keyboard-navigation ? root.details-selection : -1;
+            open-link(index) => { root.details-link(index); }
             close => { root.details-close(); keyboard.focus(); }
         }
         if root.native-status-open: DesktopStatusPanel {
@@ -845,7 +1074,7 @@ export component AppWindow inherits Window {
             command(name) => { root.deepseek-command(name); }
         }
         // Status stays inside the display; the window has no surrounding panel or footer.
-        if !root.statistics-page && !root.track-details-open && root.notice != "" && root.notice != "Ready" && !root.podcast-subscribe-open && !root.deepseek-settings-open && !root.genius-preview-open && !root.playlist-editor-open: Rectangle {
+        if !Games.active && !Notes.active && !root.statistics-page && !root.track-details-open && root.notice != "" && root.notice != "Ready" && !root.podcast-subscribe-open && !root.deepseek-settings-open && !root.genius-preview-open && !root.practice-open && !root.playlist-editor-open: Rectangle {
             x: (root.screen == 9 ? video-device.display-x : display.x) + 4px * root.s; y: root.screen == 9 ? video-device.display-y + video-device.display-height - 24px * root.s : display.y + (root.screen == 2 ? 296px : 408px) * root.s;
             width: (root.screen == 9 ? video-device.display-width : display.width) - 8px * root.s; height: 20px * root.s; background: #222d;
             Text { x: 5px * root.s; width: parent.width - 10px * root.s; text: root.notice; color: white; font-size: 10px * root.s; overflow: elide; vertical-alignment: center; }
@@ -862,11 +1091,11 @@ export component AppWindow inherits Window {
                 TouchArea { }
                 SurfaceText { x: 12px * root.s; y: 12px * root.s; width: parent.width - 48px * root.s; height: 25px * root.s; text: I18n.tr("Keyboard Shortcuts"); font-size: 14px * root.s; font-weight: 600; color: DesktopStyle.text; overflow: elide; }
                 Rectangle {
-                    x: parent.width - 34px * root.s; y: 12px * root.s; width: 24px * root.s; height: self.width; border-radius: self.width / 2; background: #dfe4eb;
+                    x: parent.width - 34px * root.s; y: 12px * root.s; width: 24px * root.s; height: self.width; border-radius: self.width / 2; background: DesktopStyle.panel(#dfe4eb);
                     SurfaceText { text: "×"; font-size: 20px * root.s; color: DesktopStyle.secondary; horizontal-alignment: center; vertical-alignment: center; }
                     TouchArea { mouse-cursor: pointer; clicked => { root.command("close_shortcuts"); } }
                 }
-                SurfaceText { x: 12px * root.s; y: 44px * root.s; width: parent.width - 24px * root.s; height: 64px * root.s; text: I18n.tr("Shortcuts pause while editing search.\nEnter / Escape returns focus to results.\nDefaults: H/J/K/L = back/down/up/open.\nY: lyrics. Shift + H: Home."); font-size: 9px * root.s; color: DesktopStyle.secondary; wrap: word-wrap; }
+                SurfaceText { x: 12px * root.s; y: 44px * root.s; width: parent.width - 24px * root.s; height: 64px * root.s; text: I18n.tr("Quick jk leaves input. i edits search.\nType :help and press Enter for help.\nDefaults: H/J/K/L = back/down/up/open.\nY: lyrics. Shift + H: Home."); font-size: 9px * root.s; color: DesktopStyle.secondary; wrap: word-wrap; }
                 ElasticFlickable {
                     x: 8px * root.s; y: 114px * root.s; width: parent.width - 16px * root.s; height: parent.height - 126px * root.s; s: root.s;
                     content-height: root.shortcuts.length * 61px * root.s;
@@ -879,6 +1108,31 @@ export component AppWindow inherits Window {
                     }
                 }
             }
+        }
+        }
+        presentation-view := PresentationView {
+            visible: root.presentation-mode;
+            x: (keyboard.width - self.width) / 2; y: (keyboard.height - self.height) / 2;
+            width: 540px * root.s; height: 180px * root.s;
+            active: root.presentation-mode; s: root.s; artwork: root.artwork;
+            title: root.track-title; artist: root.track-artist;
+            lines: root.displayed-lyric-lines; active-line: root.active-lyric;
+            lyric-highlight: root.lyric-highlight;
+            secondary-lines: !root.netease-active ? [] : root.translation-visible ? root.translated-lines : root.romaji-displayed ? root.romaji-lines : [];
+            translation-visible: root.translation-visible;
+            empty-lyrics-message: root.netease-active ? root.empty-lyrics-message : I18n.tr("No lyrics available");
+            notice: root.netease-active ? root.notice : "";
+            pending: root.practice-pending; countdown: root.practice-countdown;
+        }
+        vim := CommandLine {
+            x: root.presentation-mode ? presentation-view.x : root.screen == 9 ? video-device.display-x : display.x;
+            y: root.presentation-mode ? presentation-view.y : root.screen == 9 ? video-device.display-y : display.y;
+            width: root.presentation-mode ? presentation-view.width : root.screen == 9 ? video-device.display-width : display.width;
+            height: root.presentation-mode ? presentation-view.height : root.screen == 9 ? video-device.display-height : display.height;
+            s: root.s; sections: root.manual-sections; error: root.command-error;
+            normal => { keyboard.focus(); }
+            completions(text) => { return root.complete-command(text); }
+            submit(text) => { return root.run-command(text); }
         }
     }
 }

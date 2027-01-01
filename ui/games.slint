@@ -1,0 +1,339 @@
+import { LyricHighlight } from "lyric-text.slint";
+import { I18n } from "i18n.slint";
+
+export global Games {
+    in-out property <bool> active;
+    in-out property <string> page;
+    in-out property <string> rider-phase;
+    in-out property <int> rider-offset;
+    in-out property <int> rider-suggestion;
+    in-out property <int> rider-samples;
+    in-out property <int> rider-median;
+    in-out property <string> rider-error;
+    in-out property <string> rider-accuracy;
+    in-out property <string> rider-lyric;
+    in-out property <LyricHighlight> rider-highlight;
+    in-out property <float> rider-char-progress;
+    in-out property <int> rider-stars;
+    in-out property <int> rider-air-jumps;
+    in-out property <int> rider-dives;
+    in-out property <string> rider-trick;
+    in-out property <int> rider-releases;
+    in-out property <bool> rider-dense: false;
+    in-out property <bool> rider-demo;
+    in-out property <int> rider-progress;
+    in-out property <int> rider-rounds;
+    in-out property <bool> rider-tail-ahead;
+    in-out property <int> rider-charge;
+    in-out property <int> rider-double;
+    in-out property <int> rider-points;
+    in-out property <string> rider-hits;
+    in-out property <int> rider-perfect;
+    in-out property <int> rider-combo;
+    in-out property <int> selected;
+    in-out property <[int]> best;
+    in-out property <int> score;
+    in-out property <string> status;
+    in-out property <string> track;
+    in-out property <string> prompt;
+    in-out property <image> frame;
+    in-out property <bool> ticking;
+    in-out property <bool> paused;
+    in-out property <[string]> choices;
+    in-out property <int> cursor;
+    in-out property <int> answer;
+    in-out property <int> pick;
+    in-out property <float> remaining;
+    callback input(string, float);
+}
+
+component Label inherits Text {
+    color: #fff; vertical-alignment: center; horizontal-alignment: center;
+    font-weight: 600; overflow: elide;
+}
+
+component QuizView inherits Rectangle {
+    in property <float> s;
+    private property <bool> modes: Games.page == "modes";
+    private property <bool> results: Games.page == "results";
+    private property <bool> solved: Games.page == "answer";
+    private property <int> first: self.results ? max(0, min(Games.cursor - 2, Games.choices.length - 6)) : 0;
+    if !root.modes: Label {
+        y: 0px; height: 32px * root.s; font-size: 13px * root.s; color: #65edda;
+        text: Games.status + "      •      " + Games.score;
+    }
+    if !root.results: Rectangle {
+        y: 34px * root.s; width: 92px * root.s; height: self.width;
+        Image {
+            height: parent.height; image-fit: contain;
+            source: root.modes || Games.frame.width == 0 ? @image-url("../assets/icons/quiz.svg") : Games.frame;
+            animate width {duration: 180ms;}
+            width: root.solved && !root.revealed ? 1px : parent.width;
+        }
+    }
+    property <bool> revealed;
+    changed solved => { self.revealed = false; }
+    Timer { running: root.solved && !root.revealed; interval: 30ms; triggered => { root.revealed = true; } }
+    if Games.page == "question": Rectangle {
+        x: 12px * root.s; y: 137px * root.s; height: 4px * root.s; width: parent.width - 24px * root.s;
+        background: #454a65;
+        Rectangle { x: 0px; width: parent.width * Games.remaining; background: Games.remaining > 0.25 ? #65edda : #ff8268; }
+    }
+    Label {
+        y: (root.results ? 29px : 144px) * root.s; height: 28px * root.s; font-size: 12px * root.s;
+        color: #c8d4ed; text: I18n.tr(Games.prompt) + (root.solved ? "   ›" : "");
+    }
+    for choice[i] in Games.choices: Rectangle {
+        visible: !root.results || (i >= root.first && i < root.first + 6);
+        x: 10px * root.s; y: (root.results ? 58px + (i - root.first) * 46px : 176px + i * 46px) * root.s;
+        width: 220px * root.s; height: 40px * root.s; border-radius: 8px * root.s;
+        border-width: 1px * root.s; border-color: i == Games.cursor ? #65edda : #ffffff22;
+        background: root.solved && i == Games.answer ? #117461 : root.solved && i == Games.pick ? #b23e4e : tap.pressed ? #116167 : #2d324c;
+        Label {
+            x: 10px * root.s; width: (root.results ? 164px : 201px) * root.s; font-size: 13px * root.s;
+            horizontal-alignment: left;
+            text: root.modes ? I18n.tr(choice) : root.results ? choice : (i + 1) + "   " + choice;
+        }
+        tap := TouchArea { clicked => { Games.input("choice",i); } }
+        if root.results: Rectangle {
+            x: 176px * root.s; width: 44px * root.s;
+            Label { text: "★"; color: #ffbf56; font-size: 19px * root.s; }
+            TouchArea { clicked => { Games.input("star",i); } }
+        }
+    }
+    if root.solved: TouchArea { clicked => { Games.input("go",1); } }
+    if root.results && Games.choices.length > 6: Rectangle {
+        y: 333px * root.s; height: 32px * root.s;
+        for direction[i] in ["up","down"]: Rectangle {
+            x: i * parent.width / 2; width: parent.width / 2;
+            Label { text: i == 0 ? "▲" : "▼"; font-size: 14px * root.s; }
+            TouchArea { clicked => { Games.input(direction,0); } }
+        }
+    }
+}
+
+export component GamesView inherits Rectangle {
+    in property <float> s;
+    private property <[string]> names: ["Vinyl Breaker","Music Quiz","Rhythm Rider"];
+    private property <[image]> icons: [@image-url("../assets/icons/breaker.svg"),@image-url("../assets/icons/quiz.svg"),@image-url("../assets/icons/rider.svg")];
+    private property <[color]> accents: [#ffb05f,#65edda,#d8adff];
+    private property <bool> hub: Games.page == "hub";
+    private property <bool> singing: Games.page == "rider" && Games.rider-phase == "running" && Games.rider-lyric != "";
+    background: @linear-gradient(180deg, #252943, #101222);
+    clip: true;
+    Timer { interval: Games.page == "rider" && (Games.paused || Games.rider-phase != "running") ? 80ms : 16ms; running: Games.active && Games.ticking; triggered => { Games.input("tick",0); } }
+    public function handle(e: KeyEvent) {
+        if e.repeat { return; }
+        if e.text == Key.Escape || e.text == "h" { Games.input("back",0); }
+        else if Games.page == "rider" && (e.text == "a" || e.text == "A") { Games.input("demo",1); }
+        else if Games.page == "rider" && Games.paused && e.text == Key.LeftArrow { Games.input("earlier",1); }
+        else if Games.page == "rider" && Games.paused && e.text == Key.RightArrow { Games.input("later",1); }
+        else if Games.page == "rider" && Games.paused && e.text == "r" { Games.input("reset-sync",1); }
+        else if Games.page == "rider" && Games.paused && e.text == "s" { Games.input("apply-sync",1); }
+        else if Games.page == "rider" && Games.paused && e.text == "m" { Games.input("switch-mode",1); }
+        else if e.text == Key.LeftArrow { Games.input("left",1); }
+        else if e.text == Key.RightArrow { Games.input("right",1); }
+        else if e.text == "j" || e.text == Key.DownArrow { Games.input("down",0); }
+        else if e.text == "k" || e.text == Key.UpArrow { Games.input("up",0); }
+        else if e.text == "1" || e.text == "2" || e.text == "3" || e.text == "4" { Games.input("choice",e.text.to-float()-1); }
+        else if e.text == "f" { Games.input("star",Games.cursor); }
+        else if e.text == "p" { Games.input("pause",0); }
+        else if e.text == Key.Return || e.text == " " || e.text == "l" { Games.input("go",1); }
+    }
+    public function release(e: KeyEvent) {
+        if e.text == Key.LeftArrow { Games.input("left",0); }
+        if e.text == Key.RightArrow { Games.input("right",0); }
+        if e.text == " " || e.text == Key.Return || e.text == "l" { Games.input("release",0); }
+    }
+    TouchArea {}
+    Rectangle {
+        y: 0px; height: 40px * root.s;
+        background: @linear-gradient(180deg,#525973,#393d55 49%,#31354d 51%,#252942);
+        Label {
+            x: 44px * root.s; width: Games.page == "rider" ? 109px * root.s : parent.width - 88px * root.s;
+            text: I18n.tr(root.hub ? "Games" : root.names[Games.selected]) + (Games.page == "rider" && Games.rider-dense ? " +" : "");
+            font-size: (Games.page == "rider" ? 12px : 16px) * root.s;
+        }
+        if Games.page == "rider": Rectangle {
+            x: 154px * root.s; width: 44px * root.s;
+            Rectangle {
+                x: 1px * root.s; y: 8px * root.s; width: 42px * root.s; height: 24px * root.s;
+                border-radius: 7px * root.s; border-width: 1px * root.s;
+                border-color: Games.rider-demo ? #a2ffe6 : #ffffff44;
+                background: demo-toggle.pressed ? #8599b1 : Games.rider-demo ? #72ffcb : #12192e88;
+                Label { text: I18n.tr(Games.rider-demo ? "AUTO" : "Auto"); font-size: 11px * root.s;
+                    color: Games.rider-demo ? #102a32 : #e1e6ff; }
+            }
+            demo-toggle := TouchArea { mouse-cursor: pointer; clicked => { Games.input("demo",1); } }
+        }
+        Rectangle {
+            x: 7px * root.s; y: 6px * root.s; width: 34px * root.s; height: 28px * root.s;
+            border-radius: 6px * root.s; background: back.pressed ? #20243b : #ffffff20;
+            Image { source: @image-url("../assets/icons/chevron-left.svg"); colorize: white; width: 10px * root.s; height: 15px * root.s; }
+            back := TouchArea { clicked => { Games.input("back",0); } }
+        }
+        if (Games.page == "breaker" && (Games.ticking || Games.paused)) || (Games.page == "rider" && (Games.paused || Games.rider-phase == "running")): Rectangle {
+            x: 198px * root.s; width: 42px * root.s;
+            Label { text: Games.paused ? "▶" : "Ⅱ"; font-size: 16px * root.s; }
+            TouchArea { clicked => { Games.input("pause",0); } }
+        }
+    }
+    if root.hub: Rectangle {
+        y: 40px * root.s;
+        for name[i] in root.names: Rectangle {
+            x: 10px * root.s; y: (15px + i * 115px) * root.s;
+            width: 220px * root.s; height: 105px * root.s;
+            border-radius: 14px * root.s;
+            border-width: 1px * root.s;
+            border-color: Games.selected == i ? root.accents[i] : #ffffff29;
+            background: @linear-gradient(145deg, root.accents[i].with-alpha(tap.pressed ? 0.55 : 0.27), #32364f 75%);
+            Image { x: 13px * root.s; width: 62px * root.s; height: self.width; source: root.icons[i]; }
+            Label { x: 86px * root.s; y: 23px * root.s; width: 128px * root.s; height: 30px * root.s; horizontal-alignment: left; text: I18n.tr(name); font-size: 15px * root.s; }
+            Label { x: 86px * root.s; y: 53px * root.s; width: 126px * root.s; height: 22px * root.s; horizontal-alignment: left; text: I18n.tr("Best") + "   " + Games.best[i]; color: root.accents[i]; font-size: 12px * root.s; }
+            tap := TouchArea { mouse-cursor: pointer; clicked => { Games.input("select",i); } }
+        }
+    }
+    if Games.page == "breaker" || Games.page == "rider": Rectangle {
+        y: 40px * root.s; height: 366px * root.s;
+        Label { x: 9px * root.s; y: 0px; width: 140px * root.s; height: 30px * root.s; horizontal-alignment: left; font-size: 13px * root.s; color: root.accents[Games.selected]; text: Games.status; }
+        Label { x: 150px * root.s; y: 0px; width: 80px * root.s; height: 30px * root.s; horizontal-alignment: right; font-size: 15px * root.s; text: Games.score; }
+        Image { y: 30px * root.s; width: parent.width; height: 306px * root.s; source: Games.frame; image-rendering: pixelated; }
+        Label { x: 8px * root.s; y: 336px * root.s; width: parent.width - 16px * root.s; height: 30px * root.s; font-size: 12px * root.s; color: #ced5ee; text: Games.page == "rider" && (Games.track == "Practice · 60 s" || Games.track == "No song selected") ? I18n.tr(Games.track) : Games.track; }
+        if Games.page == "rider" && Games.rider-phase == "running": Rectangle {
+            x: 88px * root.s; y: 0px; width: 76px * root.s; height: 30px * root.s;
+            private property <bool> boosted: Games.rider-double > 0;
+            for n in 5: Rectangle {
+                x: n * 9px * root.s; y: 11px * root.s; width: 7px * root.s; height: 8px * root.s;
+                border-radius: 2px * root.s;
+                background: parent.boosted ? (n < Games.rider-double ? #ffd050 : #47445f) : (n < Games.rider-charge ? #ff79cf : #47445f);
+            }
+            Label { x: 45px * root.s; width: 40px * root.s; font-size: 11px * root.s;
+                color: parent.boosted ? #ffd050 : #a79dbc; text: parent.boosted ? "FEVER" : "×2"; }
+        }
+        // Keep the active glyph just below the hit ring. The measured widths
+        // let Chinese, Latin characters and emoji pass at their own speed.
+        if root.singing: Rectangle {
+            y: 297px * root.s; height: 22px * root.s; clip: true; background: #151329;
+            property <length> cursor: 60px * root.s - current.width * Games.rider-char-progress;
+            past := Text {
+                x: parent.cursor - self.width; width: self.preferred-width; height: parent.height;
+                vertical-alignment: center; font-size: 15px * root.s; font-weight: 700;
+                text: Games.rider-highlight.before; color: #a6a3c4;
+            }
+            current := Text {
+                x: parent.cursor; width: self.preferred-width; height: parent.height;
+                vertical-alignment: center; font-size: 15px * root.s; font-weight: 700;
+                text: Games.rider-highlight.current; color: #64f4ff;
+            }
+            Text {
+                x: parent.cursor + current.width; width: self.preferred-width; height: parent.height;
+                vertical-alignment: center; font-size: 15px * root.s; font-weight: 700;
+                text: Games.rider-highlight.after; color: #fffaf1;
+            }
+            Rectangle { background: @linear-gradient(90deg,#151329, #15132900 8%, #15132900 92%, #151329); }
+        }
+        if Games.page == "rider" && Games.rider-phase == "running" && !Games.paused: Rectangle {
+            x: 10px * root.s; y: 37px * root.s; width: 220px * root.s; height: 25px * root.s;
+            border-radius: 8px * root.s; background: #101225cf;
+            Label { x: 2px * root.s; width: 43px * root.s; color: #ffd050; font-size: 11px * root.s; text: "● " + I18n.tr("Tap"); }
+            Label { x: 45px * root.s; width: 50px * root.s; color: #54eeff; font-size: 11px * root.s; text: "●━ " + I18n.tr("Hold"); }
+            Label { x: 92px * root.s; width: 81px * root.s;
+                visible: Games.rider-tail-ahead || Games.rider-trick != "";
+                color: Games.rider-trick == "Dive" ? #ff8a91 : Games.rider-trick == "Double jump" ? #dfaeff : Games.rider-tail-ahead ? #72ffcb : #ff93d7;
+                font-size: 11px * root.s; text: Games.rider-trick == "Dive" ? "↓ " + I18n.tr("Dive") :
+                    Games.rider-trick == "Double jump" ? I18n.tr("Double jump") :
+                    Games.rider-tail-ahead ? "◇ " + I18n.tr("Release") : "★ " + I18n.tr(Games.rider-dense ? "Tap again" : "Bonus"); }
+            for n in 4: Rectangle {
+                x: (175px + 10px * n) * root.s; y: 8px * root.s;
+                width: 7px * root.s; height: 9px * root.s; border-radius: 2px * root.s;
+                background: n < Games.rider-progress ? (Games.rider-progress == 4 ? #fff8cf : #ffd050) : #514864;
+                border-color: n == Games.rider-progress ? #ffe393 : transparent; border-width: 1px * root.s;
+            }
+        }
+        if Games.page == "rider" && Games.rider-phase == "finished": Rectangle {
+            x: 14px * root.s; y: 49px * root.s; width: 212px * root.s; height: 226px * root.s;
+            background: #101225ee; border-radius: 10px * root.s; border-color: #ffffff55; border-width: 1px * root.s;
+            for name[i] in ["Accuracy","Hits","Perfect","Best combo","Stars","Releases","Relays","Air jumps","Dives"]: Rectangle {
+                y: (6px + 21px * i) * root.s; height: 21px * root.s;
+                Label { x: 14px * root.s; width: 112px * root.s; font-size: 13px * root.s; horizontal-alignment: left; text: I18n.tr(name); }
+                Label { x: 115px * root.s; width: 83px * root.s; font-size: 14px * root.s; horizontal-alignment: right; color: #54eeff;
+                    text: [Games.rider-accuracy,Games.rider-hits,Games.rider-perfect + "",Games.rider-combo + "",Games.rider-stars + "",Games.rider-releases + "", Games.rider-rounds + "", Games.rider-air-jumps + "", Games.rider-dives + ""][i]; }
+            }
+            Label { y: 193px * root.s; height: 30px * root.s; font-size: 12px * root.s; color: #ffd050; text: I18n.tr(Games.prompt); }
+        }
+        if Games.prompt != "" && (Games.page != "rider" || (Games.rider-phase != "finished" && !(Games.paused && Games.rider-phase == "running"))): Rectangle {
+            private property <bool> feedback: Games.page == "rider" && Games.rider-phase == "running" && !Games.paused;
+            x: 14px * root.s; y: (self.feedback ? 70px : Games.page == "rider" ? 48px : 209px) * root.s;
+            width: 212px * root.s; height: (self.feedback ? 31px : 43px) * root.s;
+            background: #101225e8; border-radius: 10px * root.s; border-color: #ffffff55; border-width: 1px * root.s;
+            Label {
+                font-size: 13px * root.s;
+                color: !parent.feedback || Games.prompt == "Press at the ring" ? white : Games.prompt == "Clean release" ? #72ffcb : Games.prompt == "Star!" ? #ff93d7 : Games.rider-points > 0 ? #ffd050 : #ff8697;
+                text: I18n.tr(Games.prompt) + (parent.feedback && Games.rider-points > 0 ? "  +" + Games.rider-points + (Games.rider-error == "" ? "" : "   " + Games.rider-error) : "");
+            }
+        }
+        TouchArea {
+            private property <bool> swiped;
+            moved => {
+                if Games.page == "breaker" { Games.input("move",self.mouse-x / (1px * root.s)); }
+                if Games.page == "rider" && self.pressed && !self.swiped && self.mouse-y - self.pressed-y >= 15px * root.s {
+                    self.swiped = true;
+                    Games.input("down",1);
+                }
+            }
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down { self.swiped = false; Games.input("go",1); }
+                else { Games.input("release",0); }
+            }
+        }
+        if Games.page == "rider" && Games.rider-phase == "running" && Games.paused: Rectangle {
+            x: 10px * root.s; y: 37px * root.s; width: 220px * root.s; height: 256px * root.s;
+            background: #13142bf6; border-radius: 13px * root.s; border-color: #ffffff44; border-width: 1px * root.s;
+            TouchArea {}
+            Label { y: 6px * root.s; height: 24px * root.s; font-size: 14px * root.s; text: I18n.tr("Note timing"); }
+            for name[i] in ["Earlier","Later"]: Rectangle {
+                x: (9px + i * 140px) * root.s; y: 34px * root.s; width: 62px * root.s; height: 38px * root.s;
+                background: timing-tap.pressed ? #584b75 : #353452; border-radius: 8px * root.s;
+                Label { font-size: 12px * root.s; text: I18n.tr(name); color: #e1ccff; }
+                timing-tap := TouchArea { clicked => { Games.input(i == 0 ? "earlier" : "later", 1); } }
+            }
+            Label { x: 72px * root.s; y: 34px * root.s; width: 76px * root.s; height: 38px * root.s;
+                font-size: 14px * root.s; color: #65edda; text: (Games.rider-offset > 0 ? "+" : "") + Games.rider-offset + " ms"; }
+            Label {
+                y: 74px * root.s; height: 24px * root.s; font-size: 12px * root.s;
+                color: #d5dafa;
+                text: I18n.tr("Recent hits") + " " + Games.rider-samples
+                    + (Games.rider-samples == 0 ? "" : "   ·   " + (Games.rider-median == 0 ? I18n.tr("On time")
+                        : I18n.tr(Games.rider-median < 0 ? "Early" : "Late") + " " + abs(Games.rider-median) + " ms"));
+            }
+            for action[i] in ["Reset timing", "Use suggestion"]: Rectangle {
+                x: (10px + i * 91px) * root.s; y: 101px * root.s;
+                width: (i == 0 ? 87px : 109px) * root.s; height: 39px * root.s;
+                private property <bool> available: i == 0 ? Games.rider-offset != 0 : Games.rider-suggestion != Games.rider-offset;
+                background: adjust.pressed ? #584b75 : #34334d; border-radius: 7px * root.s;
+                opacity: self.available ? 1 : 0.55;
+                Label { font-size: 11px * root.s; color: i == 0 ? #e1ccff : #ffd050;
+                    text: I18n.tr(action) + (i == 0 ? "  R" : "  S")
+                        + (i == 1 && parent.available ? "\n" + (Games.rider-suggestion > 0 ? "+" : "") + Games.rider-suggestion + " ms" : ""); }
+                adjust := TouchArea { enabled: parent.available; clicked => { Games.input(i == 0 ? "reset-sync" : "apply-sync",1); } }
+            }
+            for mode[i] in ["Standard", "Dense"]: Rectangle {
+                x: (10px + i * 102px) * root.s; y: 146px * root.s; width: 98px * root.s; height: 33px * root.s;
+                private property <bool> chosen: Games.rider-dense == (i == 1);
+                background: self.chosen ? #2c5055 : #34334d; border-color: self.chosen ? #72ffcb : transparent;
+                border-width: 1px * root.s; border-radius: 7px * root.s;
+                Label { text: I18n.tr(mode); font-size: 12px * root.s; color: parent.chosen ? #72ffcb : #deddf7; }
+                TouchArea { clicked => { Games.input(i == 0 ? "standard" : "dense",1); } }
+            }
+            Label { y: 181px * root.s; height: 26px * root.s; font-size: 11px * root.s; color: #ffdf96;
+                text: I18n.tr(Games.rider-dense ? "Tap every star between jumps" : "Stars are optional"); }
+            Rectangle {
+                x: 10px * root.s; y: 209px * root.s; width: 200px * root.s; height: 36px * root.s;
+                background: resume.pressed ? #634d87 : #483663; border-radius: 8px * root.s;
+                Label { text: I18n.tr("Resume"); font-size: 14px * root.s; }
+                resume := TouchArea { clicked => { Games.input("go",1); } }
+            }
+        }
+    }
+    if Games.selected == 1 && !root.hub: QuizView { y: 40px * root.s; height: 366px * root.s; s: root.s; }
+}

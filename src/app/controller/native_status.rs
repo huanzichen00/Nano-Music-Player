@@ -2,37 +2,17 @@ use super::*;
 use crate::platform::macos_media::RemoteCommand;
 
 impl Controller {
-    fn active_transport(&self) -> (bool, bool, PlaybackStatus) {
-        if self.state.podcasts.active.is_some() {
-            (true, self.state.podcasts.paused, self.state.podcasts.status)
-        } else if self.state.video_active {
-            (
-                true,
-                self.state.video_paused,
-                match self.state.video_status {
-                    crate::video::Status::Playing => PlaybackStatus::Playing,
-                    crate::video::Status::Loading => PlaybackStatus::Loading,
-                    crate::video::Status::Paused => PlaybackStatus::Paused,
-                    crate::video::Status::Error => PlaybackStatus::Error,
-                    _ => PlaybackStatus::Stopped,
-                },
-            )
-        } else {
-            (
-                self.state.current.is_some(),
-                self.state.paused,
-                self.state.status,
-            )
-        }
-    }
-
     pub(super) fn pause_for_output_change(&mut self, ui: &AppWindow) {
-        let (has_item, paused, status) = self.active_transport();
+        self.games
+            .interrupt_preview(ui.global::<crate::ui::Games>());
+        self.practice.cancel();
+        let transport = self.state.transport();
+        let (paused, status) = (transport.paused, transport.status);
         crate::shared::diagnostics::record(
             "desktop_output_changed",
             serde_json::json!({"paused": paused, "status": format!("{status:?}")}),
         );
-        if has_item
+        if transport.owner != crate::app::state::PlaybackOwner::Idle
             && !paused
             && matches!(status, PlaybackStatus::Playing | PlaybackStatus::Loading)
         {
@@ -42,6 +22,13 @@ impl Controller {
     }
 
     pub(super) fn handle_media_command(&mut self, ui: &AppWindow, command: RemoteCommand) {
+        if matches!(
+            command,
+            RemoteCommand::Play | RemoteCommand::Pause | RemoteCommand::Toggle
+        ) {
+            self.games
+                .interrupt_preview(ui.global::<crate::ui::Games>());
+        }
         let label = match command {
             RemoteCommand::Play => "Play",
             RemoteCommand::Pause => "Pause",
@@ -58,8 +45,9 @@ impl Controller {
             )
             .into(),
         );
-        let (has_item, paused, status) = self.active_transport();
-        if !has_item {
+        let transport = self.state.transport();
+        let (paused, status) = (transport.paused, transport.status);
+        if transport.owner == crate::app::state::PlaybackOwner::Idle {
             return;
         }
         match command {
@@ -67,6 +55,9 @@ impl Controller {
                 if paused || matches!(status, PlaybackStatus::Stopped | PlaybackStatus::Error) =>
             {
                 self.execute(ui, Action::TogglePlay)
+            }
+            RemoteCommand::Pause if self.practice.pending().is_some() => {
+                self.practice.cancel();
             }
             RemoteCommand::Pause
                 if !paused
@@ -113,6 +104,36 @@ impl Controller {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn output_disconnect_ends_preview_without_resuming_music() {
+        i_slint_backend_testing::init_no_event_loop();
+        let directory = tempfile::tempdir().unwrap();
+        let ui = AppWindow::new().unwrap();
+        let mut c = Controller::new(directory.path().into());
+        c.state.tracks = (0..4)
+            .map(|i| crate::library::Track {
+                path: directory.path().join(format!("{i}.wav")),
+                title: i.to_string(),
+                artist: "Band".into(),
+                album: String::new(),
+                genre: String::new(),
+                number: 0,
+                duration: 60.,
+                artwork: vec![],
+                lyrics: Default::default(),
+            })
+            .collect();
+        c.state.current = Some(0);
+        c.state.status = PlaybackStatus::Playing;
+        c.game_event(&ui, "open", 0.);
+        c.game_event(&ui, "select", 1.);
+        c.game_event(&ui, "choice", 0.);
+        assert!(c.state.paused);
+        c.pause_for_output_change(&ui);
+        assert!(!ui.global::<crate::ui::Games>().get_active());
+        assert!(c.state.paused);
+    }
 
     #[test]
     fn native_pause_and_play_are_idempotent_and_output_loss_never_resumes() {

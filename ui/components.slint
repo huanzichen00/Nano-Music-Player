@@ -1,3 +1,4 @@
+import { DesktopStyle } from "desktop-surfaces.slint";
 // NanoSlider's drag mapping is adapted from Slint's MIT-licensed fancy_demo Slider.
 // Copyright © SixtyFPS GmbH <info@slint.dev>. See licenses/slint-examples-MIT.txt.
 import { I18n } from "i18n.slint";
@@ -13,8 +14,8 @@ export component NanoActionButton inherits Rectangle {
     height: 32px * root.s;
     border-radius: (root.modern ? 10px : 5px) * root.s; border-width: (root.modern ? 0px : 1px) * root.s;
     border-color: root.primary ? #255e99 : #9ba3ab;
-    background: root.modern ? (!root.enabled ? #e2e6ec : root.primary ? (touch.pressed ? #0061d0 : #007aff) : (touch.pressed ? #d7e6fc : #ffffffe0)) : (!root.enabled ? #d9dee3 : (touch.pressed ? #8795a4 : (root.primary ? @linear-gradient(180deg, #619ed7, #2b6caf) : @linear-gradient(180deg, #fff, #d7dce2))));
-    Text { text: I18n.tr(root.label); font-family: root.modern ? "Helvetica Neue" : ""; font-size: root.text-size; font-weight: 600; color: !root.enabled ? #88929d : root.modern ? (root.primary ? white : #007aff) : (root.primary ? white : #263441); horizontal-alignment: center; vertical-alignment: center; }
+    background: root.modern ? (!root.enabled ? DesktopStyle.panel(#e2e6ec) : root.primary ? (touch.pressed ? #0061d0 : #007aff) : (touch.pressed ? DesktopStyle.panel(#d7e6fc) : DesktopStyle.card)) : (!root.enabled ? #d9dee3 : (touch.pressed ? #8795a4 : (root.primary ? @linear-gradient(180deg, #619ed7, #2b6caf) : @linear-gradient(180deg, #fff, #d7dce2))));
+    Text { text: I18n.tr(root.label); font-family: root.modern ? "Helvetica Neue" : ""; font-size: root.text-size; font-weight: 600; color: !root.enabled ? #88929d : root.modern ? (root.primary ? white : DesktopStyle.accent) : (root.primary ? white : #263441); horizontal-alignment: center; vertical-alignment: center; }
     touch := TouchArea { enabled: root.enabled; mouse-cursor: root.modern ? pointer : default; clicked => { root.clicked(); } }
 }
 
@@ -52,6 +53,15 @@ export component NanoSlider inherits Rectangle {
     in property <bool> enabled: true;
     in property <bool> touch-mode: false;
     in property <length> handle-size: 22px * root.s;
+    out property <bool> previewing: root.enabled && !root.touch-mode && (touch.has-hover || touch.pressed);
+    out property <float> preview-value: touch.pressed ? touch.last-value
+        : root.fraction-at(touch.mouse-x - root.handle-size / 2);
+    pure function fraction-at(x: length) -> float {
+        return clamp(x / max(1px, root.width - root.handle-size), 0, 1);
+    }
+    public pure function handle-center(fraction: float) -> length {
+        return root.handle-size / 2 + (root.width - root.handle-size) * clamp(fraction, 0, 1);
+    }
     callback changed(float);
     height: 22px * s;
     background: transparent;
@@ -69,7 +79,7 @@ export component NanoSlider inherits Rectangle {
     handle := Rectangle {
         width: root.handle-size; height: self.width;
         y: (parent.height - self.height) / 2;
-        x: (root.width - self.width) * clamp(root.value, 0, 1);
+        x: root.handle-center(root.value) - self.width / 2;
         border-radius: self.width / 2;
         background: transparent;
         Image { x: 0px; y: 0px; width: parent.width; height: parent.height; source: @image-url("../assets/icons/slider-knob.svg"); image-fit: contain; }
@@ -85,14 +95,28 @@ export component NanoSlider inherits Rectangle {
         x: 0px; y: root.touch-mode ? (root.height - max(root.height, 44px)) / 2 : 0px;
         width: root.width; height: root.touch-mode ? max(root.height, 44px) : root.height;
         enabled: root.enabled;
-        property <float> pressed-value;
-        pointer-event(event) => {
-            if (event.button == PointerEventButton.left && event.kind == PointerEventKind.down) {
-                self.pressed-value = clamp((self.mouse-x - handle.width / 2) / (root.width - handle.width), 0, 1);
-                root.changed(self.pressed-value);
+        property <length> grab-offset;
+        property <float> last-value;
+        function update-value() {
+            let next = root.fraction-at(self.mouse-x - self.grab-offset);
+            if next != self.last-value {
+                self.last-value = next;
+                root.changed(next);
             }
         }
-        moved => { if self.pressed { root.changed(clamp(self.pressed-value + (self.mouse-x - self.pressed-x) / (root.width - handle.width), 0, 1)); } }
+        pointer-event(event) => {
+            if (event.button == PointerEventButton.left && event.kind == PointerEventKind.down) {
+                self.last-value = root.value;
+                if self.mouse-x >= handle.x && self.mouse-x <= handle.x + handle.width {
+                    // Grabbing the knob should neither seek nor unmute.
+                    self.grab-offset = self.mouse-x - handle.x;
+                } else {
+                    self.grab-offset = handle.width / 2;
+                    self.update-value();
+                }
+            }
+        }
+        moved => { if self.pressed { self.update-value(); } }
     }
 }
 

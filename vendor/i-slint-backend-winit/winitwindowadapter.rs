@@ -271,7 +271,22 @@ impl WinitWindowOrNone {
 
     fn set_decorations(&self, decorations: bool) {
         match self {
-            Self::HasWindow { window, .. } => window.set_decorations(decorations),
+            Self::HasWindow { window, .. } => {
+                // Winit's Windows style change keeps the outer rectangle, so
+                // adding/removing a frame changes the client area. Preserve the
+                // current client size, including an app request already in
+                // flight, instead of reporting the frame delta as a user resize.
+                #[cfg(target_os = "windows")]
+                let client_size = (window.is_decorated() != decorations
+                    && !window.is_maximized()
+                    && window.fullscreen().is_none())
+                .then(|| window.inner_size());
+                window.set_decorations(decorations);
+                #[cfg(target_os = "windows")]
+                if let Some(size) = client_size {
+                    let _ = window.request_inner_size(size);
+                }
+            }
             Self::None(attributes) => attributes.borrow_mut().decorations = decorations,
         }
     }
@@ -2176,7 +2191,13 @@ impl WindowAdapterInternal for WinitWindowAdapter {
 
     #[cfg(muda)]
     fn supports_native_menu_bar(&self) -> bool {
-        !crate::muda::is_disabled()
+        // Winit 0.30 adds the HMENU height to request_inner_size(), but its
+        // frameless WM_NCCALCSIZE path makes the whole outer rect client area.
+        // Each aspect correction then grows the client by another menu height.
+        // Our windows can toggle decorations at runtime, so keep the in-window
+        // Slint menubar for their entire lifetime on Windows. Native context
+        // menus and the macOS system menubar remain available.
+        !cfg!(target_os = "windows") && !crate::muda::is_disabled()
     }
 
     #[cfg(muda)]

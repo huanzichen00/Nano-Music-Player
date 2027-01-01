@@ -97,6 +97,13 @@ pub enum AudioEvent {
     },
 }
 
+/// Open a separate decoder using the transport's format and gapless trim rules.
+pub(crate) fn analysis_source(
+    path: &std::path::Path,
+) -> Result<impl rodio::Source<Item = f32>, String> {
+    source::open_source(path, GainConfig::default())
+}
+
 pub struct Engine {
     commands: Sender<QueuedCommand>,
     pub events: AudioEvents,
@@ -134,11 +141,20 @@ struct EventEnvelope {
 
 impl Default for Engine {
     fn default() -> Self {
+        Self::spawn(None)
+    }
+}
+impl Engine {
+    /// Clip every load at the audio source even when the UI timer is suspended.
+    pub(crate) fn preview(duration: Duration) -> Self {
+        Self::spawn(Some(duration))
+    }
+    fn spawn(limit: Option<Duration>) -> Self {
         let (commands, receiver) = mpsc::channel::<QueuedCommand>();
         let (events, event_receiver) = mpsc::channel();
         let intent = Arc::new(PlaybackIntent::default());
         let worker_intent = Arc::clone(&intent);
-        thread::spawn(move || worker::run(receiver, events, worker_intent));
+        thread::spawn(move || worker::run(receiver, events, worker_intent, limit));
         Self {
             commands,
             events: AudioEvents {
@@ -158,6 +174,16 @@ impl Engine {
         self.intent
             .reopen_output
             .store(true, std::sync::atomic::Ordering::Release);
+    }
+
+    /// Check after synchronous cancellation to retain a temporary file when
+    /// its first sample won the race with a queue edit.
+    #[cfg(not(any(target_os = "ios", feature = "mobile")))]
+    pub(crate) fn prefetch_started(&self, token: u64) -> bool {
+        self.intent
+            .snapshot()
+            .playing
+            .is_some_and(|ticket| ticket.token == Some(token))
     }
 
     pub fn send(&self, command: AudioCommand) -> Result<(), String> {

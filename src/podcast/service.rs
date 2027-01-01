@@ -107,6 +107,19 @@ fn run(directory: PathBuf, commands: Receiver<Command>, events: Sender<Event>) {
             Ok(Command::Shutdown) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             Ok(command) => {
+                let download = match &command {
+                    Command::Download(id) => Some(*id),
+                    _ => None,
+                };
+                let reject = |message| {
+                    let _ = events.send(match download {
+                        Some(id) => Event::DownloadFinished {
+                            id,
+                            result: Err(message),
+                        },
+                        None => Event::Error(message),
+                    });
+                };
                 let mut job = None;
                 let result = (|| -> Result<(), String> {
                     match command {
@@ -116,12 +129,7 @@ fn run(directory: PathBuf, commands: Receiver<Command>, events: Sender<Event>) {
                             snapshot(&store, &events);
                         }
                         Command::Refresh(id) => {
-                            if let Some(feed) = store
-                                .library()?
-                                .feeds
-                                .into_iter()
-                                .find(|f| f.id == id && f.subscribed)
-                            {
+                            if let Some(feed) = store.feed(id)?.filter(|f| f.subscribed) {
                                 job = Some(Job::Refresh(feed));
                             }
                         }
@@ -135,12 +143,13 @@ fn run(directory: PathBuf, commands: Receiver<Command>, events: Sender<Event>) {
                             snapshot(&store, &events);
                         }
                         Command::Download(id) => {
-                            if let Some(e) = store.library()?.episodes.into_iter().find(|e| {
-                                e.id == id && e.local_path.as_ref().is_none_or(|p| !p.is_file())
-                            }) {
-                                if e.media_url.is_none() {
-                                    return Err("This episode has no playable audio".into());
-                                }
+                            let e = store.episode(id)?.ok_or("Episode is no longer available")?;
+                            if e.local_path.as_ref().is_some_and(|p| p.is_file()) {
+                                let _ = events.send(Event::Library(store.library()?));
+                                let _ = events.send(Event::DownloadFinished { id, result: Ok(()) });
+                            } else if e.media_url.is_none() {
+                                return Err("This episode has no playable audio".into());
+                            } else {
                                 job = Some(Job::Download(e, store.path(id)));
                             }
                         }
@@ -174,7 +183,7 @@ fn run(directory: PathBuf, commands: Receiver<Command>, events: Sender<Event>) {
                     Ok(())
                 })();
                 if let Err(e) = result {
-                    let _ = events.send(Event::Error(e));
+                    reject(e);
                 }
                 if let Some(job) = job {
                     let key = job.key();
@@ -193,7 +202,7 @@ fn run(directory: PathBuf, commands: Receiver<Command>, events: Sender<Event>) {
                     if queue.len() < 128 {
                         queue.push_back(job);
                     } else {
-                        let _ = events.send(Event::Error("Podcast task queue is full".into()));
+                        reject("Podcast task queue is full".into());
                     }
                 }
             }
@@ -502,6 +511,36 @@ mod tests {
             if predicate(&event) {
                 return event;
             }
+        }
+    }
+
+    #[test]
+    fn rejected_downloads_finish_with_the_requested_id() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = Store::open(dir.path()).unwrap();
+        store
+            .merge(
+                ParsedFeed {
+                    feed: Feed {
+                        url: "https://example.org/feed".into(),
+                        ..Default::default()
+                    },
+                    episodes: vec![Episode::default()],
+                    aliases: vec![],
+                },
+                None,
+            )
+            .unwrap();
+        let id = store.library().unwrap().episodes[0].id;
+        drop(store);
+        let service = Service::new(dir.path().into());
+        wait(&service, |e| matches!(e, Event::Library(_)));
+        for expected in [id, id + 1] {
+            service.send(Command::Download(expected)).unwrap();
+            assert!(
+                matches!(service.events.recv_timeout(Duration::from_secs(3)).unwrap(),
+                Event::DownloadFinished { id, result: Err(_) } if id == expected)
+            );
         }
     }
 

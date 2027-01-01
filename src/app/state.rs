@@ -1,3 +1,8 @@
+mod activation;
+mod rows;
+mod transport;
+pub(crate) use transport::PlaybackOwner;
+
 use super::{
     action::Action,
     i18n::Language,
@@ -9,13 +14,22 @@ use crate::{
     input::Surface,
     library::Track,
 };
+use rows::track_title_key;
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     path::PathBuf,
 };
 
+/// Valid only for one action on the currently displayed desktop list.
+#[derive(Clone, Copy)]
+pub(super) struct PublishedList<'a> {
+    pub row_count: usize,
+    pub songs: &'a [usize],
+}
+
 #[derive(Clone)]
 pub enum Target {
+    SearchHistory(String),
     None,
     RefreshStatistics,
     RetryArtistImages,
@@ -24,6 +38,7 @@ pub enum Target {
     Screen(Screen),
     Play(usize),
     PlayVideo(usize),
+    NetEase(super::netease_state::Command),
     Podcast(crate::podcast::Action),
     Action(Action),
     Shortcut(Action),
@@ -47,11 +62,15 @@ pub struct Row {
 }
 
 pub enum Effect {
+    OpenNotes,
+    OpenGames,
+    RecallSearch(String),
     RetryArtistImages,
     DeviceInformation,
     TrackDetails,
     RefreshStatistics,
     Podcast(crate::podcast::Action),
+    NetEase(super::netease_state::Command),
     Audio(AudioCommand),
     Video(crate::video::engine::Command),
     ImportVideos,
@@ -93,10 +112,12 @@ pub struct State {
     pub artist_image_queue: crate::library::artist_images::QueueSnapshot,
     pub artist_image_error: Option<String>,
     pub statistics: super::statistics_state::StatisticsState,
+    pub netease: super::netease_state::NetEaseState,
     pub podcasts: super::podcast_state::PodcastState,
     pub language: Language,
     pub font: Font,
     pub always_on_top: bool,
+    pub cover_wallpaper: bool,
     pub smooth_slides: bool,
     pub navigation: Navigation,
     pub tracks: Vec<Track>,
@@ -134,14 +155,18 @@ pub struct State {
     pub shuffle: bool,
     pub repeat: Repeat,
     pub device_mode: bool,
+    pub presentation_mode: bool,
     pub zoom: f32,
     pub home_page: usize,
+    pub home_order: [usize; 12],
     pub query: String,
+    pub search_history: super::search_history::SearchHistory,
     pub reference_open: bool,
     pub lyrics_visible: bool,
     pub overlay_visible: bool,
     pub romaji_visible: bool,
     pub translation_target: crate::translation::TargetLanguage,
+    pub netease_reporting: bool,
     pub translation_visible: bool,
     pub lyrics_lookup_status: HashMap<PathBuf, String>,
     pub romaji: HashMap<PathBuf, crate::library::romaji::Romaji>,
@@ -157,10 +182,12 @@ impl Default for State {
             artist_image_queue: Default::default(),
             artist_image_error: None,
             statistics: super::statistics_state::StatisticsState::default(),
+            netease: Default::default(),
             podcasts: super::podcast_state::PodcastState::default(),
             language: Language::English,
             font: Font::Classic,
             always_on_top: true,
+            cover_wallpaper: false,
             smooth_slides: true,
             navigation: Navigation::default(),
             tracks: Vec::new(),
@@ -196,14 +223,18 @@ impl Default for State {
             shuffle: false,
             repeat: Repeat::Off,
             device_mode: true,
+            presentation_mode: false,
             zoom: 1.25,
             home_page: 0,
+            home_order: std::array::from_fn(|i| i),
             query: String::new(),
+            search_history: Default::default(),
             reference_open: false,
             lyrics_visible: false,
             overlay_visible: false,
             romaji_visible: true,
             translation_target: crate::translation::TargetLanguage::English,
+            netease_reporting: true,
             translation_visible: false,
             lyrics_lookup_status: HashMap::new(),
             romaji: HashMap::new(),
@@ -215,7 +246,72 @@ impl Default for State {
     }
 }
 
+/// Keep existing audio and video IDs stable. First existing slot wins, last update wins.
+fn merge_by_path<T>(
+    items: &mut Vec<T>,
+    mut updates: Vec<T>,
+    path: impl Fn(&T) -> &std::path::Path,
+) {
+    if updates.len() <= 1 {
+        if let Some(update) = updates.pop() {
+            if let Some(item) = items.iter_mut().find(|item| path(item) == path(&update)) {
+                *item = update;
+            } else {
+                items.push(update);
+            }
+        }
+        return;
+    }
+
+    // Resolve all destinations before mutation so the index can borrow every path.
+    let mut index = HashMap::with_capacity(items.len() + updates.len());
+    for (id, item) in items.iter().enumerate() {
+        index.entry(path(item)).or_insert(id);
+    }
+    let mut next = items.len();
+    let mut slots = Vec::with_capacity(updates.len());
+    for update in &updates {
+        let slot = index.entry(path(update)).or_insert_with(|| {
+            let id = next;
+            next += 1;
+            id
+        });
+        slots.push(*slot);
+    }
+    items.reserve(next - items.len());
+    for (slot, update) in slots.into_iter().zip(updates) {
+        if slot == items.len() {
+            items.push(update);
+        } else {
+            items[slot] = update;
+        }
+    }
+}
+
+const HOME_PAGE_SIZE: usize = 6;
+
 impl State {
+    fn home_icons(&self) -> &[usize] {
+        self.home_order
+            .chunks(HOME_PAGE_SIZE)
+            .nth(self.home_page)
+            .unwrap_or_default()
+    }
+
+    pub(crate) fn swap_home_icons(&mut self, from: usize, to: usize) -> bool {
+        if self.navigation.current().screen != Screen::Home
+            || from == to
+            || from >= self.home_order.len()
+            || to >= self.home_order.len()
+            || to / HOME_PAGE_SIZE != self.home_page
+        {
+            return false;
+        }
+        self.home_order.swap(from, to);
+        self.navigation.select(to % HOME_PAGE_SIZE);
+        true
+    }
+
     pub fn surface(&self) -> Surface {
         match &self.navigation.current().screen {
             Screen::Home => Surface::Home,
@@ -234,595 +330,47 @@ impl State {
         }
     }
 
-    pub fn supports_list_shuffle(&self) -> bool {
-        match self.navigation.current().screen {
-            Screen::Songs(
-                Filter::Album { .. }
-                | Filter::Statistics {
-                    album_order: true, ..
-                },
-            ) => false,
-            Screen::Songs(_) | Screen::Artist(_) => true,
-            _ => false,
-        }
-    }
-
-    pub fn rows(&self) -> Vec<Row> {
-        let mut rows = self.list_rows();
-        if self.supports_list_shuffle() {
-            rows.insert(
-                0,
-                Row {
-                    title: "Shuffle".into(),
-                    subtitle: String::new(),
-                    artwork_id: None,
-                    target: Target::Action(Action::ShuffleList),
-                },
-            );
-        }
-        if matches!(
-            self.navigation.current().screen,
-            Screen::Songs(Filter::Playlist { .. })
-        ) {
-            rows.insert(
-                0,
-                Row {
-                    title: "Edit".into(),
-                    subtitle: String::new(),
-                    artwork_id: None,
-                    target: Target::Action(Action::EditPlaylist),
-                },
-            );
-        }
-        rows
-    }
-
-    fn list_rows(&self) -> Vec<Row> {
-        if self.navigation.current().screen.is_statistics() {
-            return self
-                .statistics_entries()
-                .into_iter()
-                .map(|entry| entry.row)
-                .collect();
-        }
-        if let Some(rows) = self.podcast_rows() {
-            return rows;
-        }
-        if let Some(rows) = self.settings_rows() {
-            return rows;
-        }
-        let row = |title: &str, target| Row {
-            title: title.to_owned(),
-            subtitle: String::new(),
-            artwork_id: None,
-            target,
-        };
-        let to = |title: &str, screen| row(title, Target::Screen(screen));
-        match &self.navigation.current().screen {
-            Screen::Videos => {
-                std::iter::once(row("Import Videos…", Target::Action(Action::ImportVideos)))
-                    .chain(self.videos.iter().enumerate().map(|(id, video)| Row {
-                        title: video.title.clone(),
-                        subtitle: format!(
-                            "{}:{:02} · {}",
-                            video.duration as u64 / 60,
-                            video.duration as u64 % 60,
-                            video.video_codec
-                        ),
-                        artwork_id: None,
-                        target: Target::PlayVideo(id),
-                    }))
-                    .collect()
-            }
-            Screen::Lyrics(id) => vec![
-                Row {
-                    title: "Import / Replace Lyrics…".into(),
-                    subtitle: self
-                        .tracks
-                        .get(*id)
-                        .map_or_else(String::new, |t| t.title.clone()),
-                    artwork_id: None,
-                    target: Target::Action(Action::ImportLyrics),
-                },
-                row("Remove Lyrics", Target::Action(Action::RemoveLyrics)),
-                Row {
-                    title: "Use Automatic Lyrics".into(),
-                    subtitle: "From audio tags and nearby files".into(),
-                    artwork_id: None,
-                    target: Target::Action(Action::AutomaticLyrics),
-                },
-                row("Generate Romaji", Target::Action(Action::GenerateRomaji)),
-                row(
-                    "Cancel Romaji Generation",
-                    Target::Action(Action::CancelRomaji),
-                ),
-                row("Remove Romaji", Target::Action(Action::RemoveRomaji)),
-                row("Show / Hide Romaji", Target::Action(Action::ToggleRomaji)),
-                to("Find Lyrics", Screen::LyricsSearch(*id)),
-            ],
-            Screen::LyricSongs => {
-                let mut songs: Vec<_> = self
-                    .tracks
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, track)| self.track_available(track))
-                    .collect();
-                songs.sort_by_cached_key(|(_, track)| track_title_key(track));
-                songs
-                    .into_iter()
-                    .map(|(id, track)| Row {
-                        title: track.title.clone(),
-                        subtitle: track.artist.clone(),
-                        artwork_id: None,
-                        target: Target::Screen(Screen::LyricsSearch(id)),
-                    })
-                    .collect()
-            }
-            Screen::LyricsSearch(id) => self
-                .tracks
-                .get(*id)
-                .map(|track| {
-                    vec![
-                        Row {
-                            title: track.title.clone(),
-                            subtitle: track.artist.clone(),
-                            artwork_id: None,
-                            target: Target::Screen(Screen::LyricSongs),
-                        },
-                        Row {
-                            title: "Find Lyrics Online".into(),
-                            subtitle: self
-                                .lyrics_lookup_status
-                                .get(&track.path)
-                                .cloned()
-                                .unwrap_or_else(|| {
-                                    if track.lyrics.is_empty() {
-                                        "Search online sources"
-                                    } else {
-                                        "Lyrics are already available"
-                                    }
-                                    .into()
-                                }),
-                            artwork_id: None,
-                            target: Target::FindLyrics(*id),
-                        },
-                        row(
-                            "Cancel Lyric Search",
-                            Target::Translation(crate::translation::Command::Cancel),
-                        ),
-                        Row {
-                            title: "Lyrics for Track".into(),
-                            subtitle: "Import, replace or choose file lyrics".into(),
-                            artwork_id: None,
-                            target: Target::Screen(Screen::Lyrics(*id)),
-                        },
-                        row("DeepSeek API…", Target::Action(Action::ConfigureDeepSeek)),
-                    ]
-                })
-                .unwrap_or_default(),
-            Screen::Shortcuts => Action::CUSTOMIZABLE
-                .iter()
-                .map(|action| Row {
-                    title: action.title().into(),
-                    subtitle: String::new(),
-                    artwork_id: None,
-                    target: Target::Shortcut(*action),
-                })
-                .chain(std::iter::once(row(
-                    "Restore All Defaults",
-                    Target::Action(Action::RestoreShortcuts),
-                )))
-                .collect(),
-            Screen::Music => vec![
-                Row {
-                    title: "Now Playing".into(),
-                    subtitle: if let Some(episode) = self.podcasts.current() {
-                        episode.title.clone()
-                    } else if self.video_active {
-                        self.video_current
-                            .and_then(|id| self.videos.get(id))
-                            .map(|track| track.title.clone())
-                            .unwrap_or_default()
-                    } else {
-                        self.current
-                            .and_then(|id| self.tracks.get(id))
-                            .map(|track| track.title.clone())
-                            .unwrap_or_default()
-                    },
-                    artwork_id: None,
-                    target: Target::Screen(Screen::NowPlaying),
-                },
-                row("Genius Mixes", Target::GeniusPreview),
-                to("Playlists", Screen::Groups(Group::Playlists)),
-                to("Artists", Screen::Groups(Group::Artists)),
-                to("Albums", Screen::Groups(Group::Albums)),
-                to("Songs", Screen::Songs(Filter::All)),
-                to("Genres", Screen::Groups(Group::Genres)),
-                row("Search", Target::Action(Action::Search)),
-                row("Import Music…", Target::Action(Action::ImportFolder)),
-            ],
-            Screen::Groups(Group::Playlists) => {
-                let mut playlists: Vec<_> = self.playlists.iter().collect();
-                playlists.sort_by_cached_key(|p| (p.name.to_lowercase(), p.name.clone(), p.id));
-                let mut rows = vec![
-                    row("Add", Target::Action(Action::NewPlaylist)),
-                    row("Edit", Target::Action(Action::EditPlaylist)),
-                    row("Genius", Target::GeniusPreview),
-                    Row {
-                        title: "My Top Rated".into(),
-                        subtitle: format!("{} songs", self.top_rated_ids().len()),
-                        artwork_id: None,
-                        target: Target::Screen(Screen::Songs(Filter::TopRated)),
-                    },
-                ];
-                let smart_row = |kind: crate::library::statistics::SmartPlaylist| Row {
-                    title: kind.label().into(),
-                    subtitle: format!(
-                        "{} songs",
-                        self.smart_playlists.get(&kind).map_or(0, Vec::len)
-                    ),
-                    artwork_id: None,
-                    target: Target::Screen(Screen::Songs(Filter::SmartPlaylist(kind))),
-                };
-                rows.push(smart_row(
-                    crate::library::statistics::SmartPlaylist::RecentlyPlayed,
-                ));
-                rows.extend(playlists.into_iter().map(|playlist| Row {
-                    title: playlist.name.clone(),
-                    subtitle: format!(
-                            "{} songs",
-                            playlist
-                                .tracks
-                                .iter()
-                                .filter(|path| self.tracks.iter().any(
-                                    |track| &track.path == *path && self.track_available(track)
-                                ))
-                                .count()
-                        ),
-                    artwork_id: None,
-                    target: Target::Screen(Screen::Songs(Filter::Playlist {
-                        id: playlist.id,
-                        name: playlist.name.clone(),
-                    })),
-                }));
-                rows.extend(
-                    crate::library::statistics::SmartPlaylist::ALL
-                        .into_iter()
-                        .filter(|kind| {
-                            *kind != crate::library::statistics::SmartPlaylist::RecentlyPlayed
-                        })
-                        .map(smart_row),
-                );
-                rows
-            }
-            Screen::Groups(Group::Albums) => {
-                let mut rows = self.group_rows(&Group::Albums, None);
-                rows.insert(
-                    0,
-                    Row {
-                        title: "All Songs".into(),
-                        subtitle: format!(
-                            "{} songs",
-                            self.tracks
-                                .iter()
-                                .filter(|track| self.track_available(track))
-                                .count()
-                        ),
-                        artwork_id: None,
-                        target: Target::Screen(Screen::Songs(Filter::All)),
-                    },
-                );
-                rows
-            }
-            Screen::Groups(group) => self.group_rows(group, None),
-            Screen::Artist(artist) => self.group_rows(&Group::Albums, Some(artist)),
-            Screen::Songs(Filter::TopRated) => self
-                .top_rated_ids()
-                .into_iter()
-                .map(|id| Row {
-                    title: self.tracks[id].title.clone(),
-                    subtitle: self.tracks[id].artist.clone(),
-                    artwork_id: None,
-                    target: Target::Play(id),
-                })
-                .collect(),
-            Screen::Songs(_) | Screen::Search => {
-                if let Screen::Songs(Filter::Playlist { id, .. }) =
-                    &self.navigation.current().screen
-                {
-                    let tracks_by_path: std::collections::HashMap<_, _> = self
-                        .tracks
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, track)| self.track_available(track))
-                        .map(|(id, track)| (&track.path, (id, track)))
-                        .collect();
-                    return self
-                        .playlists
-                        .iter()
-                        .find(|playlist| playlist.id == *id)
-                        .into_iter()
-                        .flat_map(|playlist| &playlist.tracks)
-                        .filter_map(|path| tracks_by_path.get(path))
-                        .map(|(id, track)| Row {
-                            title: track.title.clone(),
-                            subtitle: track.artist.clone(),
-                            artwork_id: None,
-                            target: Target::Play(*id),
-                        })
-                        .collect();
-                }
-                if let Screen::Songs(Filter::SmartPlaylist(kind)) =
-                    &self.navigation.current().screen
-                {
-                    let tracks_by_path: HashMap<_, _> = self
-                        .tracks
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, track)| self.track_available(track))
-                        .map(|(id, track)| (&track.path, (id, track)))
-                        .collect();
-                    return self
-                        .smart_playlists
-                        .get(kind)
-                        .into_iter()
-                        .flatten()
-                        .filter_map(|path| tracks_by_path.get(path))
-                        .map(|(id, track)| Row {
-                            title: track.title.clone(),
-                            subtitle: track.artist.clone(),
-                            artwork_id: None,
-                            target: Target::Play(*id),
-                        })
-                        .collect();
-                }
-                let is_album = matches!(
-                    self.navigation.current().screen,
-                    Screen::Songs(
-                        Filter::Album { .. }
-                            | Filter::Statistics {
-                                album_order: true,
-                                ..
-                            }
-                    )
-                );
-                let mut rows: Vec<Row> = self
-                    .tracks
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, track)| self.track_available(track))
-                    .filter(|(_, track)| match &self.navigation.current().screen {
-                        Screen::Search => track.matches(&self.query),
-                        Screen::Songs(Filter::Album { name, artist }) => {
-                            track.album == *name
-                                && artist.as_ref().is_none_or(|a| &track.artist == a)
-                        }
-                        Screen::Songs(Filter::Genre(genre)) => &track.genre == genre,
-                        Screen::Songs(Filter::Statistics { paths, .. }) => {
-                            paths.contains(&track.path)
-                        }
-                        _ => true,
-                    })
-                    .map(|(id, track)| Row {
-                        title: track.title.clone(),
-                        subtitle: track.artist.clone(),
-                        artwork_id: None,
-                        target: Target::Play(id),
-                    })
-                    .collect();
-                if is_album {
-                    rows.sort_by(|a, b| {
-                        let id = |row: &Row| match row.target {
-                            Target::Play(id) => id,
-                            _ => unreachable!(),
-                        };
-                        let a_id = id(a);
-                        let b_id = id(b);
-                        let a_track = &self.tracks[a_id];
-                        let b_track = &self.tracks[b_id];
-                        (
-                            a_track.number == 0,
-                            a_track.number,
-                            a_track.title.to_lowercase(),
-                            &a_track.title,
-                            a_track.path.to_string_lossy(),
-                        )
-                            .cmp(&(
-                                b_track.number == 0,
-                                b_track.number,
-                                b_track.title.to_lowercase(),
-                                &b_track.title,
-                                b_track.path.to_string_lossy(),
-                            ))
-                    });
-                } else {
-                    rows.sort_by(|a, b| {
-                        let id = |row: &Row| match row.target {
-                            Target::Play(id) => id,
-                            _ => unreachable!(),
-                        };
-                        let a_track = &self.tracks[id(a)];
-                        let b_track = &self.tracks[id(b)];
-                        track_title_key(a_track).cmp(&track_title_key(b_track))
-                    });
-                }
-                rows
-            }
-            _ => Vec::new(),
-        }
-    }
-
-    fn group_rows(&self, group: &Group, artist: Option<&str>) -> Vec<Row> {
-        let mut groups: BTreeMap<&str, GroupedTracks<'_>> = BTreeMap::new();
-        for (id, track) in self.tracks.iter().enumerate() {
-            if !self.track_available(track) {
-                continue;
-            }
-            if artist.is_some_and(|artist| track.artist != artist) {
-                continue;
-            }
-            let entry = groups.entry(group_name(track, group)).or_default();
-            if *group == Group::Albums {
-                entry.artists.insert(track.artist.as_str());
-            }
-            if matches!(group, Group::Artists | Group::Albums) && !track.artwork.is_empty() {
-                let key = (
-                    track.album.to_lowercase(),
-                    track.album.as_str(),
-                    track.title.to_lowercase(),
-                    track.title.as_str(),
-                    track.path.to_string_lossy(),
-                );
-                if entry
-                    .artwork
-                    .as_ref()
-                    .is_none_or(|(_, current)| key < *current)
-                {
-                    entry.artwork = Some((id, key));
-                }
-            }
-        }
-        let mut rows: Vec<_> = groups
-            .into_iter()
-            .map(|(name, entry)| Row {
-                title: name.to_owned(),
-                subtitle: if *group == Group::Albums {
-                    artist
-                        .map(str::to_owned)
-                        .unwrap_or_else(|| entry.artists.into_iter().collect::<Vec<_>>().join(", "))
-                } else {
-                    String::new()
-                },
-                artwork_id: entry.artwork.map(|(id, _)| id),
-                target: Target::Screen(match group {
-                    Group::Artists => Screen::Artist(name.to_owned()),
-                    Group::Albums => Screen::Songs(Filter::Album {
-                        name: name.to_owned(),
-                        artist: artist.map(str::to_owned),
-                    }),
-                    _ => Screen::Songs(Filter::Genre(name.to_owned())),
-                }),
-            })
-            .collect();
-        sort_rows(&mut rows);
-        rows
-    }
-
-    pub fn supports_letter_jump(&self) -> bool {
-        matches!(
-            self.navigation.current().screen,
-            Screen::Groups(Group::Artists | Group::Albums | Group::Genres | Group::Playlists)
-                | Screen::Artist(_)
-                | Screen::Songs(_)
-                | Screen::Search
-        )
-    }
-
-    pub fn jump_to_letter(&mut self, letter: char) -> bool {
-        if !letter.is_ascii_alphabetic() || !self.supports_letter_jump() {
-            return false;
-        }
-        let rows = self.rows();
-        if let Some(index) = rows.iter().position(|row| {
-            !matches!(
-                row.target,
-                Target::Action(Action::ShuffleList | Action::EditPlaylist)
-            ) && row
-                .title
-                .chars()
-                .next()
-                .is_some_and(|c| c.eq_ignore_ascii_case(&letter))
-        }) {
-            self.navigation.select(index);
-            true
-        } else {
-            false
-        }
+    fn queue_songs(&self, list: Option<PublishedList<'_>>) -> Vec<usize> {
+        list.map_or_else(|| self.song_ids(), |list| list.songs.to_vec())
     }
 
     fn start_shuffled(&mut self, ids: Vec<usize>) -> Vec<Effect> {
-        use rand::seq::IndexedRandom;
-        let Some(&start) = ids.choose(&mut rand::rng()) else {
+        if ids.is_empty() {
+            return Vec::new();
+        }
+        let slot = rand::random_range(0..ids.len());
+        self.start_local_list(ids, slot, true)
+    }
+
+    pub(super) fn start_local_list(
+        &mut self,
+        ids: Vec<usize>,
+        slot: usize,
+        shuffle: bool,
+    ) -> Vec<Effect> {
+        let Some(&start) = ids.get(slot) else {
             return Vec::new();
         };
-        self.shuffle = true;
-        self.queue.set(ids, start, true);
+        self.set_local_queue_at(ids, slot, shuffle);
+        self.shuffle = shuffle;
         self.navigation.open(Screen::NowPlaying);
         self.navigation.select(1);
         self.start(start)
     }
 
-    fn top_rated_ids(&self) -> Vec<usize> {
-        let mut ids: Vec<_> = self
-            .tracks
-            .iter()
-            .enumerate()
-            .filter(|(_, track)| {
-                self.track_available(track)
-                    && self.ratings.get(&track.path).copied().unwrap_or(0) >= 4
-            })
-            .map(|(id, _)| id)
-            .collect();
-        ids.sort_by(|a, b| {
-            self.ratings[&self.tracks[*b].path]
-                .cmp(&self.ratings[&self.tracks[*a].path])
-                .then_with(|| {
-                    track_title_key(&self.tracks[*a]).cmp(&track_title_key(&self.tracks[*b]))
-                })
-        });
-        ids
-    }
-
-    pub fn selection_count(&self) -> usize {
-        match &self.navigation.current().screen {
-            Screen::Home => {
-                if self.home_page == 0 {
-                    6
-                } else {
-                    3
-                }
-            }
-            Screen::NowPlaying => 7,
-            Screen::VideoPlaying => 5,
-            Screen::Podcasts(super::navigation::PodcastPage::Playing) => 8,
-            Screen::Groups(Group::Playlists) => {
-                4 + crate::library::statistics::SmartPlaylist::ALL.len() + self.playlists.len()
-            }
-            Screen::Groups(group) => {
-                self.tracks
-                    .iter()
-                    .filter(|track| self.track_available(track))
-                    .map(|track| group_name(track, group))
-                    .collect::<BTreeSet<_>>()
-                    .len()
-                    + usize::from(*group == Group::Albums)
-            }
-            Screen::Artist(artist) => {
-                self.tracks
-                    .iter()
-                    .filter(|track| self.track_available(track))
-                    .filter(|track| &track.artist == artist)
-                    .map(|track| track.album.as_str())
-                    .collect::<BTreeSet<_>>()
-                    .len()
-                    + 1
-            }
-            _ => self.rows().len(),
-        }
-    }
-
     pub fn merge_library(&mut self, tracks: Vec<Track>) {
-        let selected_path = self.selected_track_path();
-        // Existing indexes remain stable for in-flight audio events and the queue.
-        for track in tracks {
+        self.merge_library_changes(tracks, Vec::new());
+    }
+
+    /// Update availability and stable slots together, restoring selection only once.
+    pub(super) fn merge_library_changes(&mut self, tracks: Vec<Track>, missing: Vec<PathBuf>) {
+        let selection = self.selected_track_occurrence();
+        for track in &tracks {
             self.unavailable_tracks.remove(&track.path);
-            if let Some(existing) = self.tracks.iter_mut().find(|t| t.path == track.path) {
-                *existing = track;
-            } else {
-                self.tracks.push(track);
-            }
         }
-        self.restore_selection(selected_path);
+        merge_by_path(&mut self.tracks, tracks, |track| &track.path);
+        self.unavailable_tracks.extend(missing);
+        self.restore_selection(selection);
     }
 
     pub fn track_available(&self, track: &Track) -> bool {
@@ -843,36 +391,13 @@ impl State {
     }
 
     pub fn mark_track_available(&mut self, path: &std::path::Path, available: bool) {
-        let selected_path = self.selected_track_path();
+        let selection = self.selected_track_occurrence();
         if available {
             self.unavailable_tracks.remove(path);
         } else {
             self.unavailable_tracks.insert(path.to_path_buf());
         }
-        self.restore_selection(selected_path);
-    }
-
-    fn selected_track_path(&self) -> Option<PathBuf> {
-        self.rows()
-            .get(self.navigation.selected())
-            .and_then(|row| match row.target {
-                Target::Play(id) => self.tracks.get(id).map(|track| track.path.clone()),
-                _ => None,
-            })
-    }
-
-    fn restore_selection(&mut self, selected_path: Option<PathBuf>) {
-        let selected = selected_path.and_then(|path| {
-            self.rows().iter().position(|row| {
-                matches!(row.target, Target::Play(id) if self.tracks.get(id).is_some_and(|track| track.path == path))
-            })
-        });
-        let selected = selected.unwrap_or_else(|| {
-            self.navigation
-                .selected()
-                .min(self.selection_count().saturating_sub(1))
-        });
-        self.navigation.select(selected);
+        self.restore_selection(selection);
     }
 
     /// Ratings are shown only in the album list opened through Now Playing.
@@ -897,44 +422,28 @@ impl State {
     pub fn lyrics_target(&self) -> Option<usize> {
         match self.navigation.current().screen {
             Screen::Lyrics(id) | Screen::LyricsSearch(id) => Some(id),
-            Screen::Songs(_) | Screen::Search => self
-                .rows()
-                .get(self.navigation.selected())
-                .and_then(|row| match row.target {
-                    Target::Play(id) => Some(id),
-                    _ => None,
-                }),
-            _ => self.current,
+            Screen::Songs(_) | Screen::Search => {
+                let slot = self.selected_song_slot()?;
+                self.song_ids().get(slot).copied()
+            }
+            _ => self.current.filter(|id| self.tracks.get(*id).is_some()),
         }
     }
 
     pub fn effective_volume(&self) -> f32 {
         if self.muted { 0.0 } else { self.volume }
     }
-    pub fn duration(&self) -> f64 {
-        if let Some(e) = self.podcasts.current() {
-            return e.duration;
-        }
-        if self.video_active {
-            return self
-                .video_current
-                .and_then(|id| self.videos.get(id))
-                .map_or(0.0, |v| v.duration);
-        }
-        self.current
-            .and_then(|id| self.tracks.get(id))
-            .map_or(0.0, |t| t.duration)
-    }
-
     pub fn seek(&mut self, seconds: f64) -> Effect {
-        if self.podcasts.active.is_some() {
+        let owner = self.playback_owner();
+        if matches!(owner, PlaybackOwner::Podcast(_)) {
             let seconds = if seconds.is_finite() {
                 seconds.max(0.0)
             } else {
                 0.0
             };
-            self.podcasts.position = if self.duration() > 0.0 {
-                seconds.min(self.duration())
+            let duration = self.duration();
+            self.podcasts.position = if duration > 0.0 {
+                seconds.min(duration)
             } else {
                 seconds
             };
@@ -956,7 +465,7 @@ impl State {
             }
             return Effect::Audio(AudioCommand::Seek(self.podcasts.position));
         }
-        if self.video_active {
+        if matches!(owner, PlaybackOwner::Video { .. }) {
             let seconds = if seconds.is_finite() { seconds } else { 0.0 };
             if matches!(
                 self.video_status,
@@ -992,43 +501,88 @@ impl State {
         Effect::Audio(AudioCommand::Seek(self.position))
     }
 
+    pub(super) fn set_repeat(&mut self, mode: Repeat) {
+        self.repeat = mode;
+        self.notice = format!("Repeat: {}", mode.label());
+    }
+
     pub fn set_volume(&mut self, volume: f32) -> Effect {
         self.volume = volume.clamp(0.0, 1.0);
         self.muted = false;
         self.volume_effect()
     }
 
-    /// Peek the next eligible queue slot without changing playback intent.
-    /// Uses the queue cursor so repeated entries retain their distinct positions.
+    fn available_track_ids(&self) -> Vec<usize> {
+        self.tracks
+            .iter()
+            .enumerate()
+            .filter(|(_, track)| self.track_available(track))
+            .map(|(id, _)| id)
+            .collect()
+    }
+
+    fn toggle_music(&mut self) -> Vec<Effect> {
+        if self.current.is_some()
+            && !matches!(self.status, PlaybackStatus::Stopped | PlaybackStatus::Error)
+        {
+            self.paused = !self.paused;
+            self.status = if self.paused {
+                PlaybackStatus::Paused
+            } else {
+                PlaybackStatus::Playing
+            };
+            return vec![Effect::Audio(AudioCommand::Pause(self.paused))];
+        }
+
+        // Refresh stops a missing track but retains its slot. An explicit Play
+        // retries a restored file or skips forward within the same queue.
+        if let Some(id) = self.queue.current() {
+            if self.queued_track_available(id) {
+                return self.start(id);
+            }
+            let effects = self.advance(true);
+            if effects.is_empty() {
+                self.notice = "No playable songs in this queue".into();
+            }
+            return effects;
+        }
+
+        let ids = self.available_track_ids();
+        let Some(id) = self
+            .current
+            .filter(|&id| self.queued_track_available(id))
+            .or_else(|| ids.first().copied())
+        else {
+            self.notice = "Import a music folder to play music".into();
+            return Vec::new();
+        };
+        if !self.netease_active() {
+            self.queue.set(ids, id, self.shuffle);
+        }
+        self.start(id)
+    }
+
+    fn queued_track_available(&self, id: usize) -> bool {
+        self.netease.song(id).is_some()
+            || self
+                .tracks
+                .get(id)
+                .is_some_and(|track| self.track_available(track))
+    }
+
     pub fn gapless_successor(&self) -> Option<(usize, usize)> {
-        let current = self.current?;
-        if self.queue.current() != Some(current) {
+        if self.netease_active() || self.current.is_none() || self.queue.current() != self.current {
             return None;
         }
-        if self.repeat == crate::audio::Repeat::One {
-            return self
-                .tracks
-                .get(current)
-                .filter(|t| self.track_available(t))
-                .map(|_| (self.queue.position, current));
-        }
-        let len = self.queue.order.len();
-        for step in 1..=len {
-            let raw = self.queue.position + step;
-            if raw >= len && self.repeat != crate::audio::Repeat::All {
-                break;
-            }
-            let position = raw % len;
-            let id = self.queue.order[position];
-            if self.tracks.get(id).is_some_and(|t| self.track_available(t)) {
-                return Some((position, id));
-            }
-        }
-        None
+        self.queue
+            .next_slot(self.repeat, false, |id| self.queued_track_available(id))
     }
 
     pub fn start(&mut self, id: usize) -> Vec<Effect> {
         self.remember_video_progress();
+        if self.netease.song(id).is_some() {
+            return self.start_netease(id);
+        }
         let Some(track) = self.tracks.get(id) else {
             return Vec::new();
         };
@@ -1051,17 +605,6 @@ impl State {
         })]
     }
 
-    pub fn active_position(&self) -> f64 {
-        if self.podcasts.active.is_some() {
-            return self.podcasts.position;
-        }
-        if self.video_active {
-            self.video_position
-        } else {
-            self.position
-        }
-    }
-
     pub fn landscape_video(&self) -> bool {
         self.video_active
             && self.navigation.current().screen == Screen::VideoPlaying
@@ -1072,14 +615,7 @@ impl State {
     }
 
     pub fn merge_videos(&mut self, videos: Vec<crate::video::library::Video>) {
-        // Keep indices stable for playback and UI events during asynchronous imports.
-        for video in videos {
-            if let Some(old) = self.videos.iter_mut().find(|v| v.path == video.path) {
-                *old = video;
-            } else {
-                self.videos.push(video);
-            }
-        }
+        merge_by_path(&mut self.videos, videos, |video| &video.path);
     }
 
     /// Remove one confirmed missing path, retaining progress and remapping the
@@ -1197,30 +733,37 @@ impl State {
     }
 
     pub fn advance(&mut self, manual: bool) -> Vec<Effect> {
-        for _ in 0..self.queue.order.len() {
-            let Some(id) = self.queue.advance(self.repeat, manual) else {
-                break;
-            };
-            if self
-                .tracks
-                .get(id)
-                .is_some_and(|track| self.track_available(track))
-            {
-                return self.start(id);
-            }
-            if !manual
-                && self.repeat == Repeat::Off
-                && self.queue.position + 1 >= self.queue.order.len()
-            {
-                break;
-            }
+        if let Some((slot, id)) = self
+            .queue
+            .next_slot(self.repeat, manual, |id| self.queued_track_available(id))
+        {
+            self.queue.move_to(slot);
+            return self.start(id);
         }
         self.status = PlaybackStatus::Stopped;
         self.position = self.duration();
         Vec::new()
     }
 
+    // IDs are shared with NowPlayingView and pointer activation. Walk the visible
+    // toolbar left to right, then the transport and volume, wrapping at both ends.
+    fn now_playing_order(&self) -> &'static [usize] {
+        if self.netease_active() {
+            &[5, 4, 7, 8, 6, 0, 1, 2, 3]
+        } else {
+            &[5, 4, 7, 6, 0, 1, 2, 3]
+        }
+    }
+
     pub fn apply(&mut self, action: Action) -> Vec<Effect> {
+        self.apply_with_list(action, None)
+    }
+
+    pub(super) fn apply_with_list(
+        &mut self,
+        action: Action,
+        list: Option<PublishedList<'_>>,
+    ) -> Vec<Effect> {
         use Action::*;
         self.remember_video_progress();
         if let Some(effects) = self.apply_podcast(action) {
@@ -1247,7 +790,7 @@ impl State {
                     }
                     return Vec::new();
                 }
-                PreviousTrack => {
+                PreviousTrack | SkipToPrevious => {
                     if self.video_position >= 5.0 {
                         let effect = self.seek(0.0);
                         return vec![effect];
@@ -1274,8 +817,23 @@ impl State {
             }
         }
         match action {
+            SelectPrevious | SelectNext
+                if self.navigation.current().screen == Screen::NowPlaying =>
+            {
+                let order = self.now_playing_order();
+                let index = order
+                    .iter()
+                    .position(|&id| id == self.navigation.selected())
+                    .unwrap_or(0);
+                let step = if action == SelectPrevious {
+                    order.len() - 1
+                } else {
+                    1
+                };
+                self.navigation.select(order[(index + step) % order.len()]);
+            }
             SelectPrevious | SelectNext => {
-                let count = self.selection_count();
+                let count = list.map_or_else(|| self.selection_count(), |list| list.row_count);
                 if count > 0 {
                     let step = if self.surface() == Surface::Home {
                         2
@@ -1315,179 +873,7 @@ impl State {
                     Activate
                 });
             }
-            Activate => {
-                let selected = self.navigation.selected();
-                match self.navigation.current().screen.clone() {
-                    Screen::Home => {
-                        let name = if self.home_page == 0 {
-                            ["Music", "Videos", "Fitness", "Podcasts", "Photos", "Radio"]
-                                [selected.min(5)]
-                        } else {
-                            ["Clock", "Settings", "Statistics"][selected.min(2)]
-                        };
-                        self.navigation.open(if name == "Music" {
-                            Screen::Music
-                        } else if name == "Videos" {
-                            Screen::Videos
-                        } else if name == "Podcasts" {
-                            self.notice.clear();
-                            Screen::Podcasts(super::navigation::PodcastPage::Home)
-                        } else if name == "Settings" {
-                            Screen::Settings
-                        } else if name == "Statistics" {
-                            Screen::Statistics(super::navigation::StatisticsPage::Home)
-                        } else {
-                            Screen::Placeholder(name.to_owned())
-                        });
-                    }
-                    Screen::VideoPlaying => {
-                        return self.apply(
-                            [
-                                PreviousTrack,
-                                TogglePlay,
-                                NextTrack,
-                                ToggleMute,
-                                ToggleOverlay,
-                            ][selected.min(4)],
-                        );
-                    }
-                    Screen::NowPlaying => {
-                        return self.apply(
-                            [
-                                PreviousTrack,
-                                TogglePlay,
-                                NextTrack,
-                                ToggleMute,
-                                ToggleShuffle,
-                                CycleRepeat,
-                                TrackList,
-                            ][selected.min(6)],
-                        );
-                    }
-                    _ => {
-                        if let Some(row) = self.rows().get(selected) {
-                            match row.target.clone() {
-                                Target::None => {}
-                                Target::RefreshStatistics => {
-                                    return vec![Effect::RefreshStatistics];
-                                }
-                                Target::RetryArtistImages => {
-                                    return vec![Effect::RetryArtistImages];
-                                }
-                                Target::StatisticsRange(range) => {
-                                    self.statistics.range = range;
-                                    self.statistics.snapshot = None;
-                                    self.statistics.failed = false;
-                                    self.navigation.back();
-                                    return Vec::new();
-                                }
-                                Target::PlayStatisticsGroup(group) => {
-                                    self.navigation.open(Screen::Songs(group.filter()));
-                                    self.navigation
-                                        .select(usize::from(self.supports_list_shuffle()));
-                                    return self.apply(Activate);
-                                }
-                                Target::Screen(screen) => {
-                                    if self.playlist_list_editing
-                                        && self.navigation.current().screen
-                                            == Screen::Groups(Group::Playlists)
-                                    {
-                                        if let Screen::Songs(Filter::Playlist { id, .. }) = screen {
-                                            return vec![Effect::EditPlaylist { id }];
-                                        }
-                                        return Vec::new();
-                                    }
-                                    let screen = if self.podcasts.active.is_some()
-                                        && screen == Screen::NowPlaying
-                                    {
-                                        Screen::Podcasts(super::navigation::PodcastPage::Playing)
-                                    } else if self.video_active && screen == Screen::NowPlaying {
-                                        Screen::VideoPlaying
-                                    } else {
-                                        screen
-                                    };
-                                    let languages = screen == Screen::Languages;
-                                    let fonts = screen == Screen::Fonts;
-                                    self.navigation.open(screen);
-                                    if self.is_settings_list()
-                                        && !languages
-                                        && !fonts
-                                        && let Some(index) = self
-                                            .rows()
-                                            .iter()
-                                            .position(|row| self.setting_selected(&row.target))
-                                    {
-                                        self.navigation.select(index);
-                                    }
-                                    if languages {
-                                        self.navigation.select(self.language.index());
-                                    }
-                                    if fonts {
-                                        self.navigation.select(self.font.index());
-                                    }
-                                }
-                                Target::DisplayMode(device) => {
-                                    return self.apply(if device {
-                                        DeviceMode
-                                    } else {
-                                        ScreenMode
-                                    });
-                                }
-                                Target::Zoom(zoom) => {
-                                    self.zoom = zoom;
-                                    return vec![Effect::Resize];
-                                }
-                                Target::ReplayGain(mode) => {
-                                    self.replay_gain_mode = mode;
-                                    return vec![Effect::WindowPreferencesChanged];
-                                }
-                                Target::ReplayGainPreamp(db) => {
-                                    self.replay_gain_preamp_db = db;
-                                    return vec![Effect::WindowPreferencesChanged];
-                                }
-                                Target::Language(language) => {
-                                    self.language = language;
-                                    return vec![Effect::LanguageChanged];
-                                }
-                                Target::Font(font) => {
-                                    self.font = font;
-                                    return vec![Effect::FontChanged];
-                                }
-                                Target::Action(action) => return self.apply(action),
-                                Target::GeniusPreview => return vec![Effect::GeniusPreview],
-                                Target::Translation(command) => {
-                                    return vec![Effect::Translation(command)];
-                                }
-                                Target::FindLyrics(id) => return vec![Effect::FindLyrics { id }],
-                                Target::Shortcut(action) => {
-                                    return vec![Effect::EditShortcut(action)];
-                                }
-                                Target::Podcast(command) => return vec![Effect::Podcast(command)],
-                                Target::PlayVideo(id) => {
-                                    return self.start_video(id);
-                                }
-                                Target::Play(id) => {
-                                    let ids = self
-                                        .rows()
-                                        .iter()
-                                        .filter_map(|row| {
-                                            if let Target::Play(id) = row.target {
-                                                Some(id)
-                                            } else {
-                                                None
-                                            }
-                                        })
-                                        .collect();
-                                    self.queue.set(ids, id, self.shuffle);
-                                    self.navigation.open(Screen::NowPlaying);
-                                    self.navigation.select(1);
-                                    return self.start(id);
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            Activate => return self.activate(list),
             Back => {
                 if self.playlist_list_editing
                     && self.navigation.current().screen == Screen::Groups(Group::Playlists)
@@ -1513,37 +899,18 @@ impl State {
                 self.home_page = 0;
                 return vec![Effect::FocusScreen];
             }
-            TogglePlay => {
-                if self.current.is_none()
-                    || matches!(self.status, PlaybackStatus::Stopped | PlaybackStatus::Error)
-                {
-                    let id = self.current.unwrap_or(0);
-                    if self.tracks.is_empty() {
-                        self.notice = "Import a music folder to play music".to_owned();
-                    } else {
-                        if self.queue.current().is_none() {
-                            self.queue
-                                .set((0..self.tracks.len()).collect(), id, self.shuffle);
-                        }
-                        return self.start(id);
-                    }
-                } else {
-                    self.paused = !self.paused;
-                    self.status = if self.paused {
-                        PlaybackStatus::Paused
-                    } else {
-                        PlaybackStatus::Playing
-                    };
-                    return vec![Effect::Audio(AudioCommand::Pause(self.paused))];
-                }
-            }
+            TogglePlay => return self.toggle_music(),
             NextTrack => return self.advance(true),
-            PreviousTrack => {
-                if self.position > 3.0 {
+            PreviousTrack | SkipToPrevious => {
+                if action == PreviousTrack && self.position > 3.0 {
                     let effect = self.seek(0.0);
                     return vec![effect];
                 }
-                if let Some(id) = self.queue.previous() {
+                if let Some((slot, id)) = self
+                    .queue
+                    .previous_slot(|id| self.queued_track_available(id))
+                {
+                    self.queue.move_to(slot);
                     return self.start(id);
                 }
             }
@@ -1559,64 +926,16 @@ impl State {
                 return vec![self.volume_effect()];
             }
             ShuffleList => {
-                if !self.supports_list_shuffle() {
-                    return Vec::new();
-                }
-                let ids: Vec<_> = if matches!(self.navigation.current().screen, Screen::Artist(_)) {
-                    // Album collections use only the tracks represented by their album rows.
-                    self.list_rows()
-                        .iter()
-                        .flat_map(|row| {
-                            let mut tracks: Vec<_> = self
-                                .tracks
-                                .iter()
-                                .enumerate()
-                                .filter(|(_, track)| self.track_available(track))
-                                .filter(|(_, track)| match &row.target {
-                                    Target::Screen(Screen::Songs(Filter::Album {
-                                        name,
-                                        artist,
-                                    })) => {
-                                        &track.album == name
-                                            && artist.as_ref().is_none_or(|a| &track.artist == a)
-                                    }
-                                    _ => false,
-                                })
-                                .collect();
-                            tracks.sort_by_cached_key(|(_, track)| {
-                                (
-                                    track.number == 0,
-                                    track.number,
-                                    track.title.to_lowercase(),
-                                    track.title.clone(),
-                                    track.path.clone(),
-                                )
-                            });
-                            tracks.into_iter().map(|(id, _)| id).collect::<Vec<_>>()
-                        })
-                        .collect()
-                } else {
-                    self.list_rows()
-                        .iter()
-                        .filter_map(|row| match row.target {
-                            Target::Play(id) => Some(id),
-                            _ => None,
-                        })
-                        .collect()
+                let ids = match &self.navigation.current().screen {
+                    Screen::Artist(artist) => self.artist_song_ids(artist),
+                    Screen::Songs(_) => self.queue_songs(list),
+                    _ => return Vec::new(),
                 };
                 return self.start_shuffled(ids);
             }
             ShuffleAll => {
-                let mut ids: Vec<_> = self
-                    .tracks
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, track)| self.track_available(track))
-                    .map(|(id, _)| id)
-                    .collect();
-                ids.sort_by(|a, b| {
-                    track_title_key(&self.tracks[*a]).cmp(&track_title_key(&self.tracks[*b]))
-                });
+                let mut ids = self.available_track_ids();
+                ids.sort_by_cached_key(|&id| track_title_key(&self.tracks[id]));
                 return self.start_shuffled(ids);
             }
             ToggleShuffle => {
@@ -1628,10 +947,7 @@ impl State {
                 }
                 self.notice = format!("Shuffle: {}", if self.shuffle { "On" } else { "Off" });
             }
-            CycleRepeat => {
-                self.repeat = self.repeat.cycle();
-                self.notice = format!("Repeat: {}", self.repeat.label());
-            }
+            CycleRepeat => self.set_repeat(self.repeat.cycle()),
             NowPlaying => {
                 self.navigation.open(Screen::NowPlaying);
                 self.navigation.select(1);
@@ -1681,6 +997,11 @@ impl State {
                 self.always_on_top = !self.always_on_top;
                 return vec![Effect::WindowPreferencesChanged];
             }
+            #[cfg(all(target_os = "macos", not(feature = "mobile")))]
+            ToggleCoverWallpaper => {
+                self.cover_wallpaper = !self.cover_wallpaper;
+                return vec![Effect::WindowPreferencesChanged];
+            }
             ToggleSmoothSlides => {
                 self.smooth_slides = !self.smooth_slides;
                 return vec![Effect::WindowPreferencesChanged];
@@ -1708,6 +1029,12 @@ impl State {
             }
             ToggleGaplessPlayback => {
                 self.gapless_playback = !self.gapless_playback;
+                self.notice = if self.gapless_playback {
+                    "Gapless Playback: On"
+                } else {
+                    "Gapless Playback: Off"
+                }
+                .into();
                 return vec![Effect::WindowPreferencesChanged];
             }
             EditPlaylist => {
@@ -1752,6 +1079,25 @@ impl State {
             }
             DeviceInformation => return vec![Effect::DeviceInformation],
             TrackDetails => return vec![Effect::TrackDetails],
+            // Practice commands are handled by the desktop controller.
+            PracticeMode
+            | PracticeAddMarker
+            | PracticePreviousMarker
+            | PracticeNextMarker
+            | PracticeRestart
+            | PresentationMode => {}
+            ToggleTranslation | ToggleRomaji
+                if self.netease_lyrics_active()
+                    && (action == ToggleTranslation
+                        || !matches!(self.navigation.current().screen, Screen::Lyrics(_))) =>
+            {
+                use super::netease_state::LyricMode;
+                self.toggle_netease_lyrics(if action == ToggleTranslation {
+                    LyricMode::Translation
+                } else {
+                    LyricMode::Romaji
+                });
+            }
             ToggleTranslation => {
                 return vec![Effect::Translation(crate::translation::Command::Toggle)];
             }
@@ -1773,10 +1119,10 @@ impl State {
             ToggleOverlay => {
                 self.overlay_visible = !self.overlay_visible;
                 self.lyrics_visible = self.overlay_visible
-                    && self
-                        .current
-                        .and_then(|id| self.tracks.get(id))
-                        .is_some_and(|track| !track.lyrics.is_empty());
+                    && (self.netease_lyrics_active()
+                        || self
+                            .playing_track()
+                            .is_some_and(|track| !track.lyrics.is_empty()));
                 self.navigation.open(Screen::NowPlaying);
             }
             Settings => {
@@ -1808,11 +1154,15 @@ impl State {
                 self.notice = "Choose a song first".into();
             }
             TrackList => {
-                if let Some(track) = self.current.and_then(|id| self.tracks.get(id)) {
+                if self.netease_active() {
+                    self.navigation
+                        .open(Screen::NetEase(super::navigation::NetEasePage::Queue));
+                    self.navigation.select(self.queue.position);
+                } else if let Some(track) = self.current.and_then(|id| self.tracks.get(id)) {
                     self.album_rating_path = Some(track.path.clone());
                     self.navigation.open(Screen::Songs(Filter::Album {
                         name: track.album.clone(),
-                        artist: Some(track.artist.clone()),
+                        artist: None,
                     }));
                 }
             }
@@ -1821,7 +1171,7 @@ impl State {
             }
             // The desktop controller owns the subtitle menu.
             ToggleSubtitles => {}
-            SeekBackward | SeekForward => {
+            SeekBackwardOne | SeekBackward | SeekForward | SeekForwardTen => {
                 let has_media = if self.video_active {
                     self.video_current.is_some()
                 } else {
@@ -1829,40 +1179,18 @@ impl State {
                 };
                 if has_media {
                     let effect = self.seek(
-                        self.active_position() + if action == SeekBackward { -5.0 } else { 5.0 },
+                        self.active_position()
+                            + match action {
+                                SeekBackwardOne => -1.0,
+                                SeekBackward => -5.0,
+                                SeekForwardTen => 10.0,
+                                _ => 5.0,
+                            },
                     );
                     return vec![effect];
                 }
             }
         }
         Vec::new()
-    }
-}
-
-fn track_title_key(track: &Track) -> (String, &str, String) {
-    (
-        track.title.to_lowercase(),
-        &track.title,
-        track.path.to_string_lossy().into_owned(),
-    )
-}
-
-fn sort_rows(rows: &mut [Row]) {
-    rows.sort_by_cached_key(|row| (row.title.to_lowercase(), row.title.clone()));
-}
-
-type ArtworkKey<'a> = (String, &'a str, String, &'a str, std::borrow::Cow<'a, str>);
-
-#[derive(Default)]
-struct GroupedTracks<'a> {
-    artists: BTreeSet<&'a str>,
-    artwork: Option<(usize, ArtworkKey<'a>)>,
-}
-
-fn group_name<'a>(track: &'a Track, group: &Group) -> &'a str {
-    match group {
-        Group::Artists => &track.artist,
-        Group::Albums => &track.album,
-        _ => &track.genre,
     }
 }

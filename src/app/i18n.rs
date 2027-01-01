@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::{collections::HashMap, sync::LazyLock};
 
 /// Interface language. English is the default for existing and older settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -41,6 +42,695 @@ impl Language {
 // Keep English source strings as stable catalog keys so call sites can pass the
 // existing UI text directly. Runtime metadata and user-provided text stay untouched.
 const CATALOG: &[(&str, &str, &str)] = &[
+    ("Auto", "接管", "自動"),
+    ("AUTO", "演示中", "自動中"),
+    ("Double jump", "再点二段跳", "二段ジャンプ"),
+    ("Double jump!", "二段跳！", "二段ジャンプ！"),
+    ("Air jumps", "二段跳次数", "二段ジャンプ"),
+    ("Dive", "俯冲", "急降下"),
+    ("Dive!", "俯冲！", "急降下！"),
+    ("Dives", "俯冲次数", "急降下"),
+    ("Standard", "标准", "標準"),
+    ("Dense", "密集", "高密度"),
+    (
+        "Tap every star between jumps",
+        "两跳之间，跟着粉星连续点按",
+        "ジャンプの間に星を連打",
+    ),
+    (
+        "Stars are optional",
+        "跟着主拍跳，粉星可以不点",
+        "星はスキップしてもOK",
+    ),
+    ("Relays", "四连奏次数", "リレー回数"),
+    ("Perfect relay!", "完美四连！", "完全リレー！"),
+    ("Relay!", "四连奏！", "リレー成功！"),
+    ("Release", "松手", "離す"),
+    ("Releases", "精准松手", "リリース成功"),
+    ("Clean release", "精准松手！", "リリース成功！"),
+    ("Accuracy", "准确率", "精度"),
+    ("Earlier", "提前", "早める"),
+    ("Later", "延后", "遅らせる"),
+    ("Note timing", "音符时间微调", "ノーツのタイミング"),
+    ("Early", "偏早", "早め"),
+    ("Late", "偏晚", "遅め"),
+    ("On time", "正拍", "ぴったり"),
+    ("Recent hits", "最近命中", "直近のヒット"),
+    ("Reset timing", "恢复默认时间", "初期値に戻す"),
+    ("Use suggestion", "使用建议值", "推奨値を使う"),
+    ("Bonus", "加分", "ボーナス"),
+    ("Tap again", "空中再点", "再タップ"),
+    ("Star!", "摘星！", "スター！"),
+    ("Stars", "摘星数", "スター数"),
+    ("Perfect", "完美", "パーフェクト"),
+    ("Good", "命中", "グッド"),
+    ("Miss", "漏拍", "ミス"),
+    ("Too early", "早了", "早すぎ"),
+    ("Too late", "晚了", "遅すぎ"),
+    ("Hold longer", "按久一点", "もっと長押し"),
+    ("Tap", "点按", "タップ"),
+    ("Hold", "长按", "長押し"),
+    ("Hits", "命中数", "成功"),
+    ("Best combo", "最高连击", "最大コンボ"),
+    ("Press at the ring", "音符到白圈时按下", "白い輪で押そう"),
+    ("Syncing with song…", "正在同步歌曲…", "曲に同期中…"),
+    (
+        "Tap for 60 s practice",
+        "点按进入 60 秒练习关",
+        "タップで60秒の練習",
+    ),
+    (
+        "Analysis failed · Tap to retry",
+        "分析失败 · 点按重试",
+        "解析失敗 · タップで再試行",
+    ),
+    (
+        "Round over · Tap to continue",
+        "本局结束 · 点按继续",
+        "終了 · タップで続行",
+    ),
+    ("Rhythm Rider", "节奏旅人", "リズムラン"),
+    ("Practice · 60 s", "练习关 · 60 秒", "練習 · 60 秒"),
+    ("Music Quiz", "猜歌王", "曲当てクイズ"),
+    ("Easy · 10 s", "简单 · 10 秒", "かんたん · 10 秒"),
+    ("Hard · 3 s", "困难 · 3 秒", "むずかしい · 3 秒"),
+    ("Cover art", "封面模式", "ジャケット"),
+    ("Rediscover", "回忆模式", "思い出の曲"),
+    (
+        "Need 4 different song titles",
+        "需要 4 首不同歌名的本地歌曲",
+        "異なる曲名の4曲が必要です",
+    ),
+    (
+        "Need 4 songs by one artist",
+        "同一歌手需有 4 首不同的歌",
+        "同じ歌手の4曲が必要です",
+    ),
+    (
+        "Need 4 different covers",
+        "需要 4 张不同的专辑封面",
+        "異なるジャケットが4枚必要です",
+    ),
+    (
+        "Need older listening history",
+        "需要更多过去常听的歌曲",
+        "古い再生履歴が必要です",
+    ),
+    (
+        "Enable music audio first",
+        "请取消静音并切回音乐播放",
+        "音楽の音声を有効にしてください",
+    ),
+    ("Time up", "时间到", "時間切れ"),
+    ("Preview unavailable", "无法载入本题", "読み込めません"),
+    ("Correct!", "答对了！", "正解！"),
+    ("Next question", "下一题", "次の問題"),
+    ("Rated 5 stars", "已评为五星", "星5つを付けました"),
+    (
+        "Play · ★ Rate 5 stars",
+        "点歌名播放 · ★ 评为五星",
+        "曲名で再生 · ★ で星5つ",
+    ),
+    ("Games", "游戏", "ゲーム"),
+    ("Vinyl Breaker", "唱片弹球", "レコード崩し"),
+    ("Best", "最高分", "ベスト"),
+    (
+        "Slide to move · Tap to serve",
+        "滑动移动 · 轻点发球",
+        "スライドで移動 · タップで発射",
+    ),
+    ("Play again", "再来一局", "もう一度"),
+    ("Resume", "继续", "再開"),
+    ("Black mode", "黑色模式", "ブラックモード"),
+    ("Classic colors", "恢复经典配色", "標準の配色に戻す"),
+    ("User manual", "使用手册", "使い方"),
+    ("Playback & lyrics", "播放与歌词", "再生と歌詞"),
+    ("Search & editing", "搜索与编辑", "検索と編集"),
+    (
+        "Previous / next track",
+        "上一首 / 下一首",
+        "前の曲 / 次の曲",
+    ),
+    (
+        "Back 1s / ahead 5s",
+        "快退 1 秒 / 快进 5 秒",
+        "1 秒戻る / 5 秒進む",
+    ),
+    (
+        "Back 5s / ahead 10s",
+        "快退 5 秒 / 快进 10 秒",
+        "5 秒戻る / 10 秒進む",
+    ),
+    (
+        "Volume down / up",
+        "减小 / 增大音量",
+        "音量を下げる / 上げる",
+    ),
+    (
+        "Shuffle / video subtitles",
+        "随机播放 / 视频字幕",
+        "シャッフル / 動画字幕",
+    ),
+    (
+        "Find lyrics in Now Playing",
+        "播放页查找歌词",
+        "再生中に歌詞を検索",
+    ),
+    (
+        "Delete selected search",
+        "删除选中的搜索记录",
+        "選択した検索履歴を削除",
+    ),
+    ("Move back one character", "向左移动一个字符", "1 文字左へ"),
+    (
+        "Move forward one character",
+        "向右移动一个字符",
+        "1 文字右へ",
+    ),
+    ("Start of line", "移到行首", "行頭へ"),
+    ("End of line", "移到行尾", "行末へ"),
+    ("Run command", "执行命令", "コマンドを実行"),
+    (
+        "Complete command arguments",
+        "补全命令参数",
+        "コマンドの引数を補完",
+    ),
+    (
+        "j/k  Select    Enter  Open",
+        "j/k  选择    回车  打开",
+        "j/k  選択    Enter  開く",
+    ),
+    ("Default navigation", "默认导航键", "基本操作"),
+    (
+        "Leave input · within 250 ms",
+        "250 毫秒内连按\n退出输入",
+        "250 ms 以内で入力終了",
+    ),
+    ("Edit the search again", "重新编辑搜索词", "検索を再編集"),
+    (
+        "Back / open in lists",
+        "列表中返回 / 打开",
+        "一覧で戻る / 開く",
+    ),
+    ("Down / up", "向下 / 向上", "下へ / 上へ"),
+    (
+        "Type a command, then Enter",
+        "输入命令后按回车",
+        "コマンドを入力して Enter",
+    ),
+    (
+        "Cancel command or go back",
+        "取消命令或返回",
+        "コマンドを中止 / 戻る",
+    ),
+    ("Commands", "命令", "コマンド"),
+    (
+        "Close help or go back",
+        "关闭手册或返回上一页",
+        "ヘルプを閉じる / 戻る",
+    ),
+    (
+        "j / k  Scroll     h  Back",
+        "j / k  滚动     h  返回",
+        "j / k  スクロール     h  戻る",
+    ),
+    (
+        "Unknown command. Try :help",
+        "未知命令，输入 :help 查看手册",
+        "不明なコマンドです。:help で確認",
+    ),
+    ("NetEase listening", "网易云听歌统计", "NetEase 再生統計"),
+    ("Weekly ranking", "最近一周排行", "週間ランキング"),
+    ("All-time ranking", "所有时间排行", "全期間ランキング"),
+    ("Listening rankings", "听歌排行", "再生ランキング"),
+    ("NetEase Music", "网易云音乐", "NetEase Music"),
+    ("Loading lyrics…", "正在加载歌词…", "歌詞を読み込み中…"),
+    (
+        "Lyrics provided by NetEase",
+        "歌词由网易云音乐提供",
+        "歌詞は NetEase Music 提供です",
+    ),
+    ("No romaji available", "暂无罗马音", "ローマ字がありません"),
+    ("Trans.", "译文", "訳文"),
+    ("Romaji", "罗马音", "ローマ字"),
+    ("Search artists", "搜索艺人", "アーティストを検索"),
+    ("Song comments", "歌曲评论", "曲のコメント"),
+    ("Latest comments", "最新评论", "新着コメント"),
+    ("Popular comments", "热门评论", "人気のコメント"),
+    ("Comment", "评论详情", "コメント"),
+    ("No comments yet", "暂无评论", "コメントはまだありません"),
+    ("Anonymous listener", "匿名听众", "匿名のリスナー"),
+    ("{0} likes", "{0} 赞", "いいね {0} 件"),
+    ("Search playlists", "搜索歌单", "プレイリストを検索"),
+    (
+        "Search by playlist name",
+        "输入歌单名",
+        "プレイリスト名を入力",
+    ),
+    (
+        "No playlists found",
+        "未找到歌单",
+        "プレイリストが見つかりません",
+    ),
+    ("Discover music", "发现音乐", "音楽を探す"),
+    ("Charts", "排行榜", "ランキング"),
+    ("Popular playlists", "热门歌单", "人気のプレイリスト"),
+    ("All playlists", "全部歌单", "すべてのプレイリスト"),
+    ("Popular artists", "热门艺人", "人気アーティスト"),
+    ("New releases", "新碟上架", "ニューリリース"),
+    ("All regions", "全部地区", "すべての地域"),
+    ("Chinese releases", "华语新碟", "中国語の新譜"),
+    ("Western releases", "欧美新碟", "洋楽の新譜"),
+    ("Japanese releases", "日本新碟", "日本の新譜"),
+    ("Korean releases", "韩国新碟", "韓国の新譜"),
+    ("Search albums", "搜索专辑", "アルバムを検索"),
+    ("Enter an artist name", "输入艺人名", "アーティスト名を入力"),
+    ("Enter an album name", "输入专辑名", "アルバム名を入力"),
+    ("Popular songs", "热门歌曲", "人気曲"),
+    (
+        "No artists found",
+        "没有找到艺人",
+        "アーティストが見つかりません",
+    ),
+    (
+        "No albums found",
+        "没有找到专辑",
+        "アルバムが見つかりません",
+    ),
+    ("{0} tracks", "{0} 首", "{0} 曲"),
+    ("{0} albums", "{0} 张专辑", "アルバム {0} 枚"),
+    ("Search NetEase", "搜索网易云", "NetEase 検索"),
+    ("Search songs", "搜索歌曲", "曲を検索"),
+    (
+        "Enter a song or artist",
+        "输入歌名或歌手名",
+        "曲名またはアーティストを入力",
+    ),
+    ("Scan to sign in", "扫码登录", "QR ログイン"),
+    (
+        "Scan with NetEase Cloud Music",
+        "用网易云音乐 App 扫码",
+        "NetEase アプリでスキャン",
+    ),
+    (
+        "macOS saves login in Keychain",
+        "macOS 会将登录凭据存入钥匙串",
+        "macOS ではキーチェーンに保存",
+    ),
+    ("Getting QR code…", "正在获取二维码…", "QR コードを取得中…"),
+    (
+        "NetEase requires verification. Refresh the QR code later.",
+        "网易云要求额外验证\n请稍后刷新二维码",
+        "追加認証が必要です。しばらくしてから QR コードを更新してください。",
+    ),
+    ("Refresh QR code", "刷新二维码", "QR コードを更新"),
+    (
+        "QR code expired",
+        "二维码已失效，请刷新",
+        "QR コードの期限切れ",
+    ),
+    (
+        "Confirm on your phone",
+        "请在手机上确认登录",
+        "スマートフォンで確認してください",
+    ),
+    ("Add to playlist", "添加到歌单", "プレイリストに追加"),
+    ("Remove from playlist", "从歌单移除", "プレイリストから削除"),
+    ("Confirm removal", "确认移除", "削除を確認"),
+    (
+        "Added to playlist",
+        "已添加到歌单",
+        "プレイリストに追加しました",
+    ),
+    (
+        "Removed from playlist",
+        "已从歌单移除",
+        "プレイリストから削除しました",
+    ),
+    ("Song actions", "歌曲操作", "曲の操作"),
+    ("Like song", "喜欢这首歌", "お気に入りに追加"),
+    ("Unlike song", "取消喜欢", "お気に入りから削除"),
+    (
+        "Check likes again",
+        "重新获取红心状态",
+        "お気に入りを再確認",
+    ),
+    (
+        "Added to liked songs",
+        "已加入我喜欢的音乐",
+        "お気に入りに追加しました",
+    ),
+    (
+        "Removed from liked songs",
+        "已取消喜欢",
+        "お気に入りから削除しました",
+    ),
+    ("Play next", "下一首播放", "次に再生"),
+    ("Add to queue", "加入播放队列", "キューに追加"),
+    ("Remove from queue", "移出播放队列", "キューから削除"),
+    ("Queued next", "将在下一首播放", "次に再生します"),
+    ("Added to queue", "已加入播放队列", "キューに追加しました"),
+    (
+        "Removed from queue",
+        "已移出播放队列",
+        "キューから削除しました",
+    ),
+    ("Similar songs", "相似歌曲", "似ている曲"),
+    ("Copy song link", "复制歌曲链接", "曲のリンクをコピー"),
+    (
+        "Song link copied",
+        "已复制歌曲链接",
+        "曲のリンクをコピーしました",
+    ),
+    ("Liked Songs", "我喜欢的音乐", "お気に入りの曲"),
+    ("Daily songs", "每日推荐歌曲", "今日のおすすめ曲"),
+    ("Daily playlists", "每日推荐歌单", "おすすめプレイリスト"),
+    ("Personal FM", "私人 FM", "パーソナル FM"),
+    ("More FM songs", "再来一组 FM 歌曲", "FM の曲を追加"),
+    ("Saved artists", "收藏的艺人", "お気に入りのアーティスト"),
+    ("Saved albums", "收藏的专辑", "お気に入りのアルバム"),
+    ("Save artist", "收藏艺人", "アーティストを追加"),
+    ("Save album", "收藏专辑", "アルバムを追加"),
+    ("Unsave artist", "取消收藏艺人", "アーティストを解除"),
+    ("Unsave album", "取消收藏专辑", "アルバムを解除"),
+    ("Check saved status", "重新获取收藏状态", "登録状況を再確認"),
+    ("Nothing saved yet", "暂无收藏", "お気に入りはありません"),
+    (
+        "Account verification required",
+        "网易云要求额外验证",
+        "追加認証が必要です",
+    ),
+    ("Resume last queue", "继续上次播放", "前回の再生を続ける"),
+    (
+        "Signed out, but could not remove saved queue",
+        "已退出登录，但无法删除本地队列记录",
+        "ログアウトしましたが、保存したキューを削除できませんでした",
+    ),
+    ("Manage playlists", "管理歌单", "プレイリスト管理"),
+    ("New cloud playlist", "新建歌单", "プレイリストを作成"),
+    (
+        "Visibility · Private",
+        "可见范围 · 仅自己",
+        "公開範囲 · 非公開",
+    ),
+    ("Visibility · Public", "可见范围 · 公开", "公開範囲 · 公開"),
+    ("Create and add song", "创建并添加歌曲", "作成して曲を追加"),
+    ("Create playlist", "创建歌单", "作成する"),
+    ("Edit playlist name", "编辑歌单", "リストを編集"),
+    ("Save playlist name", "保存歌单名称", "名前を保存"),
+    (
+        "Delete cloud playlist",
+        "删除云端歌单",
+        "クラウドリストを削除",
+    ),
+    (
+        "Permanently delete playlist",
+        "确认永久删除歌单",
+        "完全に削除する",
+    ),
+    (
+        "Playlist cannot be edited",
+        "此歌单不可编辑",
+        "編集できません",
+    ),
+    (
+        "Cloud playlist created",
+        "歌单已创建",
+        "プレイリストを作成しました",
+    ),
+    ("Cloud playlist renamed", "歌单已改名", "名前を変更しました"),
+    (
+        "Cloud playlist deleted",
+        "云端歌单已删除",
+        "リストを削除しました",
+    ),
+    ("My playlists", "我的歌单", "マイプレイリスト"),
+    ("Play Queue", "播放队列", "再生キュー"),
+    ("Sign out", "退出登录", "ログアウト"),
+    ("Signed out", "已退出登录", "ログアウトしました"),
+    (
+        "Signed in for this session",
+        "仅本次登录有效",
+        "今回のみログインしました",
+    ),
+    ("Retry sign-in", "重试恢复登录", "ログインを再試行"),
+    (
+        "Cannot read saved login",
+        "无法读取登录凭据",
+        "ログイン情報を読み込めません",
+    ),
+    (
+        "Cannot remove saved login",
+        "无法删除登录凭据，请重试",
+        "ログイン情報を削除できません",
+    ),
+    ("Signed in", "登录成功", "ログインしました"),
+    (
+        "Sign in again",
+        "请重新登录",
+        "もう一度ログインしてください",
+    ),
+    ("Retry", "重试", "再試行"),
+    ("Load more", "加载更多", "さらに読み込む"),
+    ("No songs or playlists", "暂无内容", "項目がありません"),
+    (
+        "Loading NetEase audio…",
+        "正在缓冲网易云歌曲…",
+        "NetEase の曲を読み込み中…",
+    ),
+    (
+        "Full playback unavailable for this account",
+        "当前账号无法播放完整版",
+        "このアカウントではフル再生できません",
+    ),
+    (
+        "Cannot load NetEase audio",
+        "网易云音频加载失败",
+        "音楽を読み込めません",
+    ),
+    (
+        "NetEase helper unavailable",
+        "网易云组件不可用",
+        "NetEase ヘルパーを起動できません",
+    ),
+    (
+        "NetEase request failed",
+        "网易云请求失败",
+        "NetEase の通信エラー",
+    ),
+    ("Song Cover Wallpaper", "歌曲封面壁纸", "曲のカバー壁紙"),
+    (
+        "Follow the song on this desktop",
+        "当前桌面随歌曲切换封面",
+        "このデスクトップで曲に合わせて変更",
+    ),
+    ("Wallpaper error", "壁纸错误", "壁紙エラー"),
+    ("Landscape Lyrics", "横版歌词展示", "横長の歌詞表示"),
+    (
+        "Audio preparation timed out. Try again.",
+        "音频准备超时，请重试。",
+        "音声の準備がタイムアウトしました。もう一度お試しください。",
+    ),
+    (
+        "Mark a position or add a time.",
+        "标记当前位置或手动添加时间。",
+        "現在位置を登録するか、時刻を入力してください。",
+    ),
+    (
+        "Cannot save practice data",
+        "无法保存练琴数据",
+        "練習データを保存できません",
+    ),
+    (
+        "Invalid practice settings",
+        "练琴设置无效",
+        "練習設定が無効です",
+    ),
+    ("Marker", "关键点", "ポイント"),
+    (
+        "Enter a marker name and time",
+        "请输入关键点名称和时间",
+        "ポイント名と時刻を入力してください",
+    ),
+    (
+        "Practice marker no longer exists",
+        "该练琴关键点已不存在",
+        "練習ポイントが見つかりません",
+    ),
+    (
+        "No practice markers yet",
+        "还没有练琴关键点",
+        "練習ポイントはまだありません",
+    ),
+    (
+        "Marker must be before the end of the song",
+        "关键点必须位于歌曲结束之前",
+        "ポイントは曲の終了時刻より前に設定してください",
+    ),
+    (
+        "Unknown practice command",
+        "未知的练琴操作",
+        "不明な練習操作です",
+    ),
+    (
+        "Invalid practice track path",
+        "练琴歌曲路径无效",
+        "練習曲のパスが無効です",
+    ),
+    (
+        "Invalid or duplicate practice marker ID",
+        "练琴关键点编号无效或重复",
+        "練習ポイントのIDが無効または重複しています",
+    ),
+    (
+        "Practice marker IDs exhausted",
+        "练琴关键点编号已用尽",
+        "練習ポイントのIDを作成できません",
+    ),
+    (
+        "Invalid practice marker ID sequence",
+        "练琴关键点编号顺序无效",
+        "練習ポイントのID順序が無効です",
+    ),
+    (
+        "Preparation delay must be between 0 and 30 seconds",
+        "准备倒计时须为 0～30 秒",
+        "開始前の待ち時間は0～30秒で設定してください",
+    ),
+    (
+        "Lead-in must be between 0 and 10 seconds",
+        "提前进入须为 0～10 秒",
+        "先行再生は0～10秒で設定してください",
+    ),
+    (
+        "Practice time must be finite and non-negative",
+        "练琴时间须为有效的非负数",
+        "練習時刻は0以上の有効な値にしてください",
+    ),
+    (
+        "Marker name must contain 1 to 120 printable characters",
+        "关键点名称须包含 1～120 个可显示字符",
+        "ポイント名は表示可能な1～120文字で入力してください",
+    ),
+    (
+        "Enter seconds, MM:SS.mmm, or HH:MM:SS.mmm",
+        "请输入秒数、分:秒.毫秒或时:分:秒.毫秒",
+        "秒数、分:秒.ミリ秒、または時:分:秒.ミリ秒を入力してください",
+    ),
+    (
+        "Practice mode is disabled",
+        "练琴模式已关闭",
+        "練習モードが無効です",
+    ),
+    (
+        "Invalid practice request",
+        "练琴操作无效",
+        "練習操作が無効です",
+    ),
+    (
+        "Practice mode on / off",
+        "启用或关闭练琴模式",
+        "練習モードの切り替え",
+    ),
+    (
+        "Start delay (0–30 s)",
+        "准备倒计时（0–30 秒）",
+        "開始前の待機（0–30 秒）",
+    ),
+    (
+        "Lead-in (0–10 s)",
+        "提前进入（0–10 秒）",
+        "先行再生（0–10 秒）",
+    ),
+    ("Close practice panel", "关闭练琴面板", "練習パネルを閉じる"),
+    ("Cancel countdown", "取消倒计时", "カウントダウンを中止"),
+    ("Volume (0–100)", "音量（0–100）", "音量（0–100）"),
+    (
+        "Time or offset · 1:20 / -5",
+        "定位或快退 · 1:20 / -5",
+        "時刻・相対秒数 · 1:20 / -5",
+    ),
+    (
+        "Search with optional text",
+        "搜索，可附关键词",
+        "検索語を指定可能",
+    ),
+    ("Mute · on / off", "静音 · on / off", "ミュート · on / off"),
+    (
+        "Shuffle · on / off",
+        "随机播放 · on / off",
+        "シャッフル · on / off",
+    ),
+    (
+        "Gapless · on / off",
+        "无缝播放 · on / off",
+        "ギャップレス · on / off",
+    ),
+    (
+        "Repeat · off / all / one",
+        "循环 · off / all / one",
+        "リピート · off / all / one",
+    ),
+    ("Practice", "练琴", "練習"),
+    ("Practice Mode", "练琴模式", "練習モード"),
+    (
+        "Add Practice Marker",
+        "添加练琴关键点",
+        "練習ポイントを追加",
+    ),
+    (
+        "Previous Practice Marker",
+        "上一个练琴关键点",
+        "前の練習ポイント",
+    ),
+    (
+        "Next Practice Marker",
+        "下一个练琴关键点",
+        "次の練習ポイント",
+    ),
+    ("Restart Practice", "重新练习", "練習をやり直す"),
+    ("Practice enabled", "练琴模式已启用", "練習モードが有効"),
+    ("Practice disabled", "练琴模式已关闭", "練習モードが無効"),
+    ("Start delay", "准备倒计时", "開始前の待ち時間"),
+    ("Lead-in", "提前进入", "先行再生"),
+    ("seconds", "秒", "秒"),
+    ("Start practice", "开始练习", "練習開始"),
+    ("Restart section", "重练当前段", "区間を再練習"),
+    ("Mark position", "标记当前位置", "現在位置を登録"),
+    ("Key points", "关键时间点", "練習ポイント"),
+    ("New point", "新建关键点", "ポイントを追加"),
+    (
+        "No key points yet.",
+        "还没有关键时间点。",
+        "練習ポイントはまだありません。",
+    ),
+    (
+        "Tap a point to practice from here.",
+        "点击关键点，从这里开始练习。",
+        "ポイントを押すと、そこから練習できます。",
+    ),
+    ("Locate only", "仅定位", "移動のみ"),
+    ("Edit point", "编辑关键点", "ポイントを編集"),
+    ("Point name", "关键点名称", "ポイント名"),
+    (
+        "Time (mm:ss.mmm)",
+        "时间（分:秒.毫秒）",
+        "時刻（分:秒.ミリ秒）",
+    ),
+    ("Save point", "保存关键点", "ポイントを保存"),
+    ("Preparing audio…", "正在准备音频…", "音声を準備中…"),
+    ("Get ready", "准备开始", "準備してください"),
+    ("Practice ready", "可以开始练习", "練習の準備完了"),
+    (
+        "Enable practice to start.",
+        "请先启用练琴模式。",
+        "練習モードを有効にしてください。",
+    ),
+    (
+        "Choose a song first.",
+        "请先选择一首歌曲。",
+        "先に曲を選んでください。",
+    ),
     (
         "Image lookup failed; queued for retry",
         "图片查找失败，已保留待重试",
@@ -237,8 +927,31 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ("{0}m ago", "{0} 分钟前", "{0}分前"),
     ("{0}h ago", "{0} 小时前", "{0}時間前"),
     ("Yesterday {0}", "昨天 {0}", "昨日 {0}"),
+    ("Notes", "备忘录", "メモ"),
+    ("Discard changes", "放弃修改", "変更を破棄"),
+    (
+        "Discard changes?",
+        "放弃未保存的修改？",
+        "変更を破棄しますか？",
+    ),
+    ("Discard", "放弃", "破棄"),
+    ("New note", "新建笔记", "新規メモ"),
+    ("Rename", "重命名", "名前変更"),
+    ("Trash", "移到废纸篓", "ゴミ箱"),
+    ("Move to Trash?", "移到废纸篓？", "ゴミ箱に移動？"),
+    (
+        "End with / for a folder",
+        "名称末尾加 / 可新建文件夹",
+        "末尾に / でフォルダを作成",
+    ),
+    (
+        "Press a to create a note",
+        "按 a 新建笔记",
+        "a でメモを作成",
+    ),
     ("Statistics", "播放统计", "再生統計"),
     ("Overview", "概览", "概要"),
+    ("Local plays", "本地播放次数", "端末での再生数"),
     ("Total Plays", "总播放次数", "総再生回数"),
     ("Top Artists", "艺术家排行", "アーティストランキング"),
     ("Top Albums", "专辑排行", "アルバムランキング"),
@@ -924,9 +1637,36 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ("My Top Rated", "我的最高评分", "トップレート"),
     ("Genius Mixes", "Genius 混音", "Genius Mix"),
     ("Most Played", "播放次数最多", "再生回数の多い曲"),
+    ("Latest upload", "最近一次上报", "直近の送信"),
+    (
+        "Upload · History pending",
+        "上报 · 云端记录待确认",
+        "送信 · クラウド履歴未確認",
+    ),
+    (
+        "Upload · History matched",
+        "上报 · 云端记录已匹配",
+        "送信 · クラウド履歴一致",
+    ),
+    ("Sync playback history", "同步播放记录", "再生履歴を同期"),
     ("Recently Played", "最近播放", "最近再生した曲"),
     ("Never Played", "从未播放", "未再生の曲"),
     ("Gapless Playback", "无缝播放", "ギャップレス再生"),
+    (
+        "Gapless Playback: On",
+        "无缝播放已开启",
+        "ギャップレス再生：オン",
+    ),
+    (
+        "Gapless Playback: Off",
+        "无缝播放已关闭",
+        "ギャップレス再生：オフ",
+    ),
+    (
+        "NetEase queue / album tracks",
+        "网易云队列 / 专辑曲目",
+        "NetEase キュー / アルバム曲一覧",
+    ),
     ("ReplayGain", "ReplayGain 音量均衡", "ReplayGain 音量調整"),
     (
         "ReplayGain Preamp",
@@ -992,6 +1732,11 @@ const CATALOG: &[(&str, &str, &str)] = &[
         "見つからないビデオを削除しました",
     ),
     ("Next track", "下一首", "次の曲"),
+    (
+        "Go directly to previous track",
+        "直接切到上一首",
+        "すぐに前の曲へ",
+    ),
     ("Previous track", "上一首", "前の曲"),
     (
         "Use lowercase ASCII letters, digits, punctuation or F1–F24",
@@ -1673,6 +2418,13 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ("Genres", "流派", "ジャンル"),
     ("Playlists", "播放列表", "プレイリスト"),
     ("Songs", "歌曲", "曲"),
+    ("Clear search", "清空搜索框", "検索欄をクリア"),
+    ("Remove search", "删除搜索记录", "検索履歴から削除"),
+    (
+        "Could not save search history",
+        "无法保存搜索历史",
+        "検索履歴を保存できません",
+    ),
     ("Search", "搜索", "検索"),
     ("Now Playing", "正在播放", "再生中"),
     ("Shortcuts", "快捷键", "ショートカット"),
@@ -1929,6 +2681,12 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ),
     ("Generating translation…", "正在生成译文…", "翻訳を生成中…"),
     ("Translation ready", "译文已就绪", "翻訳の準備ができました"),
+    ("Translation removed", "译文已移除", "翻訳を削除しました"),
+    (
+        "Could not remove translation",
+        "无法移除译文",
+        "翻訳を削除できませんでした",
+    ),
     (
         "Could not save translation cache",
         "无法保存译文缓存",
@@ -2032,6 +2790,11 @@ const CATALOG: &[(&str, &str, &str)] = &[
         "音楽を再生するにはフォルダーをインポート",
     ),
     (
+        "No playable songs in this queue",
+        "当前队列中没有可播放的歌曲",
+        "このキューには再生できる曲がありません",
+    ),
+    (
         "Choose a music folder…",
         "选择音乐文件夹…",
         "音楽フォルダーを選択…",
@@ -2126,6 +2889,8 @@ const CATALOG: &[(&str, &str, &str)] = &[
         "キーボードショートカットを閉じる",
     ),
     ("Browse search results", "浏览搜索结果", "検索結果を表示"),
+    ("Seek back 1 second", "后退 1 秒", "1 秒戻る"),
+    ("Seek forward 10 seconds", "前进 10 秒", "10 秒進む"),
     ("Seek back 5 seconds", "后退 5 秒", "5 秒戻る"),
     ("Seek forward 5 seconds", "前进 5 秒", "5 秒進む"),
     (
@@ -2165,9 +2930,9 @@ const CATALOG: &[(&str, &str, &str)] = &[
         "Shift + H でホームに戻ります。",
     ),
     (
-        "Shortcuts pause while editing search.\nEnter / Escape returns focus to results.\nDefaults: H/J/K/L = back/down/up/open.\nY: lyrics. Shift + H: Home.",
-        "编辑搜索时快捷键会暂停。\n按 Enter / Escape 将焦点返回结果。\n默认：H/J/K/L = 返回/下/上/打开。\nY：歌词。Shift + H：主页。",
-        "検索編集中はショートカットが一時停止します。\nEnter / Escape で結果に戻ります。\n既定：H/J/K/L = 戻る/下/上/開く。\nY：歌詞。Shift + H：ホーム。",
+        "Quick jk leaves input. i edits search.\nType :help and press Enter for help.\nDefaults: H/J/K/L = back/down/up/open.\nY: lyrics. Shift + H: Home.",
+        "快按 jk 退出输入，i 重新编辑搜索。\n输入 :help 并按回车打开使用手册。\n默认：H/J/K/L = 返回/下/上/打开。\nY：歌词。Shift + H：主页。",
+        "jk で入力終了、i で検索を再編集。\n:help と Enter で使い方を表示。\n既定：H/J/K/L = 戻る/下/上/開く。\nY：歌詞。Shift + H：ホーム。",
     ),
     ("Settings…", "设置…", "設定…"),
     (
@@ -2204,9 +2969,12 @@ const CATALOG: &[(&str, &str, &str)] = &[
         "次の項目はありません：",
     ),
     ("Volume", "音量", "音量"),
-    (" songs in library", " 首歌曲", " 曲"),
-    (" · ", " · 跳过 ", " · スキップ "),
-    (" files skipped", " 个文件", " 個のファイルをスキップ"),
+    ("{0} songs in library", "{0} 首歌曲", "{0} 曲"),
+    (
+        "{0} files skipped",
+        "跳过 {0} 个文件",
+        "{0} 個のファイルをスキップ",
+    ),
     (
         "No music yet\nMusic → Import Music…",
         "还没有音乐\n音乐 → 导入音乐…",
@@ -2253,25 +3021,30 @@ const CATALOG: &[(&str, &str, &str)] = &[
     ("Rate Current Song", "为当前歌曲评分", "再生中の曲を評価"),
 ];
 
+// Index the static strings once. Runtime metadata never enters this table.
+static TRANSLATIONS: LazyLock<HashMap<&str, [&str; 2]>> =
+    LazyLock::new(|| CATALOG.iter().map(|&(en, zh, ja)| (en, [zh, ja])).collect());
+
+pub(crate) fn translated_text(language: Language, english: &str) -> &str {
+    if language == Language::English || english.is_empty() {
+        return english;
+    }
+    TRANSLATIONS
+        .get(english)
+        .map_or(english, |[zh, ja]| match language {
+            Language::SimplifiedChinese => *zh,
+            Language::Japanese => *ja,
+            Language::English => english,
+        })
+}
+
 /// Translate a catalog key. Unknown text is returned unchanged for forward compatibility.
 pub fn translate(language: Language, english: &str) -> String {
-    if language == Language::English {
-        return english.to_owned();
-    }
-    CATALOG
-        .iter()
-        .find(|entry| entry.0 == english)
-        .map(|entry| match language {
-            Language::English => entry.0,
-            Language::SimplifiedChinese => entry.1,
-            Language::Japanese => entry.2,
-        })
-        .unwrap_or(english)
-        .to_owned()
+    translated_text(language, english).to_owned()
 }
 
 pub fn has_translation(english: &str) -> bool {
-    CATALOG.iter().any(|entry| entry.0 == english)
+    TRANSLATIONS.contains_key(english)
 }
 
 /// Translate app notices, including common formatted notices whose values are runtime data.
@@ -2303,6 +3076,7 @@ pub fn notice(language: Language, text: &str) -> String {
         }
     }
     for key in [
+        "Wallpaper error",
         "Settings could not be saved",
         "Could not copy address",
         "Could not delete playlist",
@@ -2416,25 +3190,19 @@ pub fn notice(language: Language, text: &str) -> String {
         };
         return translate(language, key);
     }
-    if let Some((count, tail)) = text.split_once(" songs in library") {
-        let mut out = format!(
-            "{}{}{}",
-            count,
-            translate(language, " songs in library"),
-            tail
-        );
-        if let Some((_, files)) = tail.split_once(" · ") {
-            let number = files.split_whitespace().next().unwrap_or("");
-            out = format!(
-                "{}{}{}{}{}",
-                count,
-                translate(language, " songs in library"),
-                translate(language, " · "),
-                number,
-                translate(language, " files skipped")
-            );
+    if let Some((count, tail)) = text
+        .split_once(" songs in library")
+        .or_else(|| text.split_once(" song in library"))
+    {
+        let songs = translate(language, "{0} songs in library").replace("{0}", count);
+        if let Some((number, _)) = tail
+            .strip_prefix(" · ")
+            .and_then(|files| files.split_once(' '))
+        {
+            let skipped = translate(language, "{0} files skipped").replace("{0}", number);
+            return format!("{songs} · {skipped}");
         }
-        return out;
+        return format!("{songs}{tail}");
     }
     translate(language, text)
 }
@@ -2448,8 +3216,38 @@ mod tests {
     fn catalog_keys_are_unique_and_translations_are_present() {
         let mut keys = HashSet::new();
         for (en, zh, ja) in CATALOG {
+            assert_eq!(translated_text(Language::English, en), *en);
+            assert_eq!(translated_text(Language::SimplifiedChinese, en), *zh);
+            assert_eq!(translated_text(Language::Japanese, en), *ja);
+            assert!(has_translation(en));
             assert!(keys.insert(en), "duplicate catalog key: {en}");
             assert!(!en.is_empty() && !zh.is_empty() && !ja.is_empty());
+        }
+    }
+
+    #[test]
+    fn practice_labels_and_actions_are_translated_in_both_languages() {
+        for key in [
+            "Practice Mode",
+            "Add Practice Marker",
+            "Previous Practice Marker",
+            "Next Practice Marker",
+            "Restart Practice",
+            "Start delay",
+            "Lead-in",
+            "Start practice",
+            "Restart section",
+            "Mark position",
+            "Key points",
+            "Preparing audio…",
+            "Audio preparation timed out. Try again.",
+            "Get ready",
+            "Time (mm:ss.mmm)",
+            "Locate only",
+        ] {
+            assert!(has_translation(key), "missing practice key: {key}");
+            assert_ne!(translate(Language::SimplifiedChinese, key), key);
+            assert_ne!(translate(Language::Japanese, key), key);
         }
     }
 
@@ -2496,6 +3294,7 @@ mod tests {
             (include_str!("../../ui/app.slint"), "I18n.tr("),
             (include_str!("../../ui/library.slint"), "I18n.tr("),
             (include_str!("../../ui/now-playing.slint"), "I18n.tr("),
+            (include_str!("../../ui/practice.slint"), "I18n.tr("),
             (include_str!("../../ui/deepseek-settings.slint"), "I18n.tr("),
             (include_str!("../../ui/genius-preview.slint"), "I18n.tr("),
             (include_str!("../../ui/playlist-editor.slint"), "I18n.tr("),
@@ -2503,6 +3302,10 @@ mod tests {
             (include_str!("../../ui/mobile.slint"), "I18n.tr("),
             (include_str!("../../ui/mobile/transfer.slint"), "I18n.tr("),
             (include_str!("controller.rs"), "self.text("),
+            (include_str!("controller/genius_ui.rs"), "self.text("),
+            (include_str!("controller/playlists.rs"), "self.text("),
+            (include_str!("controller/shortcuts.rs"), "self.text("),
+            (include_str!("controller/subtitles.rs"), "self.text("),
         ] {
             for tail in source.split(call).skip(1) {
                 if tail.starts_with('"') {

@@ -1,41 +1,34 @@
+import { DesktopStyle } from "desktop-surfaces.slint";
 import { BackScroll } from "back-scroll.slint";
 import { AppIcon } from "components.slint";
 import { I18n } from "i18n.slint";
 import { ElasticAxis } from "overscroll.slint";
 
+struct HomeEntry { label: string, icon: image, tint: color, full: bool }
+
 component HomeIconPage inherits Rectangle {
     in property <float> s;
     in property <int> selected;
     in property <int> page;
-    in property <bool> statistics-enabled: false;
+    pure callback entry-at(int) -> HomeEntry;
+    in property <int> source;
+    in property <int> target;
+    in property <bool> desktop-entries;
+    in property <bool> active;
     callback activated(int);
     background: transparent;
-    in property <bool> active: true;
-    for item[index] in (root.page == 0 ? [
-        {label: "Music", icon: @image-url("../assets/generated/music.png"), tint: #ef990a, full: true},
-        {label: "Videos", icon: @image-url("../assets/generated/videos.png"), tint: #187dd9, full: true},
-        {label: "Fitness", icon: @image-url("../assets/generated/fitness.png"), tint: #c52527, full: true},
-        {label: "Podcasts", icon: @image-url("../assets/generated/podcasts.png"), tint: #9540c6, full: true},
-        {label: "Photos", icon: @image-url("../assets/generated/photos.png"), tint: #1c9dcb, full: true},
-        {label: "Radio", icon: @image-url("../assets/generated/radio.png"), tint: #596473, full: true},
-    ] : [
-        {label: "Clock", icon: @image-url("../assets/icons/clock.svg"), tint: #777, full: false},
-        {label: "Settings", icon: @image-url("../assets/original/settings.png"), tint: #aaa, full: true},
-    ]): AppIcon {
+    for index in (root.page == 0 ? 6 : root.desktop-entries ? 6 : 3): AppIcon {
+        private property <int> slot: root.page * 6 + index;
+        private property <bool> preview: root.source >= 0 && root.target >= 0 && root.target != root.source;
+        private property <int> shown: preview && root.source == slot ? root.target : slot;
+        private property <HomeEntry> item: root.entry-at(shown);
+        opacity: preview && root.target == slot ? 0 : root.source == slot ? (preview ? 0.85 : 0.25) : 1;
         s: root.s; full-artwork: item.full;
         x: (18px + mod(index, 2) * 112px) * root.s;
         y: (24px + floor(index / 2) * 115px) * root.s;
-        label: I18n.tr(item.label); icon: item.icon; tint: item.tint; selected: root.active && root.selected == index;
+        label: I18n.tr(item.label); icon: item.icon; tint: item.tint;
+        selected: root.active && root.source < 0 && root.selected == index;
         clicked => { if root.active { root.activated(index); } }
-    }
-
-    if root.page == 1 && root.statistics-enabled: AppIcon {
-        s: root.s;
-        x: 18px * root.s; y: 139px * root.s;
-        label: I18n.tr("Statistics");
-        icon: @image-url("../assets/icons/statistics.svg"); tint: #4686aa;
-        selected: root.active && root.selected == 2;
-        clicked => { if root.active { root.activated(2); } }
     }
 }
 
@@ -44,7 +37,33 @@ export component HomeView inherits Rectangle {
     in property <int> selected;
     in property <int> page;
     // The mobile shell also imports HomeView and retains its original entries.
-    in property <bool> statistics-enabled: false;
+    in property <bool> desktop-entries: false;
+    in property <[int]> order;
+    callback swap(int, int);
+    // Stable entry IDs are also used by State::activate and saved layouts.
+    private property <[HomeEntry]> entries: [
+        {label: "Music", icon: @image-url("../assets/generated/music.png"), tint: #ef990a, full: true},
+        {label: "Videos", icon: @image-url("../assets/generated/videos.png"), tint: #187dd9, full: true},
+        {label: root.desktop-entries ? "NetEase Music" : "Fitness", icon: root.desktop-entries ? @image-url("../assets/icons/netease.svg") : @image-url("../assets/generated/fitness.png"), tint: #c52527, full: true},
+        {label: "Podcasts", icon: @image-url("../assets/generated/podcasts.png"), tint: #9540c6, full: true},
+        {label: "Photos", icon: @image-url("../assets/generated/photos.png"), tint: #1c9dcb, full: true},
+        {label: "Radio", icon: @image-url("../assets/generated/radio.png"), tint: #596473, full: true},
+        {label: "Clock", icon: @image-url("../assets/icons/clock.svg"), tint: #777, full: false},
+        {label: "Settings", icon: @image-url("../assets/original/settings.png"), tint: #aaa, full: true},
+        {label: "Statistics", icon: @image-url("../assets/icons/statistics.svg"), tint: #4686aa, full: false},
+        {label: "Fitness", icon: @image-url("../assets/generated/fitness.png"), tint: #c52527, full: true},
+        {label: "Notes", icon: @image-url("../assets/icons/notes.svg"), tint: #aaa, full: true},
+        {label: "Games", icon: @image-url("../assets/icons/games.svg"), tint: #7230bb, full: false},
+    ];
+    // Mobile places Games directly after Settings. Desktop slots follow the saved order.
+    pure function entry-at(slot: int) -> HomeEntry {
+        let id = !root.desktop-entries && slot == 8 ? 11
+            : root.desktop-entries && root.order.length == root.entries.length ? root.order[slot] : slot;
+        return root.entries[id];
+    }
+    public pure function label-at(slot: int) -> string {
+        return I18n.tr(root.entry-at(slot).label);
+    }
     in property <int> page-direction: 1;
     in property <bool> smooth-slides: true;
     in property <bool> navigation-enabled: true;
@@ -59,7 +78,7 @@ export component HomeView inherits Rectangle {
         first-page.x = root.page == 0 ? 0px : -root.width;
         second-page.x = root.page == 1 ? 0px : root.width;
     }
-    public function cancel-page-transition() { edge.reset(0px); gesture.cancel(); root.animating = false; root.place-pages(); }
+    public function cancel-page-transition() { drag.reset(); edge.reset(0px); gesture.cancel(); root.animating = false; root.place-pages(); }
     // Screen navigation and modal changes place the icons at their destination;
     // only page changes on an interactive Home screen animate.
     changed page => {
@@ -77,10 +96,14 @@ export component HomeView inherits Rectangle {
     changed width => { root.cancel-page-transition(); }
     changed navigation-enabled => { root.cancel-page-transition(); }
     changed smooth-slides => { if !root.smooth-slides { root.cancel-page-transition(); } }
-    background: @linear-gradient(155deg, #779487, #334d45 70%, #253a37);
+    background: DesktopStyle.black-mode ? black : @linear-gradient(155deg, #779487, #334d45 70%, #253a37);
     clip: true;
 
-    Rectangle {
+    if DesktopStyle.black-mode: Image {
+        width: parent.width; height: parent.height; image-fit: cover;
+        source: @image-url("../assets/generated/black-vinyl.png");
+    }
+    if !DesktopStyle.black-mode: Rectangle {
         x: -80px * root.s; y: 170px * root.s; width: 350px * root.s; height: 360px * root.s;
         border-radius: 175px * root.s;
         background: @linear-gradient(180deg, #76948445, #16372b00);
@@ -119,6 +142,7 @@ export component HomeView inherits Rectangle {
         TouchArea {
             scroll-event(event) => {
                 if !root.navigation-enabled { return reject; }
+                if drag.source >= 0 { return accept; }
                 if abs(event.delta-x) > 1.5 * abs(event.delta-y) {
                     BackScroll.activity();
                     if BackScroll.consumed {
@@ -152,7 +176,9 @@ export component HomeView inherits Rectangle {
                 HomeIconPage {
                     x: 0px; y: 0px; width: parent.width; height: parent.height; s: root.s;
                     page: 0; selected: root.selected; active: root.navigation-enabled && root.page == 0;
-                    statistics-enabled: root.statistics-enabled;
+                    desktop-entries: root.desktop-entries;
+                    entry-at(slot) => { root.entry-at(slot) }
+                    source: drag.source; target: drag.slot;
                     activated(index) => { root.activated(index); }
                 }
             }
@@ -162,10 +188,80 @@ export component HomeView inherits Rectangle {
                 HomeIconPage {
                     x: 0px; y: 0px; width: parent.width; height: parent.height; s: root.s;
                     page: 1; selected: root.selected; active: root.navigation-enabled && root.page == 1;
-                    statistics-enabled: root.statistics-enabled;
+                    desktop-entries: root.desktop-entries;
+                    entry-at(slot) => { root.entry-at(slot) }
+                    source: drag.source; target: drag.slot;
                     activated(index) => { root.activated(index); }
                 }
             }
+            }
+            // Keep pointer capture on a stationary layer across page changes.
+            drag := TouchArea {
+                enabled: root.desktop-entries && root.navigation-enabled;
+                property <int> candidate: -1;
+                property <int> source: -1;
+                property <float> px: self.mouse-x / (1px * root.s);
+                property <float> py: self.mouse-y / (1px * root.s);
+                property <int> cell: floor((px - 8) / 112) + 2 * floor((py - 24) / 115);
+                property <int> slot: px >= 18 && px < 222 && py >= 24 && py < 358
+                    && abs(px - 120) >= 10 && mod(py - 24, 115) < 104
+                    && cell + root.page * 6 < root.entries.length ? cell + root.page * 6 : -1;
+                function reset() {
+                    hold.stop(); self.candidate = -1; self.source = -1;
+                }
+                hold := Timer {
+                    // SwipeGestureHandler delays the initial press by 100ms.
+                    running: false; interval: 250ms;
+                    triggered => {
+                        self.stop();
+                        if drag.pressed && drag.candidate >= 0 {
+                            gesture.cancel();
+                            drag.source = drag.candidate;
+                        }
+                    }
+                }
+                Timer {
+                    interval: 450ms;
+                    running: drag.source >= 0 && drag.py >= 0 && drag.py < 377
+                        && (root.page == 0 ? drag.px >= 222 : drag.px < 18);
+                    triggered => { root.swipe(root.page == 0); }
+                }
+                pointer-event(event) => {
+                    if event.kind == PointerEventKind.cancel { self.reset(); }
+                    else if event.button == PointerEventButton.left {
+                        if event.kind == PointerEventKind.down {
+                            self.reset();
+                            if abs(root.page-slide-offset) < 1px && abs(edge.position) < 1px {
+                                self.candidate = self.slot;
+                                if self.candidate >= 0 { hold.start(); }
+                            }
+                        } else if event.kind == PointerEventKind.up {
+                            let from = self.source;
+                            let to = self.slot;
+                            let tap = self.candidate == to && to >= 0;
+                            self.reset();
+                            if from >= 0 {
+                                if to >= 0 && from != to && abs(root.page-slide-offset) < 1px { root.swap(from, to); }
+                            } else if tap { root.activated(mod(to, 6)); }
+                        }
+                    }
+                }
+                moved => {
+                    if self.pressed && self.source < 0 && (abs(self.mouse-x - self.pressed-x) > 8px * root.s
+                        || abs(self.mouse-y - self.pressed-y) > 8px * root.s) { self.reset(); }
+                }
+                if drag.source >= 0 && drag.slot >= 0: Rectangle {
+                    x: (21px + mod(drag.cell, 2) * 112px) * root.s;
+                    y: (17px + floor(drag.cell / 2) * 115px) * root.s;
+                    width: 86px * root.s; height: self.width; border-radius: self.width / 2;
+                    border-color: white; border-width: 2px * root.s;
+                }
+                if drag.source >= 0: AppIcon {
+                    private property <HomeEntry> item: root.entry-at(drag.source);
+                    x: drag.mouse-x - self.width / 2; y: drag.mouse-y - 42px * root.s;
+                    s: root.s * 1.1; opacity: 0.88;
+                    label: I18n.tr(item.label); icon: item.icon; tint: item.tint; full-artwork: item.full;
+                }
             }
         }
     }

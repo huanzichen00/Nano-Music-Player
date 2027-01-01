@@ -20,6 +20,16 @@ fn tap(ui: &AppWindow, key: impl Into<slint::SharedString>) {
         .dispatch_event(WindowEvent::KeyReleased { text: key });
 }
 
+fn romaji_key(ui: &AppWindow) {
+    ui.window().dispatch_event(WindowEvent::KeyPressed {
+        text: slint::platform::Key::Shift.into(),
+    });
+    tap(ui, "R");
+    ui.window().dispatch_event(WindowEvent::KeyReleased {
+        text: slint::platform::Key::Shift.into(),
+    });
+}
+
 fn primary(ui: &AppWindow, key: impl Into<slint::SharedString>) {
     // Platform events are already normalized by the Slint native backend.
     ui.window().dispatch_event(WindowEvent::KeyPressed {
@@ -456,9 +466,17 @@ fn actual_slint_key_capture_search_focus_scroll_and_display_modes() {
     primary(&ui, "f");
     primary(&ui, "a");
     tap(&ui, Key::Backspace);
-    for key in ["T", "e", "s", "t"] {
+    for key in ["T", "e", "s"] {
         tap(&ui, key);
     }
+    i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(350));
+    scroll(&ui, 120.0, 180.0, 0.0, -120.0);
+    assert!(ui.get_list_scroll_y() < 0.0);
+    assert_eq!(ui.get_selected(), 0);
+    // The result count and selected index stay the same while the query changes.
+    tap(&ui, "t");
+    i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(20));
+    assert_eq!(ui.get_list_scroll_y(), 0.0);
     assert_eq!(ui.get_search_text(), "Test");
     snapshot(&ui, "search");
     tap(&ui, Key::Escape);
@@ -656,16 +674,19 @@ fn actual_slint_key_capture_search_focus_scroll_and_display_modes() {
     assert!(ui.get_shortcut_message().contains("already assigned"));
     assert_eq!(controller.borrow().dispatcher.keymap.bindings, before);
     tap(&ui, "x");
+    assert!(ui.get_shortcut_recording());
+    assert!(ui.get_shortcut_message().contains("already assigned"));
+    tap(&ui, "u");
     assert!(!ui.get_shortcut_recording());
-    assert_eq!(ui.get_shortcut_keys(), "X");
+    assert_eq!(ui.get_shortcut_keys(), "U");
     click(&ui, 173.0, 256.0);
     assert!(ui.get_shortcut_recording());
     tap(&ui, "d");
     assert!(ui.get_shortcut_recording());
     assert!(ui.get_shortcut_message().contains("already assigned"));
     assert!(!ui.get_track_details_open());
-    tap(&ui, "v");
-    assert_eq!(ui.get_shortcut_keys(), "X / V");
+    tap(&ui, "w");
+    assert_eq!(ui.get_shortcut_keys(), "U / W");
     snapshot(&ui, "shortcut-saved");
     ui.invoke_shortcut_command("done".into());
     let saved =
@@ -675,16 +696,16 @@ fn actual_slint_key_capture_search_focus_scroll_and_display_modes() {
         saved.bindings,
         controller.borrow().dispatcher.keymap.bindings
     );
-    assert_eq!(saved.labels(Action::SelectNext), "X / V");
+    assert_eq!(saved.labels(Action::SelectNext), "U / W");
     tap(&ui, "j");
     assert_eq!(
         ui.get_selected(),
         1,
         "replaced aliases stop working immediately"
     );
-    tap(&ui, "x");
+    tap(&ui, "u");
     assert_eq!(ui.get_selected(), 2);
-    tap(&ui, "v");
+    tap(&ui, "w");
     assert_eq!(ui.get_selected(), 3);
     tap(&ui, "k");
     tap(&ui, "k");
@@ -1087,19 +1108,19 @@ fn actual_slint_key_capture_search_focus_scroll_and_display_modes() {
         let cached = Romaji::new(track.lyrics.clone(), lines, "fixture".into()).unwrap();
         c.state.romaji.insert(path, cached);
     }
-    // R is contextual: only the song interface toggles romaji; inputs keep their letters.
+    // Shift+R is contextual: only the song interface toggles romaji; inputs keep their letters.
     controller.borrow_mut().execute(&ui, Action::NowPlaying);
     let romaji_before = controller.borrow().state.romaji_visible;
     let repeat_before = controller.borrow().state.repeat;
-    tap(&ui, "r");
+    romaji_key(&ui);
     assert_eq!(controller.borrow().state.romaji_visible, !romaji_before);
     assert_eq!(controller.borrow().state.repeat, repeat_before);
-    tap(&ui, "r");
+    romaji_key(&ui);
     assert_eq!(controller.borrow().state.romaji_visible, romaji_before);
     controller.borrow_mut().state.navigation.select(3); // Now Playing volume context.
-    tap(&ui, "r");
+    romaji_key(&ui);
     assert_eq!(controller.borrow().state.romaji_visible, !romaji_before);
-    tap(&ui, "r");
+    romaji_key(&ui);
     ui.invoke_command("home".into());
     tap(&ui, "r");
     assert_eq!(controller.borrow().state.romaji_visible, romaji_before);
@@ -1205,7 +1226,7 @@ fn actual_slint_key_capture_search_focus_scroll_and_display_modes() {
     snapshot(&ui, "romaji-device-preview");
     let playback_before = controller.borrow().state.status;
     let queue_before = controller.borrow().state.queue.current();
-    click(&ui, 90.0, 163.0); // Genius, between Repeat and Shuffle.
+    click(&ui, 150.0, 163.0); // Genius, after Repeat and Shuffle.
     assert!(ui.get_genius_preview_open());
     assert_eq!(ui.get_genius_preview_stage(), 0);
     snapshot(&ui, "genius-create-preview");
@@ -1734,4 +1755,61 @@ fn actual_slint_key_capture_search_focus_scroll_and_display_modes() {
         );
     }
     ui.hide().unwrap();
+}
+
+#[test]
+fn playback_sliders_keep_the_grab_offset_and_ignore_stationary_presses() {
+    slint::platform::set_platform(Box::new(i_slint_backend_testing::TestingBackend::new(
+        i_slint_backend_testing::TestingBackendOptions {
+            renderer_name: Some("software".into()),
+            mock_time: true,
+            ..Default::default()
+        },
+    )))
+    .unwrap();
+    let ui = AppWindow::new().unwrap();
+    ui.set_screen(2);
+    ui.set_has_track(true);
+    ui.set_overlay_visible(true);
+    ui.set_progress(0.5);
+    ui.set_muted(true);
+    ui.show().unwrap();
+    ui.window().set_size(slint::LogicalSize::new(240.0, 432.0));
+    let seeks = Rc::new(RefCell::new(Vec::new()));
+    let received = seeks.clone();
+    ui.on_seek_changed(move |v| received.borrow_mut().push(v));
+    let volumes = Rc::new(RefCell::new(Vec::new()));
+    let received = volumes.clone();
+    ui.on_volume_changed(move |v| received.borrow_mut().push(v));
+
+    let hover = |x, y| {
+        ui.window().dispatch_event(WindowEvent::PointerMoved {
+            position: display_point(&ui, x, y),
+        });
+        ui.window().take_snapshot().unwrap()
+    };
+    let idle = hover(120., 160.);
+    let unknown = hover(70., 121.);
+    assert!(unknown.as_bytes() == idle.as_bytes());
+    ui.set_duration_seconds(240.);
+    let first = hover(70., 121.);
+    let second = hover(170., 121.);
+    assert!(first.as_bytes() != idle.as_bytes());
+    assert!(second.as_bytes() != first.as_bytes());
+    assert!(hover(120., 160.).as_bytes() == idle.as_bytes());
+    assert!(seeks.borrow().is_empty());
+
+    click(&ui, 128.0, 121.0);
+    click(&ui, 34.0, 413.0);
+    assert!(seeks.borrow().is_empty(), "pressing the knob must not seek");
+    assert!(volumes.borrow().is_empty(), "pressing must not unmute");
+
+    // The seek knob travels 198 logical pixels and the volume knob travels 160.
+    drag(&ui, (128.0, 121.0), (78.5, 121.0));
+    drag(&ui, (34.0, 413.0), (74.0, 413.0));
+    for values in [&seeks, &volumes] {
+        assert!((values.borrow().last().unwrap() - 0.25).abs() < 0.001);
+    }
+    click(&ui, 219.0, 121.0);
+    assert_eq!(seeks.borrow().last(), Some(&1.0));
 }

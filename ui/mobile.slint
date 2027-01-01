@@ -1,3 +1,7 @@
+import { LyricHighlight } from "lyric-text.slint";
+export { LyricHighlight }
+import { Games, GamesView } from "games.slint";
+export { Games }
 import { HomeView } from "home.slint";
 import { LibraryView, LibraryRow, GeniusRow } from "library.slint";
 import { NowPlayingView } from "now-playing.slint";
@@ -57,6 +61,7 @@ export component MobileWindow inherits Window {
     in property <string> repeat-mode: "Off";
     in property <[string]> lyric-lines;
     in property <int> active-lyric: -1;
+    in property <LyricHighlight> lyric-highlight;
     in property <bool> timed-lyrics;
     in property <[string]> translated-lines;
     in property <[string]> romaji-lines;
@@ -227,7 +232,7 @@ export component MobileWindow inherits Window {
 
                 HomeView {
                     x: 0px; y: 26px * root.s; width: parent.width; height: 406px * root.s;
-                    visible: root.screen == 0; navigation-enabled: root.screen == 0;
+                    visible: root.screen == 0; navigation-enabled: !Games.active && root.screen == 0;
                     s: root.s; page: root.home-page; selected: root.selected; page-direction: root.page-direction;
                     smooth-slides: root.smooth-slides;
                     activated(index) => { root.home-activated(root.home-page, index); }
@@ -305,6 +310,7 @@ export component MobileWindow inherits Window {
                     shuffle: root.shuffle; repeat-mode: root.repeat-mode;
                     overlay-visible: root.overlay-visible; lyrics-visible: root.lyrics-visible;
                     lyric-lines: root.lyric-lines; active-lyric: root.active-lyric;
+                    lyric-highlight: root.lyric-highlight;
                     translated-lines: root.translated-lines; translation-visible: root.translation-visible;
                     romaji-lines: root.romaji-lines; romaji-visible: root.romaji-visible;
                     lyric-scroll-y <=> root.lyric-scroll-y;
@@ -338,7 +344,8 @@ export component MobileWindow inherits Window {
                     copy-text(value) => { root.copy-text(value); }
                 }
 
-                if root.notice != "" && root.screen != 6: Rectangle {
+                GamesView { visible: Games.active; y: 26px * root.s; height: 406px * root.s; s: root.s; }
+                if !Games.active && root.notice != "" && root.screen != 6: Rectangle {
                     x: 4px * root.s; y: parent.height - 24px * root.s; width: parent.width - 8px * root.s; height: 20px * root.s;
                     background: #111b;
                     Text { x: 5px * root.s; y: 0px; width: parent.width - 10px * root.s; height: parent.height; text: root.notice; font-size: 10px * root.s; color: white; vertical-alignment: center; overflow: elide; }

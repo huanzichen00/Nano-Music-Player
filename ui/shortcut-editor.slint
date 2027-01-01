@@ -21,8 +21,8 @@ export component ShortcutEditor inherits Rectangle {
         SurfaceText { x: 12px * root.s; y: 57px * root.s; width: parent.width - 24px * root.s; height: 42px * root.s; text: root.keys; font-size: 12px * root.s; font-weight: 600; color: DesktopStyle.accent; wrap: word-wrap; }
         Rectangle {
             x: 12px * root.s; y: 105px * root.s; width: parent.width - 24px * root.s; height: 60px * root.s;
-            background: root.recording ? #deebff : #ffffffe0; border-radius: 10px * root.s;
-            SurfaceText { x: 8px * root.s; width: parent.width - 16px * root.s; text: root.message; font-size: 12px * root.s; color: #36475b; wrap: word-wrap; vertical-alignment: center; }
+            background: root.recording ? (DesktopStyle.black-mode ? DesktopStyle.selection : #deebff) : DesktopStyle.card; border-radius: 10px * root.s;
+            SurfaceText { x: 8px * root.s; width: parent.width - 16px * root.s; text: root.message; font-size: 12px * root.s; color: DesktopStyle.ink(#36475b); wrap: word-wrap; vertical-alignment: center; }
         }
         if !root.recording: Rectangle {
             x: 12px * root.s; y: 178px * root.s; width: parent.width - 24px * root.s; height: 80px * root.s;

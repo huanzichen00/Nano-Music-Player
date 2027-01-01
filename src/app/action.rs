@@ -16,6 +16,7 @@ pub enum Action {
     TogglePlay,
     NextTrack,
     PreviousTrack,
+    SkipToPrevious,
     VolumeUp,
     VolumeDown,
     ToggleMute,
@@ -28,6 +29,18 @@ pub enum Action {
     DeviceInformation,
     #[cfg(not(any(target_os = "ios", feature = "mobile")))]
     TrackDetails,
+    #[cfg(not(any(target_os = "ios", feature = "mobile")))]
+    PracticeMode,
+    #[cfg(not(any(target_os = "ios", feature = "mobile")))]
+    PracticeAddMarker,
+    #[cfg(not(any(target_os = "ios", feature = "mobile")))]
+    PracticePreviousMarker,
+    #[cfg(not(any(target_os = "ios", feature = "mobile")))]
+    PracticeNextMarker,
+    #[cfg(not(any(target_os = "ios", feature = "mobile")))]
+    PracticeRestart,
+    #[cfg(not(any(target_os = "ios", feature = "mobile")))]
+    PresentationMode,
     ImportFolder,
     RefreshLibrary,
     ImportVideos,
@@ -35,12 +48,16 @@ pub enum Action {
     DeviceMode,
     ScreenMode,
     ToggleAlwaysOnTop,
+    #[cfg(all(target_os = "macos", not(feature = "mobile")))]
+    ToggleCoverWallpaper,
     ToggleSmoothSlides,
     ZoomIn,
     ZoomOut,
     ShowShortcuts,
     CloseShortcuts,
     FinishSearchEditing,
+    SeekBackwardOne,
+    SeekForwardTen,
     SeekBackward,
     SeekForward,
     ToggleLyrics,
@@ -93,6 +110,7 @@ impl Action {
             Self::TogglePlay
             | Self::NextTrack
             | Self::PreviousTrack
+            | Self::SkipToPrevious
             | Self::VolumeUp
             | Self::VolumeDown
             | Self::ToggleMute
@@ -101,12 +119,24 @@ impl Action {
             | Self::ShuffleAll
             | Self::CycleRepeat
             | Self::NowPlaying
+            | Self::SeekBackwardOne
+            | Self::SeekForwardTen
             | Self::SeekBackward
             | Self::SeekForward
             | Self::ToggleLyrics => Category::Playback,
             Self::ToggleRomaji | Self::ToggleTranslation => Category::Playback,
             #[cfg(not(any(target_os = "ios", feature = "mobile")))]
             Self::DeviceInformation | Self::TrackDetails => Category::Navigation,
+            #[cfg(not(any(target_os = "ios", feature = "mobile")))]
+            Self::PracticeMode
+            | Self::PracticeAddMarker
+            | Self::PracticePreviousMarker
+            | Self::PracticeNextMarker
+            | Self::PracticeRestart => Category::Playback,
+            #[cfg(not(any(target_os = "ios", feature = "mobile")))]
+            Self::PresentationMode => Category::Application,
+            #[cfg(all(target_os = "macos", not(feature = "mobile")))]
+            Self::ToggleCoverWallpaper => Category::Application,
             Self::ToggleOverlay | Self::TrackList | Self::ToggleSubtitles => Category::Playback,
             Self::ImportFolder
             | Self::RefreshLibrary
@@ -153,6 +183,8 @@ impl Action {
                 | Self::NavigateRight
                 | Self::VolumeUp
                 | Self::VolumeDown
+                | Self::SeekBackwardOne
+                | Self::SeekForwardTen
                 | Self::SeekBackward
                 | Self::SeekForward
                 | Self::ZoomIn
@@ -173,6 +205,7 @@ impl Action {
             Self::NavigateRight => "Right / open item",
             Self::TogglePlay => "Play / Pause",
             Self::NextTrack => "Next track",
+            Self::SkipToPrevious => "Go directly to previous track",
             Self::PreviousTrack => "Previous track",
             Self::VolumeUp => "Increase volume (hold to repeat)",
             Self::VolumeDown => "Decrease volume (hold to repeat)",
@@ -186,6 +219,18 @@ impl Action {
             Self::DeviceInformation => "Device Information",
             #[cfg(not(any(target_os = "ios", feature = "mobile")))]
             Self::TrackDetails => "Track Details",
+            #[cfg(not(any(target_os = "ios", feature = "mobile")))]
+            Self::PracticeMode => "Practice Mode",
+            #[cfg(not(any(target_os = "ios", feature = "mobile")))]
+            Self::PracticeAddMarker => "Add Practice Marker",
+            #[cfg(not(any(target_os = "ios", feature = "mobile")))]
+            Self::PracticePreviousMarker => "Previous Practice Marker",
+            #[cfg(not(any(target_os = "ios", feature = "mobile")))]
+            Self::PracticeNextMarker => "Next Practice Marker",
+            #[cfg(not(any(target_os = "ios", feature = "mobile")))]
+            Self::PracticeRestart => "Restart Practice",
+            #[cfg(not(any(target_os = "ios", feature = "mobile")))]
+            Self::PresentationMode => "Landscape Lyrics",
             Self::ImportFolder => "Import music folder",
             Self::RefreshLibrary => "Refresh Library",
             Self::ImportVideos => "Import Videos…",
@@ -193,6 +238,8 @@ impl Action {
             Self::DeviceMode => "Device Mode",
             Self::ScreenMode => "Screen Mode",
             Self::ToggleAlwaysOnTop => "Always on Top",
+            #[cfg(all(target_os = "macos", not(feature = "mobile")))]
+            Self::ToggleCoverWallpaper => "Song Cover Wallpaper",
             Self::ToggleSmoothSlides => "Smooth Slides",
             Self::NewPlaylist => "New Playlist…",
             Self::EditPlaylist => "Edit Playlist…",
@@ -205,6 +252,8 @@ impl Action {
             Self::ShowShortcuts => "Keyboard shortcuts",
             Self::CloseShortcuts => "Close keyboard shortcuts",
             Self::FinishSearchEditing => "Browse search results",
+            Self::SeekBackwardOne => "Seek back 1 second",
+            Self::SeekForwardTen => "Seek forward 10 seconds",
             Self::SeekBackward => "Seek back 5 seconds",
             Self::SeekForward => "Seek forward 5 seconds",
             Self::ToggleLyrics => "Show / hide lyrics",
@@ -242,6 +291,7 @@ impl Action {
         Self::TogglePlay,
         Self::NextTrack,
         Self::PreviousTrack,
+        Self::SkipToPrevious,
         Self::VolumeUp,
         Self::VolumeDown,
         Self::ToggleMute,
@@ -254,9 +304,21 @@ impl Action {
         Self::DeviceInformation,
         #[cfg(not(any(target_os = "ios", feature = "mobile")))]
         Self::TrackDetails,
+        #[cfg(not(any(target_os = "ios", feature = "mobile")))]
+        Self::PracticeMode,
+        #[cfg(not(any(target_os = "ios", feature = "mobile")))]
+        Self::PracticeAddMarker,
+        #[cfg(not(any(target_os = "ios", feature = "mobile")))]
+        Self::PracticePreviousMarker,
+        #[cfg(not(any(target_os = "ios", feature = "mobile")))]
+        Self::PracticeNextMarker,
+        #[cfg(not(any(target_os = "ios", feature = "mobile")))]
+        Self::PracticeRestart,
         Self::ToggleLyrics,
         Self::ToggleOverlay,
         Self::TrackList,
+        Self::SeekBackwardOne,
+        Self::SeekForwardTen,
         Self::SeekBackward,
         Self::SeekForward,
         Self::ImportFolder,
@@ -278,12 +340,25 @@ impl Action {
         Self::ConfigureDeepSeek,
         Self::DeviceMode,
         Self::ScreenMode,
+        #[cfg(not(any(target_os = "ios", feature = "mobile")))]
+        Self::PresentationMode,
         Self::ToggleAlwaysOnTop,
+        #[cfg(all(target_os = "macos", not(feature = "mobile")))]
+        Self::ToggleCoverWallpaper,
         Self::NewPlaylist,
         Self::EditPlaylist,
         Self::ZoomIn,
         Self::ZoomOut,
         Self::ShowShortcuts,
+    ];
+
+    #[cfg(not(any(target_os = "ios", feature = "mobile")))]
+    pub const PRACTICE: &'static [Self] = &[
+        Self::PracticeMode,
+        Self::PracticeAddMarker,
+        Self::PracticePreviousMarker,
+        Self::PracticeNextMarker,
+        Self::PracticeRestart,
     ];
 
     pub fn parse(value: &str) -> Option<Self> {

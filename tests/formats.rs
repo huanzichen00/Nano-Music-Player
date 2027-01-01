@@ -157,14 +157,17 @@ fn supported_formats_import_embedded_lrc_lyrics_and_highlight_at_playback_time()
             track.lyrics.timed,
             [
                 Line {
+                    words: Vec::new(),
                     at_ms: 25,
                     text: "Repeated".to_owned()
                 },
                 Line {
+                    words: Vec::new(),
                     at_ms: 100,
                     text: "中间".to_owned()
                 },
                 Line {
+                    words: Vec::new(),
                     at_ms: 175,
                     text: "Repeated".to_owned()
                 },
@@ -228,10 +231,12 @@ fn mp3_sylt_millisecond_lyrics_are_sorted_and_preferred_to_plain_embedded_lyrics
     embed_sylt(&path, TimestampFormat::MS, SyncTextContentType::Lyrics);
     let expected = vec![
         Line {
+            words: Vec::new(),
             at_ms: 50,
             text: "First 中文".to_owned(),
         },
         Line {
+            words: Vec::new(),
             at_ms: 175,
             text: "Later".to_owned(),
         },
