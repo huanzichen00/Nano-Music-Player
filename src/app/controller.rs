@@ -6,6 +6,7 @@ mod command_line;
 mod genius_ui;
 mod library;
 mod library_ui;
+mod list_view;
 mod lyrics_ui;
 mod media_events;
 mod media_publisher;
@@ -139,6 +140,7 @@ pub struct Controller {
     letter_jump: Option<(std::time::Instant, Screen)>,
     thumbnails: Thumbnails,
     library_rows: Rc<VecModel<LibraryRow>>,
+    published_songs: Vec<usize>,
     statistics_items: Rc<VecModel<StatisticsItem>>,
     details_track: Option<(usize, PathBuf)>,
     last_statistics_minute: i64,
@@ -402,6 +404,7 @@ impl Controller {
             letter_jump: None,
             thumbnails: Thumbnails::default(),
             library_rows: Rc::new(VecModel::default()),
+            published_songs: Vec::new(),
             statistics_items: Rc::new(VecModel::default()),
             details_track: None,
             last_statistics_minute: 0,

@@ -379,3 +379,40 @@ fn profile_published_row_count() {
         eprintln!("published={cached}, 100 counts: {:?}", start.elapsed());
     }
 }
+
+#[test]
+fn published_song_rows_keep_metadata_headers_and_duplicate_slots() {
+    i_slint_backend_testing::init_no_event_loop();
+    let dir = tempfile::tempdir().unwrap();
+    let mut c = fixture(dir.path());
+    let ui = AppWindow::new().unwrap();
+    c.state.language = Language::SimplifiedChinese;
+    c.state.tracks[3].title = "Settings".into();
+    c.state.tracks[3].artist = "Music".into();
+    c.state.playlists.push(crate::library::playlists::Playlist {
+        id: 42,
+        name: "Test".into(),
+        tracks: [3, 1, 3].map(|id| c.state.tracks[id].path.clone()).to_vec(),
+    });
+    c.state.navigation.open(Screen::Songs(Filter::Playlist {
+        id: 42,
+        name: "Test".into(),
+    }));
+    c.initialize(&ui);
+    assert_eq!(c.published_songs, [3, 1, 3]);
+    assert_eq!(ui.get_rows().row_count(), 5);
+    for index in [2, 4] {
+        let row = ui.get_rows().row_data(index).unwrap();
+        assert_eq!(row.title, "Settings");
+        assert_eq!(row.subtitle, "Music");
+        assert!(!row.setting && !row.chevron && !row.show_artwork);
+    }
+    c.state.navigation.select(4);
+    c.toggle_track_details(&ui);
+    assert_eq!(ui.get_details_title(), "Settings");
+    c.state.navigation.open(Screen::Search);
+    c.state.query = "Song 01".into();
+    c.sync(&ui);
+    assert_eq!(c.published_songs, [1]);
+    assert_eq!(ui.get_rows().row_count(), 1);
+}

@@ -9,16 +9,25 @@ impl State {
         )
     }
 
+    /// Keep ordered IDs separate so desktop rendering can borrow track metadata.
+    pub(in crate::app) fn list_parts(&self) -> (Vec<Row>, Vec<usize>) {
+        let menu = self.menu_rows();
+        let songs = if self.is_song_list() {
+            self.song_ids()
+        } else {
+            Vec::new()
+        };
+        (menu, songs)
+    }
+
     pub fn rows(&self) -> Vec<Row> {
-        let mut rows = self.menu_rows();
-        if self.is_song_list() {
-            rows.extend(self.song_ids().into_iter().map(|id| Row {
-                title: self.tracks[id].title.clone(),
-                subtitle: self.tracks[id].artist.clone(),
-                artwork_id: None,
-                target: Target::Play(id),
-            }));
-        }
+        let (mut rows, songs) = self.list_parts();
+        rows.extend(songs.into_iter().map(|id| Row {
+            title: self.tracks[id].title.clone(),
+            subtitle: self.tracks[id].artist.clone(),
+            artwork_id: None,
+            target: Target::Play(id),
+        }));
         rows
     }
 
