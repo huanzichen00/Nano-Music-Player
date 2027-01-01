@@ -3,7 +3,7 @@ use super::*;
 use crate::app::navigation::{PodcastPage, StatisticsPage};
 
 impl State {
-    pub(super) fn activate(&mut self) -> Vec<Effect> {
+    pub(super) fn activate(&mut self, list: Option<PublishedList<'_>>) -> Vec<Effect> {
         use Action::*;
         let selected = self.navigation.selected();
         match self.navigation.current().screen {
@@ -15,7 +15,10 @@ impl State {
                 // Notes or Games selection should open the editor instead of navigating.
                 let slot = if selected < icons.len() {
                     selected
-                } else if let Some(last) = icons.iter().rposition(|&icon| icon != NOTES && icon != GAMES) {
+                } else if let Some(last) = icons
+                    .iter()
+                    .rposition(|&icon| icon != NOTES && icon != GAMES)
+                {
                     last
                 } else {
                     return Vec::new();
@@ -70,13 +73,13 @@ impl State {
                 ];
                 self.apply(controls[selected.min(controls.len() - 1)])
             }
-            _ => self.activate_row(selected),
+            _ => self.activate_row(selected, list),
         }
     }
 
-    fn activate_row(&mut self, selected: usize) -> Vec<Effect> {
+    fn activate_row(&mut self, selected: usize, list: Option<PublishedList<'_>>) -> Vec<Effect> {
         if let Some(slot) = self.selected_song_slot() {
-            return self.start_local_list(self.song_ids(), slot, self.shuffle);
+            return self.start_local_list(self.queue_songs(list), slot, self.shuffle);
         }
         let rows = self.menu_rows();
         let Some(row) = rows.get(selected) else {
@@ -126,7 +129,7 @@ impl State {
                 self.font = font;
                 vec![Effect::FontChanged]
             }
-            Target::Action(action) => self.apply(action),
+            Target::Action(action) => self.apply_with_list(action, list),
             Target::GeniusPreview => vec![Effect::GeniusPreview],
             Target::Translation(command) => vec![Effect::Translation(command)],
             Target::FindLyrics(id) => vec![Effect::FindLyrics { id }],

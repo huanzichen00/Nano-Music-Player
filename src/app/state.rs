@@ -20,6 +20,13 @@ use std::{
     path::PathBuf,
 };
 
+/// Valid only for one action on the currently displayed desktop list.
+#[derive(Clone, Copy)]
+pub(super) struct PublishedList<'a> {
+    pub row_count: usize,
+    pub songs: &'a [usize],
+}
+
 #[derive(Clone)]
 pub enum Target {
     SearchHistory(String),
@@ -321,6 +328,10 @@ impl State {
             Screen::Placeholder(_) => Surface::Placeholder,
             _ => Surface::Library,
         }
+    }
+
+    fn queue_songs(&self, list: Option<PublishedList<'_>>) -> Vec<usize> {
+        list.map_or_else(|| self.song_ids(), |list| list.songs.to_vec())
     }
 
     fn start_shuffled(&mut self, ids: Vec<usize>) -> Vec<Effect> {
@@ -745,13 +756,13 @@ impl State {
     }
 
     pub fn apply(&mut self, action: Action) -> Vec<Effect> {
-        self.apply_with_row_count(action, None)
+        self.apply_with_list(action, None)
     }
 
-    pub(super) fn apply_with_row_count(
+    pub(super) fn apply_with_list(
         &mut self,
         action: Action,
-        row_count: Option<usize>,
+        list: Option<PublishedList<'_>>,
     ) -> Vec<Effect> {
         use Action::*;
         self.remember_video_progress();
@@ -822,7 +833,7 @@ impl State {
                 self.navigation.select(order[(index + step) % order.len()]);
             }
             SelectPrevious | SelectNext => {
-                let count = row_count.unwrap_or_else(|| self.selection_count());
+                let count = list.map_or_else(|| self.selection_count(), |list| list.row_count);
                 if count > 0 {
                     let step = if self.surface() == Surface::Home {
                         2
@@ -862,7 +873,7 @@ impl State {
                     Activate
                 });
             }
-            Activate => return self.activate(),
+            Activate => return self.activate(list),
             Back => {
                 if self.playlist_list_editing
                     && self.navigation.current().screen == Screen::Groups(Group::Playlists)
@@ -917,7 +928,7 @@ impl State {
             ShuffleList => {
                 let ids = match &self.navigation.current().screen {
                     Screen::Artist(artist) => self.artist_song_ids(artist),
-                    Screen::Songs(_) => self.song_ids(),
+                    Screen::Songs(_) => self.queue_songs(list),
                     _ => return Vec::new(),
                 };
                 return self.start_shuffled(ids);

@@ -410,9 +410,68 @@ fn published_song_rows_keep_metadata_headers_and_duplicate_slots() {
     c.state.navigation.select(4);
     c.toggle_track_details(&ui);
     assert_eq!(ui.get_details_title(), "Settings");
+    c.close_track_details(&ui);
+    c.execute(&ui, Action::Activate);
+    assert_eq!(c.state.queue.order, [3, 1, 3]);
+    assert_eq!(c.state.queue.position, 2);
     c.state.navigation.open(Screen::Search);
     c.state.query = "Song 01".into();
     c.sync(&ui);
     assert_eq!(c.published_songs, [1]);
     assert_eq!(ui.get_rows().row_count(), 1);
+}
+
+#[test]
+fn activation_recomputes_an_unpublished_search_before_starting_playback() {
+    i_slint_backend_testing::init_no_event_loop();
+    let dir = tempfile::tempdir().unwrap();
+    let mut c = fixture(dir.path());
+    let ui = AppWindow::new().unwrap();
+    c.state.navigation.open(Screen::Search);
+    c.state.query = "Song 01".into();
+    c.initialize(&ui);
+    assert_eq!(c.published_songs, [1]);
+    c.state.query = "Song 04".into();
+    c.execute(&ui, Action::Activate);
+    assert_eq!(c.state.queue.order, [4]);
+    assert_eq!(c.state.current, Some(4));
+}
+
+#[test]
+#[ignore = "manual comparison of local queue construction with and without a published list"]
+fn profile_published_queue() {
+    i_slint_backend_testing::init_no_event_loop();
+    let dir = tempfile::tempdir().unwrap();
+    let mut c = fixture(dir.path());
+    let template = c.state.tracks[0].clone();
+    c.state.tracks = (0..10_000)
+        .map(|i| Track {
+            title: format!("Song {:05}", (i * 7919) % 10_000),
+            path: dir.path().join(format!("{i}.wav")),
+            ..template.clone()
+        })
+        .collect();
+    let ui = AppWindow::new().unwrap();
+    c.initialize(&ui);
+    c.state.navigation.select(5001);
+    let list = crate::app::state::PublishedList {
+        row_count: c.published_row_count().unwrap(),
+        songs: &c.published_songs,
+    };
+    for cached in [false, true] {
+        let start = std::time::Instant::now();
+        for _ in 0..20 {
+            let effects = c
+                .state
+                .apply_with_list(Action::Activate, cached.then_some(list));
+            assert!(!effects.is_empty());
+            assert_eq!(c.state.queue.position, 5000);
+            assert_eq!(c.state.queue.order, c.published_songs);
+            c.state.navigation.back();
+        }
+        eprintln!(
+            "published={cached}, 20 queue activations: {:?}",
+            start.elapsed()
+        );
+    }
 }

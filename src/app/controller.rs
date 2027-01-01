@@ -615,16 +615,24 @@ impl Controller {
         if action == Action::ToggleShuffle && self.state.netease_active() {
             self.rows_dirty = true;
         }
+        // Recording a nonempty search changes only its history, not the displayed results.
+        let row_count = match action {
+            Action::SelectNext
+            | Action::SelectPrevious
+            | Action::Activate
+            | Action::ShuffleList => self.published_row_count(),
+            _ => None,
+        };
         if self.state.navigation.current().screen == Screen::Search
             && matches!(action, Action::Activate | Action::FinishSearchEditing)
         {
             self.update_search_history(&self.state.query.clone(), false);
         }
-        let row_count = match action {
-            Action::SelectNext | Action::SelectPrevious => self.published_row_count(),
-            _ => None,
-        };
-        let effects = self.state.apply_with_row_count(action, row_count);
+        let list = row_count.map(|row_count| super::state::PublishedList {
+            row_count,
+            songs: &self.published_songs,
+        });
+        let effects = self.state.apply_with_list(action, list);
         if self.gain_config() != previous_gain {
             self.cancel_gapless_prefetch();
             self.failed_prefetch = None;
