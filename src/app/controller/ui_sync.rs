@@ -280,8 +280,11 @@ impl Controller {
             self.state.translation_visible = self.lyrics.visible();
             self.rows_dirty = true;
         }
-        ui.global::<I18n>()
-            .set_language(self.state.language.index() as i32);
+        let language = self.state.language.index() as i32;
+        if ui.global::<I18n>().get_language() != language {
+            ui.global::<I18n>().set_language(language);
+            self.rows_dirty = true;
+        }
         let current_screen = self.state.navigation.current().screen.clone();
         let screen = &current_screen;
         let screen_changed = self.last_screen.as_ref() != Some(screen);
@@ -397,24 +400,28 @@ impl Controller {
             Screen::Languages | Screen::Fonts => 8,
             _ => 1,
         });
-        ui.set_screen_title(match screen {
-            Screen::Artist(_)
-            | Screen::NetEase(
-                NetEasePage::Popular { tag: Some(_) }
-                | NetEasePage::Actions { .. }
-                | NetEasePage::Tracks { .. }
-                | NetEasePage::Album { .. }
-                | NetEasePage::Artist { .. }
-                | NetEasePage::Top { .. },
-            )
-            | Screen::Songs(
-                Filter::Album { .. }
-                | Filter::Genre(_)
-                | Filter::Playlist { .. }
-                | Filter::Statistics { .. },
-            ) => screen.title().into(),
-            _ => self.text(screen.title()),
-        });
+        let refresh_metadata = screen_changed || self.rows_dirty;
+        if refresh_metadata {
+            ui.set_screen_title(match screen {
+                Screen::Artist(_)
+                | Screen::NetEase(
+                    NetEasePage::Popular { tag: Some(_) }
+                    | NetEasePage::Actions { .. }
+                    | NetEasePage::Tracks { .. }
+                    | NetEasePage::Album { .. }
+                    | NetEasePage::Artist { .. }
+                    | NetEasePage::Top { .. },
+                )
+                | Screen::Songs(
+                    Filter::Album { .. }
+                    | Filter::Genre(_)
+                    | Filter::Playlist { .. }
+                    | Filter::Statistics { .. },
+                ) => screen.title().into(),
+                _ => self.text(screen.title()),
+            });
+        }
+        self.sync_podcasts(ui, refresh_metadata);
         ui.set_statistics_page(screen.is_statistics());
         ui.set_statistics_note(if screen.is_statistics() {
             self.state.statistics_note().into()
@@ -581,7 +588,6 @@ impl Controller {
         if screen_changed && ui.get_cloud_naming() {
             ui.invoke_focus_search();
         }
-        self.last_screen = Some(screen.clone());
         self.last_navigation_depth = navigation_depth;
         let track = self.state.playing_track();
         let artwork_resolution = (240.0 * scale * ui.window().scale_factor()).ceil() as u32;
@@ -691,7 +697,7 @@ impl Controller {
             self.last_lyric = active;
         }
         self.last_scale = scale;
-        self.sync_podcasts(ui);
+        self.last_screen = Some(current_screen);
     }
 
     pub(super) fn refresh_thumbnails(&mut self, ui: &AppWindow, screen: &Screen) {

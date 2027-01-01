@@ -13,7 +13,7 @@ pub(super) struct Podcasts {
     autoplay: Option<(i64, bool)>,
     deleting: Option<(u64, i64)>,
     saved: Instant,
-    artwork: Option<PathBuf>,
+    displayed_episode: Option<i64>,
     seek_to_end: bool,
     advance: Option<(i64, bool)>,
     episode_rows: HashMap<i64, (usize, Option<i64>)>,
@@ -28,7 +28,7 @@ impl Podcasts {
             autoplay: None,
             deleting: None,
             saved: Instant::now(),
-            artwork: None,
+            displayed_episode: None,
             seek_to_end: false,
             advance: None,
             episode_rows: HashMap::new(),
@@ -610,8 +610,15 @@ impl Controller {
         styles
     }
     pub(super) fn podcast_details(&mut self, ui: &AppWindow, index: usize) {
-        if let Some(Target::Podcast(podcast::Action::Play(id, _))) =
-            self.state.rows().get(index).map(|row| row.target.clone())
+        // Open the episode the user actually clicked, even if a refresh is queued.
+        if self.last_screen.as_ref() != Some(&self.state.navigation.current().screen) {
+            return;
+        }
+        if let Some(id) = self
+            .podcasts
+            .episode_rows
+            .iter()
+            .find_map(|(&id, &(row, _))| (row == index).then_some(id))
         {
             self.state.navigation.select(index);
             self.state
@@ -621,7 +628,24 @@ impl Controller {
             self.sync(ui);
         }
     }
-    pub(super) fn sync_podcasts(&mut self, ui: &AppWindow) {
+
+    pub(super) fn sync_podcasts(&mut self, ui: &AppWindow, refresh_metadata: bool) {
+        ui.set_podcast_overlay(self.state.podcasts.overlay);
+        ui.set_podcast_repeat(self.state.podcasts.repeat_episode);
+        ui.set_podcast_speed(
+            if self.state.podcasts.speed == 0.5 {
+                "½X"
+            } else if self.state.podcasts.speed == 2.0 {
+                "2X"
+            } else {
+                "1X"
+            }
+            .into(),
+        );
+        if !refresh_metadata && self.podcasts.displayed_episode == self.state.podcasts.active {
+            return;
+        }
+        self.podcasts.displayed_episode = self.state.podcasts.active;
         let page = match &self.state.navigation.current().screen {
             Screen::Podcasts(page) => Some(page),
             _ => None,
@@ -656,18 +680,6 @@ impl Controller {
                     | PodcastPage::Continue
             )
         ));
-        ui.set_podcast_overlay(self.state.podcasts.overlay);
-        ui.set_podcast_repeat(self.state.podcasts.repeat_episode);
-        ui.set_podcast_speed(
-            if self.state.podcasts.speed == 0.5 {
-                "½X"
-            } else if self.state.podcasts.speed == 2.0 {
-                "2X"
-            } else {
-                "1X"
-            }
-            .into(),
-        );
         ui.set_podcast_author(feed.map_or("", |f| f.author.as_str()).into());
         ui.set_podcast_date(
             current
@@ -696,16 +708,17 @@ impl Controller {
         {
             ui.set_screen_title(f.title.clone().into());
         }
-        let artwork = feed.and_then(|f| f.artwork_path.clone());
-        if artwork != self.podcasts.artwork {
-            ui.set_podcast_artwork(
-                artwork
-                    .as_ref()
-                    .and_then(|p| slint::Image::load_from_path(p).ok())
-                    .unwrap_or_default(),
-            );
-            self.podcasts.artwork = artwork;
-        }
+        ui.set_podcast_artwork(
+            feed.and_then(|f| f.artwork_path.as_ref())
+                .and_then(|path| {
+                    self.podcasts
+                        .covers
+                        .get(path)
+                        .cloned()
+                        .or_else(|| slint::Image::load_from_path(path).ok())
+                })
+                .unwrap_or_default(),
+        );
     }
 }
 
@@ -713,6 +726,58 @@ impl Controller {
 mod tests {
     use super::*;
     use crate::podcast::{Episode, Feed, Library};
+
+    #[test]
+    fn podcast_metadata_tracks_the_page_and_episode_while_controls_stay_live() {
+        i_slint_backend_testing::init_no_event_loop();
+        let dir = tempfile::tempdir().unwrap();
+        let mut c = Controller::new(dir.path().into());
+        let ui = AppWindow::new().unwrap();
+        c.state.podcasts.library = Library {
+            feeds: vec![Feed {
+                id: 7,
+                title: "Show".into(),
+                ..Default::default()
+            }],
+            episodes: (1..=2)
+                .map(|id| Episode {
+                    id,
+                    feed_id: 7,
+                    title: format!("Episode {id}"),
+                    published: Some(3 - id),
+                    description: "Notes".into(),
+                    ..Default::default()
+                })
+                .collect(),
+        };
+        c.state
+            .navigation
+            .open(Screen::Podcasts(PodcastPage::Feed(7)));
+        c.sync(&ui);
+        c.sync(&ui);
+        assert_eq!(ui.get_screen_title(), "Show");
+        c.podcast_details(&ui, 0);
+        assert_eq!(ui.get_podcast_description(), "Episode 2\n\nNotes");
+        c.state.podcasts.active = Some(1);
+        c.state
+            .navigation
+            .open(Screen::Podcasts(PodcastPage::Playing));
+        c.sync(&ui);
+        assert_eq!(ui.get_podcast_title(), "Episode 1");
+        assert_eq!(ui.get_podcast_description(), "");
+        c.state.podcasts.speed = 2.0;
+        c.state.podcasts.repeat_episode = true;
+        c.sync(&ui);
+        assert_eq!(ui.get_podcast_speed(), "2X");
+        assert!(ui.get_podcast_repeat());
+        c.state.podcasts.active = Some(2);
+        c.sync(&ui);
+        assert_eq!(ui.get_podcast_title(), "Episode 2");
+        c.state.podcasts.library.episodes[1].title = "Updated".into();
+        c.rows_dirty = true;
+        c.sync(&ui);
+        assert_eq!(ui.get_podcast_title(), "Updated");
+    }
 
     #[test]
     fn podcast_progress_only_updates_the_visible_episode() {
